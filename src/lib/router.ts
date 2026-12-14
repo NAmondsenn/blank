@@ -1,0 +1,37 @@
+import { useEffect, useState } from 'react'
+
+// A tiny history router: paths are the whole of the app's navigation.
+export function navigate(to: string, replace = false) {
+  if (to === location.pathname + location.search) return
+  history[replace ? 'replaceState' : 'pushState'](null, '', to)
+  window.dispatchEvent(new Event('blank:navigate'))
+  window.scrollTo(0, 0)
+}
+
+export function usePath() {
+  const [path, setPath] = useState(location.pathname + location.search)
+  useEffect(() => {
+    const on = () => setPath(location.pathname + location.search)
+    window.addEventListener('popstate', on)
+    window.addEventListener('blank:navigate', on)
+    return () => { window.removeEventListener('popstate', on); window.removeEventListener('blank:navigate', on) }
+  }, [])
+  return path
+}
+
+export function match(path: string, pattern: string): Record<string, string> | null {
+  const [pathname] = path.split('?')
+  const a = pathname.split('/').filter(Boolean)
+  const b = pattern.split('/').filter(Boolean)
+  if (a.length !== b.length) return null
+  const out: Record<string, string> = {}
+  for (let i = 0; i < b.length; i++) {
+    if (b[i].startsWith(':')) out[b[i].slice(1)] = decodeURIComponent(a[i])
+    else if (b[i] !== a[i]) return null
+  }
+  return out
+}
+
+export function query(path: string) {
+  return new URLSearchParams(path.split('?')[1] || '')
+}
