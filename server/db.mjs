@@ -119,9 +119,10 @@ create index if not exists sessions_account on sessions(account_id);
 // Columns added since the first preview, added to an older file when it opens. Sky positions never move once given;
 // a subject's slot is its place in the sky's list of regions, and its region is kept as it was given. gone: the subject
 // was deleted in Tidal; it and its stars stay. tidal_id: the subject's or exam's id in Tidal, which it is matched by
-// (null for the sample's made-up ones). A sitting's tidal: 'counting' while it counts in Tidal's timer, 'off' when it
-// doesn't (or a call to Tidal failed), 'counted' once it finished counting; tidal_started: Blank started that timer, so
-// finishing stops it; tidal_activity_at: when activity was last passed on to Tidal for it. See tidal-sync.mjs.
+// (null for the sample's made-up ones). A sitting's tidal is what Tidal said last: 'pending' until Tidal has answered,
+// then 'counting' while Tidal's timer counts it or 'off' when it doesn't; at the finish 'counted' or 'off'.
+// tidal_started: this sitting owns Tidal's timer (its own start started it), so finishing stops it; one sitting of an
+// account at most. tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs.
 const ADDED = {
   subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0'], ['tidal_id', 'text']],
   topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer']],

@@ -378,6 +378,7 @@ route('POST', '/api/topics', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = openSubject(b.subjectId, account.id)
   const source = b.sourceId != null ? own('sources', b.sourceId, account.id) : null
+  if (source && source.subject_id !== subject.id) throw new HttpError(409, 'That source belongs to another subject.')
   const sourceKind = source ? source.kind : 'keyfacts'
   const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, created, updated)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, sourceKind, str(b.name, 120),

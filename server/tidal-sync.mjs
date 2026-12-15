@@ -11,9 +11,10 @@
 //
 // The timer (openSittingTimer). Starting a sitting never waits for Tidal: it is 'pending' while Blank, in the background,
 // starts Tidal's timer on the topic's subject with the topic's name, unless the timer already runs live there. A sitting
-// owns the timer only when its own start was answered with Blank's timer running on that subject, and finishing stops
-// it only then. What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs, not
-// paused, on the sitting's subject. Activity is passed on at most once a minute, and its answer keeps that up to date.
+// owns the timer only when its own start was answered with Blank's timer on that subject, and then it alone of the
+// account's sittings does; finishing stops the timer only then, and never waits for the start. What the sitting says
+// ('counting' or 'off') is what Tidal said last: counting while the timer runs, not paused, on the sitting's subject.
+// At most once a minute Blank passes activity on while it counts, and only looks while it is off.
 //
 // What Tidal sends is checked like anything a browser sends: a row that is not right is dropped with a log line (reasons
 // only, never a name or an id from Tidal) and the rest are used. Only Tidal saying the grant has ended signs anyone out
@@ -275,24 +276,33 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     return row?.tidal_id && !row.gone ? { grant, subject: row.tidal_id, detail: row.name } : null
   }
 
-  /** One call to Tidal's timer: the timer as it stands after it, or null (logged) when Tidal can't be reached, refuses or answers oddly. */
-  async function ask(accountId, grant, what, call) {
+  /**
+   * One call to Tidal's timer: { timer, status }, `timer` being the timer as it stands after the call, or null (logged)
+   * when Tidal can't be reached (status null), refuses, or answers with something else. A status in `known` is the
+   * caller's to deal with, so it is not logged as unexpected.
+   */
+  async function call(accountId, grant, what, request, known = []) {
     let reply
     try {
-      reply = await call()
+      reply = await request()
     } catch (err) {
       log.note(accountId, `Tidal could not be reached to ${what} for account ${accountId} (${err?.name ?? 'error'}); the sitting goes on without it.`)
-      return null
+      return { timer: null, status: null }
     }
-    if (accounts.endIfRefused(accountId, grant, reply)) return null
+    const status = reply?.status ?? null
+    if (accounts.endIfRefused(accountId, grant, reply)) return { timer: null, status }
     const timer = timerOf(reply)
     if (!timer) {
-      log.note(accountId, `Tidal answered a request to ${what} for account ${accountId} with something unexpected (${reply?.status}); the sitting goes on without it.`)
-      return null
+      if (!known.includes(status)) {
+        log.note(accountId, `Tidal answered a request to ${what} for account ${accountId} with something unexpected (${status}); the sitting goes on without it.`)
+      }
+      return { timer: null, status }
     }
     log.clear(accountId)
-    return timer
+    return { timer, status }
   }
+  const ask = async (accountId, grant, what, request) => (await call(accountId, grant, what, request)).timer
+  const isOpen = (sittingId, accountId) => sittingOf(sittingId, accountId)?.ended === null
 
   /**
    * What Tidal's latest timer says of a sitting that goes on: counting while it counts the sitting (`counts`). Once it is
@@ -303,10 +313,17 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
       counts(timer, subject) ? 'counting' : 'off', blanksOn(timer, subject) ? 1 : 0, sittingId, accountId)
   }
 
+  /** Writes the sitting's word while it goes on, if Tidal has not answered for it yet. */
+  const settled = (sittingId, accountId, word) =>
+    db.run(`update sittings set tidal = ? where id = ? and account_id = ? and tidal = 'pending' and ended is null`, word, sittingId, accountId)
+
   /**
    * Asks Tidal where the timer is and starts it on the sitting's subject unless it runs live there already (a paused one
-   * is resumed by the start). The sitting owns the timer only when its own start was answered with Blank's timer running
-   * on its subject. Until Tidal has answered, the sitting stays 'pending', and a later activity tries again.
+   * is resumed by the start). Nothing is started for a sitting that has finished meanwhile. The sitting owns the timer
+   * only when its own start was answered with Blank's timer on its subject, and then it alone of the account's sittings
+   * does. That holds even if it finished while the start was out, in which case it stops the timer itself, so a Done
+   * pressed during the settle never leaves Tidal's timer running. A start answered 404 (Tidal no longer has the subject)
+   * is off for good. Until Tidal has answered at all, the sitting stays 'pending', and a later activity tries again.
    */
   async function settle(sittingId, accountId, link) {
     const { grant, subject, detail } = link
@@ -315,12 +332,25 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     if (!timer) return
     let owned = false
     if (!counts(timer, subject)) {
-      timer = await ask(accountId, grant, 'start the timer', () => client.timerAction(grant, { action: 'start', subjectId: subject, detail }))
-      if (!timer) return
+      if (!isOpen(sittingId, accountId)) return
+      const started = await call(accountId, grant, 'start the timer', () => client.timerAction(grant, { action: 'start', subjectId: subject, detail }), [404])
+      if (started.status === 404) {
+        log.note(accountId, `Tidal no longer has the subject of a sitting of account ${accountId} (404); the sitting goes on without the timer.`)
+        settled(sittingId, accountId, 'off')
+        return
+      }
+      if (!started.timer) return
+      timer = started.timer
       owned = blanksOn(timer, subject)
     }
-    db.run(`update sittings set tidal = ?, tidal_started = ? where id = ? and account_id = ? and tidal = 'pending' and ended is null`,
-      counts(timer, subject) ? 'counting' : 'off', owned ? 1 : 0, sittingId, accountId)
+    db.tx(() => {
+      if (owned) {
+        db.run('update sittings set tidal_started = 0 where account_id = ? and id != ? and tidal_started = 1', accountId, sittingId)
+        db.run('update sittings set tidal_started = 1 where id = ? and account_id = ?', sittingId, accountId)
+      }
+      settled(sittingId, accountId, counts(timer, subject) ? 'counting' : 'off')
+    })
+    if (owned && !isOpen(sittingId, accountId)) await stopIfOwned(sittingId, accountId)
   }
 
   /** The sitting's word while it goes on. */
@@ -353,20 +383,29 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     },
 
     /**
-     * Someone is at the sitting. Waits for the start to settle, then, at most once a minute while it goes on, passes the
-     * activity on (or, while Tidal has not answered yet, tries the start again). Answers with what Tidal said last.
+     * Someone is at the sitting. Waits for the start to settle, then, at most once a minute while it goes on, asks Tidal:
+     * while Tidal has not answered yet, the start is tried again; while counting, the activity is passed on (keeping
+     * Tidal's idle clock going); while off, Blank only looks at the timer, so another subject's or app's timer is never
+     * kept going or woken by it. Answers with what Tidal said last. A sitting whose subject has gone from Tidal is off.
      */
     async activity(sittingId, accountId) {
       await settling.get(sittingId)
       const link = linkOf(sittingId, accountId)
+      if (!link) {
+        db.run(`update sittings set tidal = 'off' where id = ? and account_id = ? and ended is null and tidal in ('pending', 'counting')`, sittingId, accountId)
+        return labelOf(sittingId, accountId)
+      }
       const at = now()
       // Claimed in one statement, so pings at the same moment make one call.
-      const claimed = link && db.run(`update sittings set tidal_activity_at = ? where id = ? and account_id = ? and ended is null
+      const claimed = db.run(`update sittings set tidal_activity_at = ? where id = ? and account_id = ? and ended is null
         and (tidal_activity_at is null or tidal_activity_at <= ?)`, at, sittingId, accountId, at - ACTIVITY_EVERY_MS).changes
       if (claimed) {
-        if (labelOf(sittingId, accountId) === 'pending') await track(settling, sittingId, settle(sittingId, accountId, link))
+        const word = labelOf(sittingId, accountId)
+        if (word === 'pending') await track(settling, sittingId, settle(sittingId, accountId, link))
         else {
-          const timer = await ask(accountId, link.grant, 'pass activity on', () => client.timerAction(link.grant, { action: 'activity' }))
+          const timer = word === 'counting'
+            ? await ask(accountId, link.grant, 'pass activity on', () => client.timerAction(link.grant, { action: 'activity' }))
+            : await ask(accountId, link.grant, 'read the timer', () => client.timer(link.grant))
           if (timer) heard(sittingId, accountId, link.subject, timer)
         }
       }
@@ -374,12 +413,13 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     },
 
     /**
-     * At a sitting's finish; `first` is whether this finish is the one that ended it. The first decides the answer from
-     * what Tidal said last ('counted' when the timer was running on the sitting's subject), and stops the timer if the
-     * sitting owns it: Blank's only call to Tidal here. A finish again changes nothing but tries a stop that failed again.
+     * At a sitting's finish; `first` is whether this finish is the one that ended it (the route has saved the end). The
+     * first decides the answer from what Tidal said last ('counted' when the timer counted the sitting; 'off' while Tidal
+     * had not answered), and stops the timer if the sitting owns it: Blank's only call to Tidal here, and the finish never
+     * waits for a settle still out (that settle stops what it starts itself). A finish again changes nothing but tries a
+     * stop that failed again.
      */
     async end(sittingId, accountId, first) {
-      await settling.get(sittingId)
       if (first) {
         db.run(`update sittings set tidal = case when tidal = 'counting' then 'counted' else 'off' end where id = ? and account_id = ?`, sittingId, accountId)
       }

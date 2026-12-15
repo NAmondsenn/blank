@@ -244,6 +244,17 @@ test('a template becomes a topic, and rounds are checked and scored', async () =
   assert.deepEqual(full.body.topic.sittings[0].rounds.map(x => x.kind), ['full', 'missed', 'hints'])
 })
 
+test("a star's source must be one of its own subject's", async () => {
+  const [mine, another] = (await call('GET', '/api/home')).body.subjects
+  const source = await call('POST', '/api/sources', { subjectId: mine.id, kind: 'template', title: 'Elsewhere', content: { prompts: [{ prompt: 'P', answer: 'An answer.' }] } })
+  assert.equal(source.status, 201)
+  const star = subjectId => call('POST', '/api/topics', { subjectId, sourceId: source.body.id, name: 'Mixed', selection: null, points: [{ id: 'a', text: 'An answer.' }] })
+  const wrong = await star(another.id)
+  assert.equal(wrong.status, 409)
+  assert.deepEqual(wrong.body, { error: 'That source belongs to another subject.' })
+  assert.equal((await star(mine.id)).status, 201)
+})
+
 test('uploads take only PDFs and JPEGs, and files are private to their account', async () => {
   let r = await fetch(`${BASE}/api/uploads?kind=pdf`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'text/html' }, body: '<p>' })
   assert.equal(r.status, 415)
