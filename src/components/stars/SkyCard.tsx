@@ -119,17 +119,31 @@ export function NeedYou({ stars, now, onPick, calm, className }: {
       <ul>
         {stars.slice(0, SHOWN_NEEDS).map(s => (
           <li key={s.id}>
-            <button type="button" className="sky-row" data-stage={s.star.stage} onClick={() => onPick(s.id)}>
-              <StarIcon stage={s.star.stage} size={26} />
-              <span>
-                <b>{s.name}</b>
-                <small>{cap(countdownText(s.star, now, { short: true }))}</small>
-              </span>
-            </button>
+            <StarRow star={s} onPick={onPick} line={cap(countdownText(s.star, now, { short: true }))} />
           </li>
         ))}
       </ul>
       {stars.length > SHOWN_NEEDS && <p className="sky-calm">{stars.length - SHOWN_NEEDS} more on the map</p>}
     </div>
   )
+}
+
+/** One star as a row of a list: its icon, its name with a line under it, and on the right a word or two (a countdown,
+ * its stage). A link when it has somewhere to go (Tonight's lists open the sky on it), else a button that picks it. */
+export function StarRow({ star, to, onPick, line, aside, size = 26 }: {
+  star: SkyStar; to?: string; onPick?: (id: number) => void; line?: string; aside?: string; size?: number
+}) {
+  const body = (
+    <>
+      <StarIcon stage={star.star.stage} fade={star.star.fade} size={size} />
+      <span>
+        <b>{star.name}</b>
+        {line && <small>{line}</small>}
+      </span>
+      {aside && <span className="sky-row-aside">{aside}</span>}
+    </>
+  )
+  const look = { className: 'sky-row', 'data-stage': star.star.stage, 'data-aside': aside ? '' : undefined }
+  if (to) return <Link {...look} to={to}>{body}</Link>
+  return <button type="button" {...look} onClick={() => onPick?.(star.id)}>{body}</button>
 }

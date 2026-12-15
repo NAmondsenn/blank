@@ -1,0 +1,40 @@
+/* The constellation columns (Constellations.tsx), as stars-home draws them: three across, one on a phone. */
+
+/* Each column is a subgrid of five rows (the name, the bar, the counts, the stars, the link), so the parts of the
+   columns side by side line up; a part a column hasn't got leaves its row empty. */
+.cons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 40px; row-gap: 0; }
+/* No gap between the shared rows (a gap there would open inside every column); the margin spaces rows of columns. */
+.con { grid-row: span 5; display: grid; grid-template-rows: subgrid; row-gap: 0; margin-bottom: 40px; }
+.con-top { grid-row: 1; padding-bottom: 14px; }
+.con .sky-health { grid-row: 2; align-self: end; }
+.con-counts { grid-row: 3; }
+.con-stars { grid-row: 4; }
+.con-more { grid-row: 5; justify-self: start; align-self: start; }
+
+.con-head { font-size: inherit; letter-spacing: normal; }
+.con-head a { display: inline-grid; grid-template-columns: 10px auto; column-gap: 10px; align-items: center; max-width: 100%; color: var(--text); text-decoration: none; }
+.con-head i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px 2px var(--c); }
+.con-code { font-size: 18px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
+.con-name { grid-column: 2; margin-top: 2px; font-size: 14px; line-height: 1.4; font-weight: 400; color: var(--dim); overflow-wrap: anywhere; }
+.con-head a:hover .con-code { text-decoration: underline; text-decoration-color: rgba(238, 240, 255, 0.35); text-underline-offset: 3px; }
+.con-head a:focus-visible { border-radius: 8px; }
+
+.con .sky-health { margin: 0 0 6px; }
+.con-counts { margin-bottom: 10px; font-size: 13px; color: var(--dim); }
+.con-note { margin-top: 8px; font-size: 13px; color: var(--dim); }
+
+.con-stars { margin: 0; padding: 0; list-style: none; }
+.con .sky-row { min-height: 48px; padding: 10px 0; }
+.con .sky-row b { font-size: 17px; }
+
+.con-more { display: inline-flex; align-items: center; min-height: 44px; margin-top: 2px; color: var(--dim); font-size: 14.5px; font-weight: 600; text-decoration: none; }
+.con-more:hover { color: var(--text); }
+
+@media (max-width: 960px) {
+  .cons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .cons { grid-template-columns: minmax(0, 1fr); }
+  .con { margin-bottom: 30px; }
+  .con .sky-row b { font-size: 16px; }
+}

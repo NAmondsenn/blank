@@ -20,6 +20,30 @@ export function useSize(ref: RefObject<Element | null>): Size | null {
   return size
 }
 
+/** For a row that scrolls sideways: which of its edges have more past them, to fade ('left', 'right', 'both' or none),
+ * kept up to date as it scrolls and as it changes size. */
+export function useScrollFade(ref: RefObject<HTMLElement | null>): 'left' | 'right' | 'both' | undefined {
+  const [fade, setFade] = useState<'left' | 'right' | 'both' | undefined>()
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const left = el.scrollLeft > 2
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+      setFade(left && right ? 'both' : left ? 'left' : right ? 'right' : undefined)
+    }
+    read()
+    el.addEventListener('scroll', read, { passive: true })
+    const watch = new ResizeObserver(read)
+    watch.observe(el)
+    return () => {
+      el.removeEventListener('scroll', read)
+      watch.disconnect()
+    }
+  }, [ref])
+  return fade
+}
+
 /** Whether a media query matches, kept up to date. */
 export function useMedia(query: string): boolean {
   const [on, setOn] = useState(() => window.matchMedia(query).matches)

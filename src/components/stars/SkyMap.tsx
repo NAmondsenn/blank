@@ -35,6 +35,9 @@ type Props = {
   focusZoom?: number
   /** Stars are buttons; the camera can move unless it is fixed. Without it the map is a picture. */
   interactive?: boolean
+  /** For a map on a page that scrolls (Tonight's window and a phone's hero): the camera frames as asked but never
+   * follows a drag, a pinch or the wheel, so a swipe over the map scrolls the page. */
+  still?: boolean
   onPick?: (id: number) => void
   /** A tap on the sky away from any star. */
   onBackground?: () => void
@@ -91,7 +94,7 @@ function useFontLoaded(type: LabelType): number {
 }
 
 export function SkyMap({
-  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, interactive = true,
+  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, interactive = true, still = false,
   onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
 }: Props) {
   // The same inset as a new object each render would place the labels again each render: keep it while it is equal.
@@ -101,7 +104,7 @@ export function SkyMap({
   const zoomRef = useRef<HTMLDivElement>(null)
   const size = useSize(rootRef)
   const uid = useId().replace(/[^\w-]/g, '')
-  const movable = interactive && camera !== 'fixed'
+  const movable = interactive && camera !== 'fixed' && !still
   const type = size && size.w < 600 ? NARROW : WIDE
   const fontLoaded = useFontLoaded(type)
   const now = useMemo(() => Date.now(), [stars])
@@ -271,7 +274,9 @@ export function SkyMap({
         e.preventDefault()
         if (next != null) {
           setRoving(next)
-          buttonRefs.current.get(next)?.focus({ preventScroll: true })
+          // A camera that moves brings the star into view itself. One that can't (a map on a page that scrolls) leaves
+          // that to the page, which scrolls to it; the map itself never scrolls (.sm clips).
+          buttonRefs.current.get(next)?.focus({ preventScroll: movable })
         }
         return
       }

@@ -38,14 +38,15 @@ function bandDust(count: number) {
   return out
 }
 
-export function MilkyWay({ stars = true }: { stars?: boolean }) {
+/** stars: the faint fixed stars; band: the Milky Way itself (the supernova moment has the stars alone, as stars-nova). */
+export function MilkyWay({ stars = true, band: withBand = true }: { stars?: boolean; band?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const size = useSize(ref)
   const w = size?.w ?? 0
   const h = size?.h ?? 0
   const count = Math.round(Math.min(420, Math.max(60, (280 * w * h) / (1440 * 900))))
   const dots = useMemo(() => (stars ? field(count) : []), [stars, count])
-  const dust = useMemo(() => (stars ? bandDust(Math.round(count * 0.8)) : []), [stars, count])
+  const dust = useMemo(() => (stars && withBand ? bandDust(Math.round(count * 0.8)) : []), [stars, withBand, count])
   // On a tall phone screen the height would make the band swallow the sky: there it goes by a squarer screen.
   const across = WIDTH * Math.min(h, w * 1.3)
   const along = Math.hypot(w, h) + 200
@@ -55,13 +56,15 @@ export function MilkyWay({ stars = true }: { stars?: boolean }) {
       {w > 0 && h > 0 && (
         <svg width={w} height={h} focusable="false">
           {dots.map((d, i) => <circle key={i} cx={`${d.x}%`} cy={`${d.y}%`} r={d.r} fill="#fff" opacity={d.o} />)}
-          <g transform={`translate(${w / 2} ${h / 2}) rotate(${ANGLE})`}>
-            <rect {...band(-0.8, 1.6)} fill="url(#st-band-haze)" />
-            <rect {...band(-0.62, 1.24)} fill="url(#st-band)" filter="url(#st-milky)" opacity={0.6} />
-            {dust.map((d, i) => <circle key={i} cx={d.t * along} cy={d.d * across * 0.5} r={d.r} fill="#fff" opacity={d.o} />)}
-            <rect {...band(-0.36, 0.62)} fill="url(#st-band-lane)" filter="url(#st-lanes)" />
-            <rect {...band(-0.12, 0.24)} fill="url(#st-band-core)" />
-          </g>
+          {withBand && (
+            <g transform={`translate(${w / 2} ${h / 2}) rotate(${ANGLE})`}>
+              <rect {...band(-0.8, 1.6)} fill="url(#st-band-haze)" />
+              <rect {...band(-0.62, 1.24)} fill="url(#st-band)" filter="url(#st-milky)" opacity={0.6} />
+              {dust.map((d, i) => <circle key={i} cx={d.t * along} cy={d.d * across * 0.5} r={d.r} fill="#fff" opacity={d.o} />)}
+              <rect {...band(-0.36, 0.62)} fill="url(#st-band-lane)" filter="url(#st-lanes)" />
+              <rect {...band(-0.12, 0.24)} fill="url(#st-band-core)" />
+            </g>
+          )}
         </svg>
       )}
     </div>

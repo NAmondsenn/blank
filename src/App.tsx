@@ -9,6 +9,8 @@ import { TopicPage } from './pages/Topic'
 import { SittingPage } from './pages/Sitting'
 import { SignIn } from './pages/SignIn'
 import { SkyPage } from './pages/Sky'
+import { TonightPage } from './pages/Tonight'
+import { TopicsPage } from './pages/Topics'
 import './styles/shell.css'
 
 // The app around the pages: who is signed in, the routes, the header on wider screens (stars-home) and the tab bar on a
@@ -66,7 +68,8 @@ function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me)
   if (section === 'sky') page = <SkyPage path={path} />
   else if ((m = match(path, '/topic/:id'))) page = <main className="page"><TopicPage key={m.id} id={Number(m.id)} /></main>
   else if (section === 'new') page = <main className="page"><NewTopic path={path} /></main>
-  else page = <Soon title={section === 'topics' ? 'Topics' : 'Tonight'} />
+  else if (section === 'topics') page = <TopicsPage />
+  else page = <TonightPage />
 
   return (
     <div className="app" data-section={section ?? undefined}>
@@ -89,17 +92,6 @@ function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me)
         ))}
       </nav>
     </div>
-  )
-}
-
-// Tonight and the topics list are rebuilt next; until then they point to the sky.
-function Soon({ title }: { title: string }) {
-  return (
-    <main className="app-soon">
-      <h1>{title}</h1>
-      <p>This page is being rebuilt. Your sky is ready.</p>
-      <Link className="pill" to="/sky">Open your sky</Link>
-    </main>
   )
 }
 

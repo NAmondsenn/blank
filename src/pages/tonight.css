@@ -1,0 +1,158 @@
+/* Tonight (Tonight.tsx). Wide, as stars-home: the words on the left over a soft dark, the sky's window bleeding off to the
+   right, the figures in a row, the constellations in three columns. On a phone, as stars-phone: the date and title, the
+   most urgent constellation framed, its chips, and a sheet holding the rest. The night itself (the band and the faint
+   stars) stays put while the page scrolls over it, like the glows behind every page. */
+
+.tn { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 44px 50px; }
+.tn-night { position: fixed; inset: 0; z-index: -1; opacity: 0.6; pointer-events: none; }
+
+/* ---------- the hero: words and the sky's window ---------- */
+
+.tn-hero { display: grid; grid-template-columns: 380px minmax(0, 1fr); min-height: 650px; }
+
+.tn-lead { position: relative; z-index: 2; grid-column: 1; grid-row: 1; padding-top: 26px; }
+/* A soft dark behind the words, so they read over the band and any star under them. */
+.tn-lead::before {
+  content: '';
+  position: absolute;
+  inset: -60px -120px -40px -400px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(6, 7, 26, 0.85), rgba(6, 7, 26, 0));
+  pointer-events: none;
+}
+.tn-date { font-size: 15px; color: var(--dim); }
+.tn-lead h1 { margin-top: 8px; font-size: 60px; line-height: 1; font-weight: 300; letter-spacing: -0.035em; }
+.tn-line { margin-top: 16px; font-size: 17px; color: var(--dim); }
+
+.tn-need { margin-top: 26px; }
+.tn-need h2 { margin-bottom: 4px; font-size: 14px; line-height: 1.5; font-weight: 600; letter-spacing: normal; color: #ff9a7a; }
+.tn-need ul { margin: 0; padding: 0; list-style: none; }
+.tn-need .sky-row { min-height: 0; padding: 9px 0; border-top: 0; }
+.tn-need .sky-row b { font-size: 18px; line-height: 1.2; }
+.tn-need .sky-row small { font-size: 13.5px; line-height: 1.5; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn-need .sky-row-aside { max-width: 4.4em; font-size: 14px; line-height: 1.15; font-weight: 700; }
+.tn-more { display: inline-flex; align-items: center; min-height: 44px; color: var(--dim); font-size: 14.5px; font-weight: 600; text-decoration: none; }
+.tn-more:hover { color: var(--text); }
+.tn-calm { margin-top: 26px; font-size: 15px; color: var(--dim); }
+.tn-go { display: flex; width: 100%; min-height: 58px; margin-top: 20px; font-size: 17px; }
+
+/* The window: the whole sky, 1.6 wide to 1 high, from just under the words to the page's edge. It starts below the
+   header (the mockup tucks it up under it, but a constellation in the sky's top corner would then meet the avatar). */
+.tn-sky {
+  position: relative;
+  z-index: 1;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0 -44px 0 -24px;
+}
+.tn-window { position: relative; width: 100%; aspect-ratio: 1.6; }
+.tn-expand { gap: 9px; margin: 18px 44px 0 0; padding: 0 18px 0 14px; font-size: 14.5px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16); }
+
+.tn-empty { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+.tn-empty h2 { font-size: 30px; line-height: 1.1; font-weight: 300; letter-spacing: -0.03em; }
+.tn-empty p { max-width: 34em; font-size: 15px; color: var(--dim); }
+.tn-empty .pill { margin-top: 6px; }
+
+.tn-error { margin-top: 26px; }
+.tn-error h2 { font-size: 22px; font-weight: 400; }
+.tn-error p { margin: 6px 0 14px; color: var(--dim); }
+
+/* ---------- the figures and the constellations ---------- */
+
+.tn-figures { position: relative; padding: 8px 0 30px; }
+.tn-cons { position: relative; padding-top: 12px; }
+.tn-nosubjects h3 { font-size: 22px; line-height: 1.2; font-weight: 400; }
+.tn-nosubjects p { max-width: 36em; margin-top: 6px; color: var(--dim); }
+
+/* ---------- below a wide screen (from 1100 px): the window goes under the words, full width ---------- */
+
+@media (max-width: 1099px) {
+  .tn { padding: 0 32px 40px; }
+  .tn-hero { display: flex; flex-direction: column; min-height: 0; }
+  .tn-lead { max-width: 640px; padding-top: 14px; }
+  /* The words now run across the page: their soft dark stays within it. */
+  .tn-lead::before { inset: -40px -32px -20px; }
+  .tn-go { max-width: 440px; }
+  .tn-lead h1 { font-size: 52px; }
+  .tn-sky { margin: 18px -32px 0; }
+  .tn-expand { margin: 6px 32px 26px 0; }
+}
+
+/* ---------- a phone: stars-phone (Tonight.tsx draws this layout below the same width) ---------- */
+
+@media (max-width: 760px) {
+  .tn { padding: 0; }
+  .tn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 0 16px 0 18px; }
+  .tn-head .tn-date { font-size: 13.5px; line-height: 1.45; }
+  .tn-head h1 { margin-top: 2px; font-size: 30px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; }
+  .tn-round {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+    color: var(--text);
+  }
+
+  .tn-view { position: relative; height: clamp(280px, 44vh, 440px); height: clamp(280px, 44svh, 440px); margin-top: 2px; }
+
+  /* The chips lie along the hero's lower edge, as the sky's chips lie over its map; the map frames above them. */
+  .tn-chips { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
+  .tn-chips ul { display: flex; gap: 8px; margin: 0; padding: 2px 16px 4px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 16px; scroll-snap-type: x proximity; scrollbar-width: none; }
+  .tn-chips ul::-webkit-scrollbar { display: none; }
+  .tn-chips ul[data-fade='right'] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .tn-chips ul[data-fade='left'] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px); mask-image: linear-gradient(90deg, transparent, #000 40px); }
+  .tn-chips ul[data-fade='both'] {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  }
+  .tn-chips li { flex: none; scroll-snap-align: start; }
+  .tn-chip {
+    display: grid;
+    gap: 6px;
+    min-width: 132px;
+    max-width: 220px;
+    padding: 10px 14px 11px;
+    border-radius: 18px;
+    background: var(--glass);
+    box-shadow: inset 0 0 0 1px var(--glass-line);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: var(--text);
+    text-decoration: none;
+  }
+  .tn-chip b { overflow: hidden; font-size: 15px; line-height: 1.2; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .tn-chip .sky-health { height: 5px; margin: 0; border-radius: 3px; background: rgba(255, 255, 255, 0.08); }
+  .tn-chip small { font-size: 12.5px; line-height: 1.25; font-weight: 600; color: var(--dim); white-space: nowrap; }
+  .tn-chip:focus-visible { outline-offset: -3px; border-radius: 18px; }
+
+  /* The sheet, as stars-phone's: the rest of the page on a panel that rises over the night. */
+  .tn-sheet {
+    position: relative;
+    margin-top: 4px;
+    padding: 14px 18px 28px;
+    border-radius: 26px 26px 0 0;
+    background: linear-gradient(180deg, rgba(22, 26, 66, 0.86), rgba(12, 14, 40, 0.94) 420px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 -20px 40px -10px rgba(0, 0, 0, 0.5);
+  }
+  .tn-sheet .tn-need { margin-top: 0; }
+  .tn-sheet .tn-need h2 { margin-bottom: 2px; font-size: 15px; }
+  .tn-sheet .tn-need .sky-row { padding: 7px 0; }
+  .tn-sheet .tn-need .sky-row b { font-size: 16.5px; }
+  .tn-sheet .tn-need .sky-row small { font-size: 13px; }
+  .tn-sheet .tn-need .sky-row-aside { max-width: none; font-size: 13.5px; white-space: nowrap; }
+  .tn-sheet .tn-calm { margin-top: 0; }
+  .tn-sheet .tn-go { min-height: 54px; margin-top: 10px; font-size: 16.5px; }
+  .tn-sheet .tn-error { margin-top: 0; }
+  .tn-figures { padding: 26px 0 6px; }
+  .tn-cons { padding-top: 26px; }
+
+  .tn-empty h2 { font-size: 26px; }
+  .tn-empty p { font-size: 14.5px; }
+}

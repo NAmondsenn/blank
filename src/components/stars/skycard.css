@@ -69,10 +69,12 @@
 .sky-need { margin-top: 18px; }
 .sky-need h3 { margin-bottom: 2px; font-size: 14px; font-weight: 600; color: #ff9a7a; }
 .sky-need ul { margin: 0; padding: 0; list-style: none; }
+/* A star as a row (StarRow): the sky card's stars that need him, and Tonight's lists and columns. Its ink is its stage's,
+   for the line under the name here and for the words on the right where a list has them. */
 .sky-row {
   --ink: var(--dim);
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 12px;
   align-items: center;
   width: 100%;
@@ -83,13 +85,20 @@
   background: transparent;
   color: var(--text);
   text-align: left;
+  text-decoration: none;
 }
+.sky-row[data-aside] { grid-template-columns: auto minmax(0, 1fr) auto; }
 .sky-row:hover b { text-decoration: underline; text-decoration-color: rgba(238, 240, 255, 0.35); text-underline-offset: 3px; }
 .sky-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 1.25; font-weight: 600; }
 .sky-row small { display: block; font-size: 13px; font-weight: 600; color: var(--ink); }
+.sky-row-aside { font-size: 13.5px; line-height: 1.2; font-weight: 600; color: var(--ink); text-align: right; }
 .sky-row[data-stage='dying'] { --ink: #ff8f6b; }
 .sky-row[data-stage='nova'] { --ink: #9fe6ff; }
 .sky-row[data-stage='giant'] { --ink: #ffb48a; }
+.sky-row[data-stage='remnant'] { --ink: #d79ac4; }
+.sky-row[data-stage='cooling'] { --ink: #ffe7b5; }
+.sky-row[data-stage='shining'] { --ink: #cfe0ff; }
+.sky-row[data-stage='new'] { --ink: #9d97ba; }
 .sky-calm { margin-top: 14px; font-size: 14px; color: var(--dim); }
 
 /* Focus comes to the heading after a pick from the card's rows, so a keyboard user hears and sees the new card. */

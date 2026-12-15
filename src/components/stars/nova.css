@@ -1,0 +1,136 @@
+/* The supernova moment (NovaMoment.tsx), from stars-nova: full screen, the burst high up, the words at the bottom. The
+   mockup's keyframes, played once over 7 seconds and held at their end. Each layer animates as a whole box (transform
+   and opacity), round the star's centre (195, 230 of the art's 390 x 520), so its filters are drawn once. */
+
+.nv {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: radial-gradient(420px 420px at 50% 34%, #1b1650 0%, rgba(27, 22, 80, 0) 70%), var(--night);
+  color: var(--text);
+}
+.nv::backdrop { background: var(--night); }
+:root:has(.nv[open]) { overflow: hidden; }
+
+.nv-art {
+  position: absolute;
+  left: 50%;
+  top: 40px;
+  width: min(390px, 100%, calc((100vh - 330px) * 0.75));
+  width: min(390px, 100%, calc((100dvh - 330px) * 0.75));
+  aspect-ratio: 390 / 520;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.nv-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.nv-layer, .nv-drift { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 44.2308%; }
+
+.nv-cloud { mix-blend-mode: screen; animation: nv-cloud 7s ease-out both; }
+@keyframes nv-cloud {
+  0%, 25% { transform: scale(0.2); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: scale(1.1); opacity: 1; }
+}
+/* Once it has burst, what is left drifts, slowly, as a remnant does. */
+.nv-drift { animation: nv-drift 18s ease-in-out 7s infinite alternate; }
+@keyframes nv-drift { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.06) rotate(5deg); } }
+
+.nv-star { animation: nv-star 7s ease-in both; }
+@keyframes nv-star {
+  0% { transform: scale(0.9); opacity: 1; }
+  18% { transform: scale(1.15); opacity: 1; }
+  24% { transform: scale(0.12); opacity: 1; }
+  27%, 100% { opacity: 0; }
+}
+
+.nv-flash { animation: nv-flash 7s ease-out both; }
+@keyframes nv-flash {
+  0%, 23% { transform: scale(0); opacity: 0; }
+  26% { transform: scale(1.6); opacity: 1; }
+  40% { transform: scale(0.7); opacity: 0.85; }
+  100% { transform: scale(0.35); opacity: 0.5; }
+}
+
+/* The rings and sparks have no filters, so they move inside their layer. */
+.nv-ring { transform-box: fill-box; transform-origin: center; animation: nv-ring 7s cubic-bezier(0.15, 0.7, 0.3, 1) both; }
+.nv-ring.nv-r2 { animation-name: nv-ring2; }
+@keyframes nv-ring {
+  0%, 25% { transform: scale(0.05); opacity: 0; }
+  27% { opacity: 1; }
+  75% { transform: scale(1.2); opacity: 0; }
+  100% { transform: scale(1.2); opacity: 0; }
+}
+@keyframes nv-ring2 {
+  0%, 29% { transform: scale(0.05); opacity: 0; }
+  31% { opacity: 0.8; }
+  85% { transform: scale(1.5); opacity: 0; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+.nv-bit { transform-box: view-box; transform-origin: 195px 230px; animation: nv-bit 7s cubic-bezier(0.1, 0.7, 0.3, 1) both; }
+@keyframes nv-bit {
+  0%, 25% { transform: rotate(var(--a)) translateX(0); opacity: 0; }
+  27% { opacity: 1; }
+  80% { transform: rotate(var(--a)) translateX(var(--d)); opacity: 0; }
+  100% { transform: rotate(var(--a)) translateX(var(--d)); opacity: 0; }
+}
+
+/* ---------- the words ---------- */
+
+.nv-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 24px max(26px, env(safe-area-inset-bottom)); }
+.nv:focus { outline: none; }
+.nv-when { font-size: 14px; color: var(--dim); }
+.nv h2 { margin-top: 6px; font-size: 36px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.nv h2 b { font-weight: 600; }
+.nv-line { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--dim); }
+.nv-go { display: flex; width: 100%; min-height: 56px; margin-top: 22px; font-size: 17px; box-shadow: 0 0 40px 2px rgba(160, 220, 255, 0.4); }
+.nv-later {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font-weight: 600;
+  font-size: 16px;
+}
+.nv-later:hover { color: var(--text); }
+
+/* A wider screen: the same burst larger, centred, and the words centred under it. */
+@media (min-width: 761px) {
+  .nv-art {
+    top: 2vh;
+    width: min(460px, calc((100vh - 340px) * 0.75));
+    width: min(460px, calc((100dvh - 340px) * 0.75));
+  }
+  .nv-text { left: 50%; right: auto; width: min(560px, 100% - 48px); padding: 0 0 max(5vh, 28px); text-align: center; transform: translateX(-50%); }
+  .nv h2 { font-size: 46px; }
+  .nv-line { font-size: 17px; }
+  .nv-go { display: inline-flex; width: auto; min-width: 300px; margin-top: 26px; }
+  .nv-later { width: auto; margin: 10px auto 0; padding: 6px 22px; }
+}
+
+/* A screen too short for both: the words come first and the page scrolls. */
+@media (max-height: 560px) {
+  .nv { overflow-y: auto; }
+  .nv-art { opacity: 0.5; }
+  .nv-text { position: relative; padding-top: 24px; }
+}
+
+/* Reduced motion: the last frame, still. What is left of the star: its cloud and a faint core. */
+@media (prefers-reduced-motion: reduce) {
+  .nv-cloud, .nv-drift, .nv-star, .nv-flash, .nv-ring, .nv-bit { animation: none; }
+  .nv-star, .nv-burst { opacity: 0; }
+  .nv-flash { transform: scale(0.35); opacity: 0.5; }
+  .nv-cloud { transform: scale(1.1); }
+}

@@ -1,0 +1,75 @@
+/* Tonight's figures (Figure.tsx), from stars-home's glass with his note 4's order. The row of figures is a grid and each
+   figure a subgrid of its five rows (label, big text, title, time, details), so each part lines up with the same part
+   beside it: the hairline over every title sits at one height, however long one exam's name is. */
+
+.figs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 18px;
+  row-gap: 0;
+}
+
+/* No gap between the shared rows (it would open inside every figure); two rows of figures are spaced by a margin. */
+.fig {
+  grid-row: span 5;
+  display: grid;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding: 20px 22px 22px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: var(--text);
+  text-decoration: none;
+}
+a.fig:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+a.fig:focus-visible { outline-offset: 4px; }
+
+.fig-label { font-size: 14.5px; line-height: 1.35; font-weight: 500; color: var(--dim); }
+.fig-value { margin-top: 10px; font-size: 42px; line-height: 1; font-weight: 300; letter-spacing: -0.04em; overflow-wrap: anywhere; }
+.fig[data-tone] .fig-value { color: var(--fig-c); text-shadow: 0 0 24px color-mix(in srgb, var(--fig-c) 50%, transparent); }
+.fig[data-empty] .fig-value { color: var(--dim); text-shadow: none; }
+
+/* The hairline, then the details: the title and the details at most two lines each, cut short with an ellipsis. */
+.fig-title, .fig-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.fig-title {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.11);
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.fig-time { margin-top: 5px; font-size: 14px; line-height: 1.4; color: #d3d6f2; overflow-wrap: anywhere; }
+.fig-detail { margin-top: 4px; font-size: 13.5px; line-height: 1.4; color: var(--dim); }
+.fig-label { grid-row: 1; }
+.fig-value { grid-row: 2; }
+.fig-title { grid-row: 3; }
+.fig-time { grid-row: 4; }
+.fig-detail { grid-row: 5; align-self: start; }
+.fig-detail[data-up] { grid-row: 4 / span 2; margin-top: 5px; }
+
+@media (max-width: 960px) {
+  .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fig { margin-bottom: 18px; }
+}
+
+@media (max-width: 760px) {
+  .figs { column-gap: 10px; }
+  /* On the phone's sheet there is nothing behind a figure to blur. */
+  .fig { margin-bottom: 10px; padding: 15px 15px 16px; border-radius: 20px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .fig-label { font-size: 13px; }
+  .fig-value { margin-top: 8px; font-size: 30px; letter-spacing: -0.035em; }
+  .fig-title { margin-top: 14px; padding-top: 11px; font-size: 14px; }
+  .fig-time { font-size: 13px; }
+  .fig-detail { font-size: 12.5px; }
+}
