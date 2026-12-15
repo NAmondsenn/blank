@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { topicStats, suggestions, mostMissed, sittingSummary } from '../server/stats.mjs'
+import { topicStats, suggestions, mostMissed, sittingSummary, weekFigures } from '../server/stats.mjs'
+import { sittingScore } from '../server/stars.mjs'
 
 const DAY = 86_400_000
 const round = (kind, got, total, created) => ({ kind, got, total, created, results: '{}' })
@@ -52,4 +53,23 @@ test('most missed counts partly as half a miss', () => {
   const rounds = [{ results: JSON.stringify({ a: 0, b: 0.5, c: 1 }) }, { results: JSON.stringify({ a: 0, b: 1 }) }]
   const out = mostMissed(points, rounds)
   assert.deepEqual(out.map(m => [m.point.id, m.missed, m.seen]), [['a', 2, 2], ['b', 0.5, 2]])
+})
+
+test("the week's time says whether Tidal counted it: all of this week's sittings, some or none (ruling R22)", () => {
+  process.env.TZ = 'Europe/London'
+  const now = new Date(2026, 11, 16, 12, 0).getTime() // Wednesday 16 December, noon
+  const HOUR = 3_600_000
+  let id = 0
+  const sitting = (tidal, endedAgo) => {
+    const ended = now - endedAgo
+    const rounds = [{ n: 1, kind: 'full', got: 3, total: 4, created: ended }]
+    return { id: ++id, started: ended - 600_000, seconds: 600, tidal, rounds, score: sittingScore({ ended }, rounds) }
+  }
+  const inTidal = (...sittings) => weekFigures([{ id: 1, name: 'Heaps', subjectId: 1, sittings }], now).week.inTidal
+  assert.equal(inTidal(sitting('counted', HOUR), sitting('counted', 2 * HOUR)), 'all')
+  assert.equal(inTidal(sitting('counted', HOUR), sitting('off', 2 * HOUR)), 'some')
+  assert.equal(inTidal(sitting('off', HOUR), sitting(null, 2 * HOUR)), 'none')
+  assert.equal(inTidal(), 'none')
+  // Only this week's sittings: one last week that Tidal didn't count changes nothing.
+  assert.equal(inTidal(sitting('off', 8 * 24 * HOUR), sitting('counted', HOUR)), 'all')
 })

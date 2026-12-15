@@ -126,6 +126,8 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     never waits for a start still settling, which starts nothing once the sitting has finished and stops a timer it
     started too late itself. Finishing again gives the same answer and changes nothing, but tries a stop that failed
     again.
+  - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings were counted in Tidal: `'all'`,
+    `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sample account's is always `'none'`.
   A call that fails keeps what Tidal said last, is logged, and never stops a sitting. Only Tidal saying the grant has
   ended signs the account out, and a sitting started or finished meanwhile is still saved and answered.
 

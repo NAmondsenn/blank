@@ -240,9 +240,12 @@ route('GET', '/api/home', async (req, res, { account }) => {
   const subjects = subjectsOf(db, account.id, at)
   const topics = accountTopics(db, account.id, at)
   const stars = topics.map(skyStar)
+  const { week, healed } = weekFigures(topics, at)
+  // A sample account never calls Tidal, so none of its time is counted there (ruling R22).
+  if (account.sample) week.inTidal = 'none'
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
-    ...weekFigures(topics, at), novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics),
+    week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics),
   })
 })
 

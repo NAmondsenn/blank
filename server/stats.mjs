@@ -144,9 +144,10 @@ export function brightFigures(stars) {
   }
 }
 
-// This week's revising: time, sittings and subjects, the longest sitting, and the stars healed. A sitting belongs to the
-// week it ended in, and counts once it has a round or some time.
-// topics: [{ id, name, subjectId, sittings: [{ seconds, rounds: [], score }] }], score as stars.mjs reads a sitting.
+// This week's revising: time, sittings and subjects, the longest sitting, whether Tidal counted that time (inTidal: 'all'
+// of the week's sittings finished counted, 'some' or 'none'), and the stars healed. A sitting belongs to the week it
+// ended in, and counts once it has a round or some time.
+// topics: [{ id, name, subjectId, sittings: [{ seconds, tidal, rounds: [], score }] }], score as stars.mjs reads a sitting.
 export function weekFigures(topics, now) {
   const from = weekStart(now)
   const done = []
@@ -158,6 +159,8 @@ export function weekFigures(topics, now) {
   }
   done.sort((a, b) => a.end - b.end)
   const longest = done.reduce((a, x) => (x.s.seconds > 0 && (!a || x.s.seconds >= a.s.seconds) ? x : a), null)
+  const counted = done.filter(x => x.s.tidal === 'counted').length
+  const inTidal = counted && counted === done.length ? 'all' : counted ? 'some' : 'none'
 
   const heals = []
   for (const { t, s, end } of done) {
@@ -172,7 +175,7 @@ export function weekFigures(topics, now) {
   return {
     week: {
       seconds: done.reduce((n, x) => n + x.s.seconds, 0), sittings: done.length, subjects: new Set(done.map(x => x.t.subjectId)).size,
-      longest: longest && { seconds: longest.s.seconds, at: longest.end },
+      longest: longest && { seconds: longest.s.seconds, at: longest.end }, inTidal,
     },
     healed: {
       count: new Set(heals.map(h => h.t.id)).size, names,

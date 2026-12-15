@@ -82,10 +82,11 @@ export function topicHistory(db, accountId, topicId) {
 
 // Every topic of the account whose subject is there, with its sittings and the star they make at `at`, in three
 // queries and without the heavy columns (points, attempts, marks, photos). Each topic:
-// { id, subjectId, name, x, y, pointCount, novaSeenAt, sittings: [{ id, started, seconds, rounds, score }], star, stats }
+// { id, subjectId, name, x, y, pointCount, novaSeenAt, sittings: [{ id, started, seconds, tidal, rounds, score }], star, stats }
+// A sitting's tidal is what Tidal said last ('counted' or 'off' once finished; null when it never asked).
 export function accountTopics(db, accountId, at) {
   ensureSky(db, accountId)
-  const sittings = group(db.all('select id, topic_id, started, ended, seconds from sittings where account_id = ? order by started', accountId), s => s.topic_id)
+  const sittings = group(db.all('select id, topic_id, started, ended, seconds, tidal from sittings where account_id = ? order by started', accountId), s => s.topic_id)
   const bySitting = group(db.all(`select r.sitting_id, r.n, r.kind, r.got, r.total, r.created from rounds r join sittings s on s.id = r.sitting_id
     where s.account_id = ? order by r.sitting_id, r.n`, accountId), r => r.sitting_id)
   const topics = db.all(`select t.id, t.subject_id, t.name, t.sky_x, t.sky_y, t.nova_seen_at, json_array_length(t.points) as point_count
@@ -94,7 +95,7 @@ export function accountTopics(db, accountId, at) {
     const rows = sittings.get(t.id) || []
     const timeline = rows.map(s => {
       const rounds = bySitting.get(s.id) || []
-      return { id: s.id, started: s.started, seconds: s.seconds, rounds, score: sittingScore(s, rounds) }
+      return { id: s.id, started: s.started, seconds: s.seconds, tidal: s.tidal, rounds, score: sittingScore(s, rounds) }
     })
     return {
       id: t.id, subjectId: t.subject_id, name: t.name, x: t.sky_x, y: t.sky_y, pointCount: t.point_count, novaSeenAt: t.nova_seen_at,

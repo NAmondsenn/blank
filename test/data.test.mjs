@@ -235,3 +235,24 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
   }
   db.raw.close()
 })
+
+test("each sitting carries what Tidal said at its finish, so the week can say whether Tidal counted it", () => {
+  const db = openDb(freshDir())
+  const account = Number(db.run(`insert into accounts (username, display_name, created) values ('t', 'T', 1)`).lastInsertRowid)
+  const subject = Number(db.run(`insert into subjects (account_id, code, name, colour) values (?, 'CSC2032', 'Algorithms', '#45e6cf')`, account).lastInsertRowid)
+  const topic = Number(db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)
+    values (?, ?, 'note', 'Heaps', 'null', '[{"id":"a","text":"x"}]', 1, 1)`, account, subject).lastInsertRowid)
+  const at = new Date(2026, 11, 16, 12, 0).getTime() // a Wednesday
+  for (const [ago, tidal] of [[2, 'counted'], [1, 'off']]) {
+    const ended = at - ago * HOUR
+    const sitting = Number(db.run('insert into sittings (account_id, topic_id, started, ended, seconds, tidal) values (?, ?, ?, ?, 600, ?)',
+      account, topic, ended - 600_000, ended, tidal).lastInsertRowid)
+    db.run(`insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 1, 'full', 'typed', '{"a":1}', 1, 1, ?)`, sitting, ended)
+  }
+  const topics = accountTopics(db, account, at)
+  assert.deepEqual(topics[0].sittings.map(s => s.tidal), ['counted', 'off'])
+  assert.equal(weekFigures(topics, at).week.inTidal, 'some')
+  db.run(`update sittings set tidal = 'counted'`)
+  assert.equal(weekFigures(accountTopics(db, account, at), at).week.inTidal, 'all')
+  db.raw.close()
+})

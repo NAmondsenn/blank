@@ -98,6 +98,7 @@ test('the sample home: every star at its mockup stage, the next exam, the figure
   assert.equal(home.nextExam.kind, 'exam')
   assert.equal(codeOf.get(home.nextExam.subjectId), 'CSC2032')
   assert.equal(home.nextExam.durationMin, 120)
+  assert.equal(home.week.inTidal, 'none', "a sample's sittings never count in Tidal")
   const csc2032 = home.subjects.find(s => s.code === 'CSC2032')
   assert.equal(csc2032.examDate, new Date(home.nextExam.at).toLocaleDateString('en-CA'))
   assert.equal(home.subjects.find(s => s.code === 'CSC2031').examDate, null) // coursework is not an exam
@@ -165,6 +166,7 @@ test('a full sitting with every point got heals Bellman-Ford', async () => {
   assert.equal(starNamed(home.stars, 'Bellman-Ford').star.stage, 'shining')
   assert.equal(home.healed.count, 4)
   assert.equal(home.healed.last.name, 'Bellman-Ford')
+  assert.equal(home.week.inTidal, 'none', 'a sitting a sample finishes is not counted in Tidal either')
 })
 
 test('finishing a sitting again changes nothing, and a finished sitting takes no more rounds', async () => {
