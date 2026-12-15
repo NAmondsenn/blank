@@ -1,29 +1,237 @@
-import { useState } from 'react'
-import { api } from '../lib/api'
-import { Mark } from '../components/Logo'
+import { useEffect, useMemo, useState } from 'react'
+import { api, errorText } from '../lib/api'
+import { navigate } from '../lib/router'
+import { previewFigures, previewSky, signinMessage, skySummary, withoutSignin } from '../lib/front'
+import type { PreviewFigures } from '../lib/front'
+import { SKY_INTRO } from '../lib/sky'
+import type { Me, PreviewData } from '../lib/types'
+import { BlankMark } from '../components/stars/Brand'
+import { MilkyWay } from '../components/stars/MilkyWay'
+import { SkyMap } from '../components/stars/SkyMap'
+import { StarIcon } from '../components/stars/Star'
+import './front.css'
 
-export function SignIn({ preview, onSignedIn }: { preview: boolean; onSignedIn: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const go = async () => {
-    setBusy(true)
-    try { if (preview) { await api.post('/api/preview/sample'); onSignedIn() } } finally { setBusy(false) }
+// The front page, like Tidal's: what a visitor sees before signing in. The admin's sky, live, as anonymous stars (ruling
+// R4: places, stages and colours, no names, no labels) with its numbers, and where the main content starts the sign-in
+// card: Sign in with Tidal, Google when Tidal offers it, a new Tidal account, and in the preview the sample. An account
+// waiting for approval sees the waiting card in its place, in Notes' words, and Blank opens by itself once Tidal
+// approves it. A declined account is never named (ruling R10): it sees the plain front page.
+
+const CHECK_EVERY = 30_000
+
+export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
+  const waiting = me.account?.status === 'pending' ? me.account : null
+  const [message] = useState(() => signinMessage(location.search))
+  const { data, failed } = usePreview()
+
+  // The sign-in's words are read once, then leave the address, so a reload doesn't say them again.
+  useEffect(() => {
+    const here = location.pathname + location.search
+    const clean = withoutSignin(here)
+    if (clean !== here) navigate(clean, true)
+  }, [])
+
+  return (
+    <div className="fp">
+      <div className="fp-night" aria-hidden="true"><MilkyWay /></div>
+      <header className="app-head fp-head">
+        <span className="app-brand"><BlankMark size={38} />Blank</span>
+        {waiting && <SignOut me={me} onMe={onMe} />}
+      </header>
+      <main className="fp-hero">
+        <div className="fp-title">
+          <p className="fp-eyebrow"><i aria-hidden="true" />Live preview · read only</p>
+          <h1>Blank</h1>
+          <p className="fp-line">{SKY_INTRO}</p>
+        </div>
+        <div className="fp-sky">
+          <SkyWindow data={data} failed={failed} />
+        </div>
+        <div className="fp-cardslot">
+          {waiting
+            ? <WaitingCard name={waiting.displayName || waiting.username} onMe={onMe} />
+            : <SignInCard preview={me.preview} message={message} onMe={onMe} />}
+        </div>
+      </main>
+      {data && <Numbers figures={previewFigures(data)} />}
+    </div>
+  )
+}
+
+/** The admin's sky and numbers from GET /api/preview, loaded once. */
+function usePreview() {
+  const [data, setData] = useState<PreviewData | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let live = true
+    api.get<PreviewData>('/api/preview')
+      .then(d => { if (live) setData(d) })
+      .catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [])
+  return { data, failed }
+}
+
+/** The sky's window: the anonymous stars, a quiet clear sky while there are none, or a line while it loads or can't. */
+function SkyWindow({ data, failed }: { data: PreviewData | null; failed: boolean }) {
+  const sky = useMemo(() => (data ? previewSky(data) : null), [data])
+  if (!data || !sky) {
+    return (
+      <div className="fp-window">
+        <p className="fp-wait-line" aria-live="polite">{failed ? 'The live preview is not available right now.' : 'Loading the live preview…'}</p>
+      </div>
+    )
+  }
+  if (!sky.stars.length) {
+    return (
+      <div className="fp-window">
+        <p className="fp-clear">No stars in this sky yet.</p>
+      </div>
+    )
   }
   return (
-    <div className="signin">
-      <div className="signin-sheet">
-        <div className="signin-fade">
-          <span /><span /><span />
-        </div>
-        <Mark size={64} />
-        <h1>Blank</h1>
-        <p className="signin-line">Read it. Let it go. Write down everything you remember.</p>
-        <button className="btn primary big" onClick={go} disabled={busy || !preview}>
-          <span className="tidal-dot" /> Continue with Tidal
-        </button>
-        <p className="signin-small">
-          {preview ? 'Preview: signs you in to a demo copy with made-up history.' : 'One account across Tidal, Notes, GetFlashed and Blank.'}
-        </p>
-      </div>
+    <div className="fp-window">
+      <SkyMap stars={sky.stars} subjects={sky.subjects} interactive={false} camera="fixed" labels="none" tags="none" label={skySummary(data)} />
     </div>
+  )
+}
+
+/** Signing in: full-page links to Tidal (never a form: the page's form-action allows only Blank itself), and in the
+ * preview the sample. */
+function SignInCard({ preview, message, onMe }: { preview: boolean; message: string | null; onMe: (me: Me) => void }) {
+  const [google, setGoogle] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    api.get<{ google: boolean }>('/api/auth-options')
+      .then(o => { if (live) setGoogle(o.google === true) })
+      .catch(() => undefined) // without the answer, Google is simply not offered
+    return () => { live = false }
+  }, [])
+
+  const sample = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.post('/api/preview/sample')
+      onMe(await api.get<Me>('/api/me'))
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="fp-card" aria-labelledby="fp-card-title">
+      <h2 id="fp-card-title" className="sr-only">Sign in</h2>
+      {message && <p className="fp-note" role="alert">{message}</p>}
+      <a className="pill fp-btn" href="/auth/start?via=password">Sign in with Tidal</a>
+      {google && <a className="pill-glass fp-btn" href="/auth/start?via=google">Continue with Google</a>}
+      <a className="fp-quiet" href="/auth/start?via=signup">Create a Tidal account</a>
+      <p className="fp-fine">Blank uses your Tidal account.</p>
+      {preview && (
+        <div className="fp-sample">
+          <button type="button" className="pill-glass fp-btn" disabled={busy} onClick={sample}>
+            {busy ? 'Opening the sample…' : 'Look around with sample data'}
+          </button>
+          {error && <p className="fp-error" role="alert">{error}</p>}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Waiting for approval, in Notes' words; Blank asks again every 30 seconds and opens once the answer is anything but
+ * still waiting (approved opens Blank; signed out or declined shows the plain front page). */
+function WaitingCard({ name, onMe }: { name: string; onMe: (me: Me) => void }) {
+  useEffect(() => {
+    let live = true
+    // A slow answer is not stacked on by the next check.
+    let asking = false
+    const timer = window.setInterval(async () => {
+      if (asking) return
+      asking = true
+      try {
+        const next = await api.get<Me>('/api/me')
+        if (live && next.account?.status !== 'pending') {
+          live = false
+          window.clearInterval(timer)
+          onMe(next)
+        }
+      } catch {
+        // Out of reach for now: the next check asks again.
+      } finally {
+        asking = false
+      }
+    }, CHECK_EVERY)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+    }
+  }, [onMe])
+
+  return (
+    <section className="fp-card fp-waiting" aria-label="Waiting for approval" aria-live="polite">
+      <p>
+        Thanks for signing up, {name}. New sign-ups require admin approval. You will be signed in automatically once your
+        account has been approved. In the meantime, you can view the live preview.
+      </p>
+    </section>
+  )
+}
+
+/** For an account waiting for approval: where it stands, and signing this device out. */
+function SignOut({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const signOut = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.post('/api/logout')
+      onMe({ ...me, account: null })
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="fp-actions">
+      <span className="fp-status">Waiting for approval</span>
+      <button type="button" className="pill-glass" disabled={busy} onClick={signOut}>Sign out</button>
+      {error && <p className="fp-error fp-head-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+/** The sky's numbers: how many stars are in each stage of a star's life, and this week's revising. */
+function Numbers({ figures }: { figures: PreviewFigures }) {
+  return (
+    <section className="fp-numbers" aria-labelledby="fp-numbers-title">
+      <h2 id="fp-numbers-title" className="sr-only">The sky in numbers</h2>
+      <div className="fp-panel fp-stages">
+        <p className="fp-label">In the sky now</p>
+        <p className="fp-total">{figures.total === 1 ? '1 star' : `${figures.total} stars`}</p>
+        <ul>
+          {figures.stages.map(s => (
+            <li key={s.stage} data-stage={s.stage}>
+              <StarIcon stage={s.stage} size={30} />
+              <span>{s.label}</span>
+              <b>{s.count}</b>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <dl className="fp-panel fp-week">
+        {figures.week.map(w => (
+          <div key={w.label}>
+            <dt>{w.label}</dt>
+            <dd>{w.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }

@@ -1,0 +1,192 @@
+// A star's own page and a new star: the life chart's shape (a line that falls between sittings and goes straight up at
+// each one, over quiet stage bands), what each sitting's row says, the points' words, the names a new star starts with
+// and a PDF's failures as sentences. Pure, so test/topic.test.mjs runs this file in Node with type stripping (only
+// erasable syntax here, and the imports keep their .ts so Node can follow them).
+import type { OpenSitting, Point, Sitting, Stage } from './types'
+import { ApiError } from './api.ts'
+import { marksText } from './sitting.ts'
+import { stageLabel } from './sky.ts'
+import { durationText } from './tonight.ts'
+
+const DAY = 86_400_000
+const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
+const tenth = (v: number) => Math.round(v * 10) / 10
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+// ---------- the life chart ----------
+
+/** The chart's size in pixels and the room kept round the plot for its dates and stage names. */
+export type ChartBox = { width: number; height: number; top: number; right: number; bottom: number; left: number }
+export type LifeChart = {
+  /** The line as an SVG path, empty when there is nothing to draw (a star never lit in the window). */
+  line: string
+  /** Each sitting that counted, where the line lands after it; first: the star's first light. */
+  jumps: { x: number; y: number; first: boolean }[]
+  /** The four living stages as bands behind the line, shining at the top, each a quarter of life. */
+  bands: { stage: Stage; label: string; y: number; h: number }[]
+  /** Dates along the bottom, evenly spaced, the last one "Today". */
+  ticks: { x: number; label: string }[]
+  /** Where the line ends, now. */
+  now: { x: number; y: number } | null
+}
+
+const BANDS: Stage[] = ['shining', 'cooling', 'giant', 'dying']
+
+/** How many sittings that counted the life line shows as jumps: two points at the same moment are one. */
+const jumpCount = (points: readonly { at: number }[]) => points.reduce((n, p, i) => (i > 0 && points[i - 1].at === p.at ? n + 1 : n), 0)
+
+/** Whether the star was lit before the line's window: it has more sittings that counted (cold scores) than the line has
+ * jumps, so one of them ended before the window began. */
+export const litBeforeWindow = (points: readonly { at: number }[], counted: number) => counted > jumpCount(points)
+
+/**
+ * The life chart of a star: its life over the last `days` days (`points` from GET /api/topics/:id, oldest first, a pair
+ * at the same moment at each sitting that counted) drawn in `box`. A star first lit inside the window starts its line
+ * at that sitting (litBefore false); before it there was no star to draw.
+ */
+export function lifeChart(points: readonly { at: number; life: number }[], opts: { now: number; box: ChartBox; litBefore: boolean; days?: number; ticks?: number }): LifeChart {
+  const { now, box, litBefore } = opts
+  const days = opts.days ?? 60
+  const from = now - days * DAY
+  const w = box.width - box.left - box.right
+  const h = box.height - box.top - box.bottom
+  const x = (at: number) => tenth(box.left + clamp((at - from) / (now - from), 0, 1) * w)
+  const y = (life: number) => tenth(box.top + (1 - clamp(life, 0, 1)) * h)
+
+  // A star lit inside the window: drop everything before its first jump, and the jump's low point.
+  let kept = [...points]
+  let firstAt: number | null = null
+  if (!litBefore) {
+    const i = kept.findIndex((p, j) => j > 0 && kept[j - 1].at === p.at)
+    if (i < 0) kept = []
+    else {
+      firstAt = kept[i].at
+      kept = kept.slice(i)
+    }
+  }
+
+  const line = kept.map((p, i) => `${i ? 'L' : 'M'}${x(p.at)} ${y(p.life)}`).join('')
+  const jumps: LifeChart['jumps'] = []
+  kept.forEach((p, i) => {
+    const after = i > 0 && kept[i - 1].at === p.at
+    const first = i === 0 && firstAt === p.at
+    if (after || first) jumps.push({ x: x(p.at), y: y(p.life), first: first && !after })
+  })
+  const last = kept[kept.length - 1]
+
+  const bands = BANDS.map((stage, i) => ({ stage, label: stageLabel(stage), y: tenth(box.top + (i * h) / 4), h: tenth(h / 4) }))
+  const n = Math.max(2, opts.ticks ?? 5)
+  const ticks = Array.from({ length: n }, (_, i) => {
+    const at = from + ((now - from) * i) / (n - 1)
+    return { x: tenth(box.left + (w * i) / (n - 1)), label: i === n - 1 ? 'Today' : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }
+  })
+  return { line, jumps, bands, ticks, now: last ? { x: x(last.at), y: y(last.life) } : null }
+}
+
+// ---------- sittings ----------
+
+/** A sitting's day: "Tue 15 Dec". */
+const dayText = (at: number) => new Date(at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+
+const score = (r: { got: number; total: number }) => `${marksText(r.got)} of ${r.total}`
+
+/** A sitting as its row says it: its day, its first full round and its best ("3 of 4", null for a sitting of hint rounds
+ * only, which has no score), how many rounds and how long. */
+export function sittingWords(s: Sitting): { date: string; cold: string | null; best: string | null; rounds: string; time: string } {
+  const full = s.rounds.filter(r => r.kind === 'full' && r.total > 0)
+  let top = full[0]
+  for (const r of full) if (r.got / r.total > top.got / top.total) top = r
+  const counted = s.cold != null && full.length > 0
+  return {
+    date: dayText(s.started),
+    cold: counted ? score(full[0]) : null,
+    best: counted ? score(top) : null,
+    rounds: String(s.rounds.length),
+    time: durationText(s.seconds),
+  }
+}
+
+/** The sitting still open (ruling R23), under way: its day, its rounds so far and its clock, no score yet. */
+export function openSittingWords(open: OpenSitting): { date: string; rounds: string; time: string } {
+  return { date: dayText(open.started), rounds: String(open.rounds.length), time: durationText(open.elapsed) }
+}
+
+// ---------- points ----------
+
+/** How often a point was missed: "3 of 5 rounds" (a half missed counts a half, so the total is rounded). */
+export const missedText = (m: { missed: number; seen: number }) => `${Math.round(m.missed)} of ${many(m.seen, 'round', 'rounds')}`
+
+const isPicture = (p: Point) => p.kind === 'whole' && !!p.image
+const caption = (p: Point) => (p.text && p.text !== 'Picture' ? `Picture: ${p.text}` : 'A picture')
+
+/** A point as its heading's list shows it: its text, "The whole slide", or a picture by its caption. */
+export function pointText(p: Point): string {
+  if (p.kind === 'text') return p.text
+  if (isPicture(p)) return caption(p)
+  return p.slide != null || !p.text ? 'The whole slide' : p.text
+}
+
+/** A point out of its heading's list, as the most missed list shows it: a whole slide by its title. */
+export function missedPointText(p: Point): string {
+  if (p.kind === 'text' || isPicture(p)) return pointText(p)
+  return p.heading ? `${p.heading}, the whole slide` : 'The whole slide'
+}
+
+// ---------- a new star's name ----------
+
+/** The longest name a star may have (the server's limit). */
+export const NAME_MAX = 120
+
+/** Slides as ranges, numbered from 1: "1–3, 5, 7–9". */
+export function rangeLabel(xs: readonly number[]): string {
+  if (!xs.length) return ''
+  const parts: string[] = []
+  let start = xs[0]
+  let prev = xs[0]
+  for (const x of [...xs.slice(1), Infinity]) {
+    if (x === prev + 1) {
+      prev = x
+      continue
+    }
+    parts.push(start === prev ? `${start + 1}` : `${start + 1}–${prev + 1}`)
+    start = prev = x
+  }
+  return parts.join(', ')
+}
+
+/** A name that fits `max` characters: as it is, or cut at a word with an ellipsis. */
+export function starName(name: string, max = NAME_MAX): string {
+  const s = name.replace(/\s+/g, ' ').trim()
+  if (s.length <= max) return s
+  const room = s.slice(0, max - 1)
+  const space = room.lastIndexOf(' ')
+  const atWord = s[max - 1] === ' ' ? room : space > max / 2 ? room.slice(0, space) : room
+  return `${atWord.replace(/[\s,;:.–-]+$/, '')}…`
+}
+
+/** A star from slides: the PDF's title and which slides, "Week 7 MST, slides 1–3, 6", the title cut to make room. */
+export function slidesName(title: string, chosen: readonly number[]): string {
+  if (!chosen.length) return starName(title)
+  const suffix = chosen.length === 1 ? `, slide ${chosen[0] + 1}` : `, slides ${rangeLabel(chosen)}`
+  if (suffix.length > NAME_MAX / 2) return starName(`${title}${suffix}`)
+  return `${starName(title, NAME_MAX - suffix.length)}${suffix}`
+}
+
+/** A star from a note: the one section picked, else the note's title without its week ("Week 3: "). */
+export function noteName(title: string, sections: readonly string[] | null): string {
+  return starName(sections?.length === 1 ? sections[0] : title.replace(/^Week \d+:\s*/, ''))
+}
+
+// ---------- a PDF's failures ----------
+
+/** A PDF that couldn't be read, in words fit to show (src/lib/pdf.ts throws these). */
+export class PdfReadError extends Error {}
+
+const PDF_FAILED = "That PDF couldn't be read. Try saving it again as a PDF."
+
+/** Why adding a PDF failed, as a sentence: the server's words, the reader's, or a plain one in place of pdf.js's or the
+ * browser's own. */
+export function uploadErrorText(e: unknown): string {
+  if (e instanceof ApiError || e instanceof PdfReadError) return e.message
+  return PDF_FAILED
+}

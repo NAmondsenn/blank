@@ -1,20 +1,22 @@
-import { useEffect, useState } from 'react'
-import { api } from './lib/api'
+import { useCallback, useEffect, useState } from 'react'
+import { api, errorText } from './lib/api'
 import { Link, match, navigate, usePath } from './lib/router'
 import type { Me } from './lib/types'
-import { BlankMark, Wordmark } from './components/Logo'
+import { AccountMenu } from './components/stars/AccountMenu'
+import { BlankMark } from './components/stars/Brand'
 import { SkyDefs } from './components/stars/SkyDefs'
 import { NewTopic } from './pages/NewTopic'
 import { TopicPage } from './pages/Topic'
 import { SittingPage } from './pages/Sitting'
-import { SignIn } from './pages/SignIn'
+import { FrontPage } from './pages/SignIn'
 import { SkyPage } from './pages/Sky'
 import { TonightPage } from './pages/Tonight'
 import { TopicsPage } from './pages/Topics'
 import './styles/shell.css'
 
-// The app around the pages: who is signed in, the routes, the header on wider screens (stars-home) and the tab bar on a
-// phone (stars-phone). The star drawings' shared defs are mounted once, here, for every page.
+// The app around the pages: who is signed in, the routes, the header on wider screens (stars-home) with the account menu,
+// and the tab bar on a phone (stars-phone). Anyone not signed in to an approved account sees the front page (a visitor,
+// or an account waiting for approval). The star drawings' shared defs are mounted once, here, for every page.
 
 type Section = 'tonight' | 'sky' | 'topics' | 'new'
 
@@ -35,26 +37,28 @@ function sectionOf(path: string): Section | null {
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null)
+  const [error, setError] = useState('')
   const path = usePath()
 
-  useEffect(() => {
-    api.get<Me>('/api/me').then(setMe).catch(() => setMe({ account: null, tidalUrl: '', preview: false }))
+  const load = useCallback(() => {
+    setError('')
+    api.get<Me>('/api/me').then(setMe).catch(e => setError(errorText(e)))
   }, [])
+  useEffect(load, [load])
 
   return (
     <>
       <SkyDefs />
-      <Shell me={me} path={path} onMe={setMe} />
+      <Shell me={me} error={error} onRetry={load} path={path} onMe={setMe} />
     </>
   )
 }
 
-function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me) => void }) {
-  if (!me) return <div className="boot"><Wordmark /></div>
-  if (!me.account) return <SignIn preview={me.preview} onSignedIn={() => api.get<Me>('/api/me').then(onMe)} />
+function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: string; onRetry: () => void; path: string; onMe: (me: Me) => void }) {
+  if (!me) return <Boot error={error} onRetry={onRetry} />
+  if (!me.account || me.account.status !== 'approved') return <FrontPage me={me} onMe={onMe} />
 
-  const signOut = async () => {
-    await api.post('/api/logout')
+  const signedOut = () => {
     onMe({ ...me, account: null })
     navigate('/', true)
   }
@@ -63,11 +67,10 @@ function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me)
   if ((m = match(path, '/sit/:topic'))) return <SittingPage key={path} topicId={Number(m.topic)} path={path} />
 
   const section = sectionOf(path)
-  const name = me.account.displayName || me.account.username
   let page
   if (section === 'sky') page = <SkyPage path={path} tidalUrl={me.tidalUrl} />
-  else if ((m = match(path, '/topic/:id'))) page = <main className="page"><TopicPage key={m.id} id={Number(m.id)} /></main>
-  else if (section === 'new') page = <main className="page"><NewTopic path={path} /></main>
+  else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} />
+  else if (section === 'new') page = <NewTopic path={path} tidalUrl={me.tidalUrl} />
   else if (section === 'topics') page = <TopicsPage tidalUrl={me.tidalUrl} />
   else page = <TonightPage tidalUrl={me.tidalUrl} />
 
@@ -78,9 +81,7 @@ function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me)
         <nav className="app-nav" aria-label="Main">
           {SECTIONS.map(s => <Link key={s.id} to={s.to} aria-current={section === s.id ? 'page' : undefined}>{s.label}</Link>)}
         </nav>
-        <button type="button" className="app-avatar" aria-label={`Signed in as ${name}. Sign out`} title={`Signed in as ${name}. Sign out`} onClick={signOut}>
-          {name.slice(0, 1).toUpperCase()}
-        </button>
+        <AccountMenu account={me.account} tidalUrl={me.tidalUrl} onSignedOut={signedOut} />
       </header>
       <div className="app-main">{page}</div>
       <nav className="app-tabs" aria-label="Main">
@@ -92,6 +93,22 @@ function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me)
         ))}
       </nav>
     </div>
+  )
+}
+
+/** Blank starting: the mark, or why it couldn't start (Blank out of reach, or the server's own words) and a way to try
+ * again. */
+function Boot({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <main className="boot">
+      <span className="boot-name"><BlankMark size={44} />Blank</span>
+      {error && (
+        <>
+          <p role="alert">{error}</p>
+          <button type="button" className="pill-glass" onClick={onRetry}>Try again</button>
+        </>
+      )}
+    </main>
   )
 }
 

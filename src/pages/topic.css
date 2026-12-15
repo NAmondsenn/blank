@@ -1,0 +1,216 @@
+/* A star's own page (Topic.tsx): the star large in its stage beside its name, constellation and countdown, the life chart
+   across the page, the sittings and the most missed points side by side, the points, and deleting it. On a phone it all
+   stacks, the star centred over its name. Tidying points (PointTidy) is styled here too; a new star uses it. */
+
+.topic { position: relative; max-width: 1180px; margin: 0 auto; padding: 4px 44px 56px; }
+.topic-back { margin: 2px 0 6px -4px; padding: 0 16px 0 12px; font-size: 14.5px; }
+
+/* ---------- the star and its words ---------- */
+
+.topic-hero { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; align-items: center; padding: 6px 0 30px; }
+.topic-star { display: grid; place-items: center; width: 250px; height: 250px; }
+.topic-star svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.topic-con { display: flex; align-items: center; gap: 10px; font-size: 15px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.topic-con i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
+/* The name runs as text with the rename button after its last word, so however the name wraps the button stays by it.
+   The button's negative margins keep it from making its line taller. */
+.topic-name { margin-top: 10px; font-size: 52px; line-height: 1.05; overflow-wrap: anywhere; text-wrap: balance; }
+.topic-name[data-long] { font-size: 38px; line-height: 1.1; }
+.topic-name h1 { display: inline; font-size: inherit; line-height: inherit; font-weight: 300; letter-spacing: -0.03em; }
+.topic-name .topic-icon { display: inline-grid; margin: -8px 0 -8px 14px; vertical-align: middle; }
+
+.topic-stage { margin-top: 16px; }
+.topic-stage span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sc) 18%, transparent);
+  color: var(--sc);
+  font-size: 13px;
+  font-weight: 700;
+}
+.topic-stage i { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); box-shadow: 0 0 10px var(--sc); }
+.topic-countdown { margin-top: 10px; font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--sc); }
+.topic-facts { margin-top: 6px; font-size: 15px; color: var(--dim); }
+.topic-go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.topic-go .pill { min-width: 220px; }
+
+/* Renaming in place. */
+.topic-rename { display: grid; gap: 12px; max-width: 640px; margin-top: 10px; }
+.topic-field {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  font-size: 24px;
+  font-weight: 300;
+}
+.topic-rename-go { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ---------- panels ---------- */
+
+.topic-panel { padding: 24px 26px; border-radius: var(--radius); background: var(--panel); box-shadow: inset 0 0 0 1px var(--panel-line); }
+.topic-panel h2 { font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+.topic-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.topic-quiet { margin-top: 12px; color: var(--dim); }
+.topic-error { margin-top: 10px; font-size: 14.5px; color: #ffb4a3; }
+.topic-small { min-height: 44px; font-size: 14.5px; }
+
+/* The life chart: four quiet bands in the stage colours, the dates along the bottom, the line over them. */
+.topic-chart { position: relative; margin-top: 16px; }
+.topic-chart svg { display: block; overflow: visible; font-family: var(--font); }
+.topic-band rect { fill: var(--sc); opacity: 0.07; }
+.topic-band line { stroke: var(--sc); stroke-opacity: 0.22; }
+.topic-band text { fill: var(--sc); font-size: 12.5px; font-weight: 600; dominant-baseline: middle; }
+.topic-axis { stroke: rgba(255, 255, 255, 0.16); }
+.topic-tick { fill: var(--dim); font-size: 12.5px; }
+.topic-line { fill: none; stroke: #eef0ff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 5px rgba(180, 190, 255, 0.5)); }
+.topic-jump { fill: #fff; }
+.topic-first { fill: var(--night); stroke: #fff; stroke-width: 2; }
+.topic-now { fill: var(--sc); stroke: var(--night); stroke-width: 2; filter: drop-shadow(0 0 7px var(--sc)); }
+.topic-chart-empty { position: absolute; inset: 0 92px 30px 0; display: grid; place-items: center; padding: 12px; color: var(--dim); text-align: center; }
+/* On a soft dark of its own, so a band's line doesn't run through the words. */
+.topic-chart-empty span { padding: 8px 16px; border-radius: 999px; background: rgba(10, 11, 34, 0.85); }
+
+.topic-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; margin-top: 18px; }
+
+/* Sittings as a table: the day, then its numbers. */
+.topic-sittings table { width: 100%; margin-top: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.topic-sittings th, .topic-sittings td { padding: 10px 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 15px; text-align: left; vertical-align: top; }
+.topic-sittings th:first-child, .topic-sittings td:first-child { padding-left: 0; }
+.topic-sittings thead th { padding-top: 4px; border-top: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
+.topic-sittings tbody th { font-weight: 600; white-space: nowrap; }
+.topic-sittings .topic-dim { color: var(--dim); }
+.topic-underway { color: var(--stage-nova); font-weight: 600; }
+.topic-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.topic-more:hover { color: var(--text); }
+
+.topic-missed ol { margin: 12px 0 0; padding: 0; list-style: none; }
+.topic-missed li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.topic-missed li span { min-width: 0; overflow-wrap: anywhere; }
+.topic-missed small { flex: none; font-size: 14px; color: var(--dim); white-space: nowrap; }
+
+/* The points, grouped under their headings, in two columns where there is room. */
+.topic-points { margin-top: 18px; }
+.topic-pointlist { columns: 2 340px; column-gap: 40px; margin-top: 4px; }
+.topic-group { break-inside: avoid; padding-top: 14px; }
+.topic-group h3 { margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--dim); overflow-wrap: anywhere; }
+.topic-group ul { margin: 0; padding-left: 18px; }
+.topic-group li { padding: 3px 0; font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.topic-group li[data-kind='whole'] { color: var(--dim); }
+
+/* ---------- tidying points ---------- */
+
+.tidy { margin-top: 8px; }
+.tidy-say { color: var(--dim); font-size: 15px; }
+.tidy-heading { margin: 18px 0 6px; font-size: 14px; font-weight: 600; color: var(--dim); overflow-wrap: anywhere; }
+.tidy-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px 44px; align-items: start; gap: 6px; margin: 6px 0; }
+.tidy-row textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  line-height: 1.45;
+  resize: vertical;
+  field-sizing: content;
+}
+.tidy-whole { padding: 10px 12px; color: var(--dim); }
+.tidy-go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+
+.topic-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: var(--text);
+}
+.topic-icon:hover { background: rgba(255, 255, 255, 0.14); }
+.topic-icon:disabled { opacity: 0.35; cursor: default; }
+
+/* ---------- deleting ---------- */
+
+.topic-delete { display: grid; justify-items: start; gap: 12px; margin-top: 28px; }
+.topic-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 106, 69, 0.4);
+  color: #ffa08a;
+  font-weight: 600;
+  font-size: 15px;
+}
+.topic-danger:hover { background: rgba(255, 106, 69, 0.1); }
+.topic-danger-go { background: #ff6a45; box-shadow: none; color: #1a0905; }
+.topic-danger-go:hover { background: #ff7f5f; }
+.topic-danger:disabled { opacity: 0.6; cursor: default; }
+.topic-asking { max-width: 600px; padding: 18px 20px; border-radius: var(--radius-small); background: rgba(255, 106, 69, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 106, 69, 0.25); }
+.topic-asking p { overflow-wrap: anywhere; }
+.topic-delete-go { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ---------- a star that didn't open ---------- */
+
+.topic-alone { display: grid; justify-items: start; gap: 12px; max-width: 620px; padding-top: 48px; }
+.topic-alone h1 { font-size: 36px; line-height: 1.1; font-weight: 300; letter-spacing: -0.03em; }
+.topic-alone p { color: var(--dim); }
+.topic-alone .pill, .topic-alone .pill-glass { margin-top: 6px; }
+
+/* ---------- narrower ---------- */
+
+@media (max-width: 960px) {
+  .topic { padding: 4px 32px 44px; }
+  .topic-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .topic { padding: 2px 16px 24px; }
+  .topic-hero { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0; padding-bottom: 22px; text-align: center; }
+  .topic-star { width: 160px; height: 160px; }
+  .topic-con { justify-content: center; font-size: 14px; }
+  .topic-name { margin-top: 8px; font-size: 34px; }
+  .topic-name[data-long] { font-size: 26px; }
+  .topic-name .topic-icon { margin-left: 10px; }
+  .topic-stage { margin-top: 12px; }
+  .topic-countdown { font-size: 17px; }
+  .topic-facts { font-size: 14px; }
+  .topic-go { justify-content: center; width: 100%; margin-top: 18px; }
+  .topic-go .pill { width: 100%; min-width: 0; }
+  .topic-rename { width: 100%; text-align: left; }
+  .topic-field { font-size: 20px; }
+  .topic-panel { padding: 18px; }
+  .topic-panel h2 { font-size: 18px; }
+  .topic-chart-empty { inset: 0 74px 30px 0; }
+  .topic-sittings th, .topic-sittings td { padding: 9px 5px; font-size: 14px; }
+  .topic-pointlist { columns: auto; }
+}

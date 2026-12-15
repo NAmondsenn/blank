@@ -1,6 +1,7 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { Slide } from './types'
+import { PdfReadError } from './topic'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -56,15 +57,17 @@ async function pageLines(doc: Doc, n: number) {
   return { lines, picture }
 }
 
-/** Turn a lecture PDF into slides: a title, the text lines as points, and whether the slide is mainly a picture. */
+/** Turn a lecture PDF into slides: a title, the text lines as points, and whether the slide is mainly a picture. A PDF
+ * that won't open throws a PdfReadError worded to show; anything pdf.js throws past that is its own (the page words it,
+ * uploadErrorText in topic.ts). */
 export async function readSlides(file: File, onProgress: (done: number, total: number) => void): Promise<Slide[]> {
   const task = load(new Uint8Array(await file.arrayBuffer()))
   let doc: Doc
   try {
     doc = await task.promise
   } catch (err) {
-    if ((err as Error)?.name === 'PasswordException') throw new Error('That PDF is locked with a password.')
-    throw new Error("That file couldn't be read as a PDF.")
+    if ((err as Error)?.name === 'PasswordException') throw new PdfReadError('That PDF is locked with a password.')
+    throw new PdfReadError("That file couldn't be read as a PDF.")
   }
   try {
     const total = Math.min(doc.numPages, MAX_PAGES)

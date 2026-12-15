@@ -1,0 +1,147 @@
+/* The front page (SignIn.tsx), like Tidal's: the title and the sign-in card on the left, the admin's live sky in a window
+   bleeding off to the right as Tonight's does, its numbers below. On a phone: the title, the sky, the card, the numbers.
+   The night (the band and the faint stars) stays put while the page scrolls over it. */
+
+.fp { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 44px 56px; }
+.fp-night { position: fixed; inset: 0; z-index: -1; opacity: 0.6; pointer-events: none; }
+/* The app's header, without its own side padding: the page has it. */
+.fp > .fp-head { padding: 0; }
+.fp-actions { position: relative; display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.fp-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 216, 138, 0.14);
+  color: var(--stage-cooling);
+  font-size: 14px;
+  font-weight: 600;
+}
+.fp-head-error { position: absolute; top: calc(100% + 6px); right: 0; width: max-content; max-width: min(320px, calc(100vw - 32px)); }
+
+/* ---------- the hero: the title, the sky's window and the card ---------- */
+
+.fp-hero {
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas: 'title sky' 'card sky';
+  min-height: 600px;
+}
+
+.fp-title { position: relative; z-index: 2; grid-area: title; padding-top: 26px; }
+/* A soft dark behind the words and the card, so they read over the band and any star under them. */
+.fp-title::before {
+  content: '';
+  position: absolute;
+  inset: -60px -120px -360px -400px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(6, 7, 26, 0.85), rgba(6, 7, 26, 0));
+  pointer-events: none;
+}
+.fp-eyebrow { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; color: var(--dim); }
+.fp-eyebrow i { width: 9px; height: 9px; border-radius: 50%; background: var(--stage-nova); box-shadow: 0 0 10px var(--stage-nova); }
+.fp-title h1 { margin-top: 10px; font-size: 64px; line-height: 1; font-weight: 300; letter-spacing: -0.035em; }
+.fp-line { margin-top: 16px; font-size: 17px; color: var(--dim); }
+
+.fp-sky { position: relative; z-index: 1; grid-area: sky; margin: 0 -44px 0 -24px; }
+.fp-window { position: relative; width: 100%; aspect-ratio: 1.6; }
+.fp-wait-line, .fp-clear {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  font-size: 16px;
+  color: var(--dim);
+  text-align: center;
+}
+.fp-clear { font-size: 22px; font-weight: 300; letter-spacing: -0.02em; color: var(--text); opacity: 0.8; }
+
+/* ---------- the card ---------- */
+
+.fp-cardslot { position: relative; z-index: 2; grid-area: card; padding-top: 30px; }
+.fp-card {
+  display: grid;
+  gap: 12px;
+  padding: 26px;
+  border-radius: var(--radius);
+  background: var(--card-bg);
+  box-shadow: var(--card-shadow);
+}
+.fp-btn { width: 100%; }
+.fp-card .pill-glass.fp-btn { min-height: 50px; font-size: 16px; }
+.fp-quiet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border-radius: 999px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 240, 255, 0.35);
+  text-underline-offset: 4px;
+}
+.fp-quiet:hover { text-decoration-color: var(--text); }
+.fp-fine { font-size: 14px; color: var(--dim); text-align: center; }
+.fp-sample { display: grid; gap: 10px; margin-top: 6px; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.fp-sample .pill-glass:disabled { opacity: 0.7; cursor: default; }
+.fp-note { padding: 12px 14px; border-radius: 14px; background: rgba(255, 106, 69, 0.14); color: #ffd2c4; font-size: 15px; }
+.fp-error { font-size: 14px; color: #ffb4a3; }
+
+.fp-waiting p { font-size: 17px; line-height: 1.55; }
+
+/* ---------- the numbers ---------- */
+
+.fp-numbers { position: relative; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; margin-top: 34px; }
+.fp-panel { margin: 0; padding: 22px 24px; border-radius: var(--radius); background: var(--panel); box-shadow: inset 0 0 0 1px var(--panel-line); }
+.fp-label { font-size: 14px; color: var(--dim); }
+.fp-total { margin-top: 2px; font-size: 34px; line-height: 1.15; font-weight: 300; letter-spacing: -0.03em; }
+.fp-stages ul { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+.fp-stages li { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.fp-stages li span { font-size: 13px; line-height: 1.3; color: var(--dim); }
+.fp-stages li b { font-size: 22px; line-height: 1; font-weight: 600; color: var(--sc); }
+.fp-week { display: grid; align-content: center; gap: 16px; }
+.fp-week div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.fp-week dt { font-size: 14px; color: var(--dim); }
+.fp-week dd { margin: 0; font-size: 26px; line-height: 1.1; font-weight: 300; letter-spacing: -0.02em; white-space: nowrap; }
+
+/* ---------- below a wide screen (from 1100 px): the title, the sky, then the card ---------- */
+
+@media (max-width: 1099px) {
+  .fp { padding: 0 32px 44px; }
+  .fp-hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: 'title' 'sky' 'card'; min-height: 0; }
+  .fp-title { padding-top: 14px; }
+  .fp-title::before { inset: -40px -32px -20px; }
+  .fp-sky { margin: 14px -32px 0; }
+  .fp-cardslot { max-width: 460px; padding-top: 18px; }
+  .fp-numbers { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- a phone ---------- */
+
+@media (max-width: 760px) {
+  .fp { padding: 0 16px 36px; }
+  .fp > .fp-head { padding: 0; }
+  .fp-actions { gap: 8px; }
+  .fp-status { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+  .fp-title { padding-top: 6px; }
+  .fp-eyebrow { font-size: 13.5px; }
+  .fp-title h1 { margin-top: 6px; font-size: 44px; }
+  .fp-line { margin-top: 10px; font-size: 15.5px; }
+  .fp-sky { margin: 8px -16px 0; }
+  .fp-window { aspect-ratio: auto; height: 250px; }
+  .fp-cardslot { max-width: none; padding-top: 10px; }
+  .fp-card { padding: 20px; }
+  .fp-clear { font-size: 19px; }
+  .fp-numbers { gap: 12px; margin-top: 22px; }
+  .fp-panel { padding: 18px; }
+  .fp-total { font-size: 28px; }
+  .fp-stages ul { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; margin-top: 12px; }
+  .fp-stages li { grid-template-columns: 30px minmax(0, 1fr) auto; justify-items: start; align-items: center; gap: 10px; min-height: 40px; text-align: left; }
+  .fp-stages li b { font-size: 18px; }
+  .fp-week dd { font-size: 22px; }
+}

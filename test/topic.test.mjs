@@ -1,0 +1,189 @@
+// A star's own page and a new star (src/lib/topic.ts): the life chart's shape, what each sitting's row says, the points'
+// words, the names a new star starts with and a PDF's failures as sentences. They run here with Node's type stripping,
+// like test/sky.test.mjs.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  lifeChart, litBeforeWindow, sittingWords, openSittingWords, missedText, pointText, missedPointText, rangeLabel, starName,
+  slidesName, noteName, uploadErrorText, PdfReadError, NAME_MAX,
+} from '../src/lib/topic.ts'
+import { ApiError, UNREACHABLE } from '../src/lib/api.ts'
+
+process.env.TZ = 'Europe/London'
+const DAY = 86_400_000
+const NOW = new Date(2026, 11, 15, 18, 0).getTime() // Tuesday 15 December, 6pm
+const FROM = NOW - 60 * DAY
+const BOX = { width: 620, height: 200, top: 10, right: 20, bottom: 30, left: 0 }
+const IN_W = 600
+const IN_H = 160
+const xOf = at => Math.round((((at - FROM) / (NOW - FROM)) * IN_W) * 10) / 10
+const yOf = life => Math.round((10 + (1 - life) * IN_H) * 10) / 10
+
+/** The path's points, as [x, y] pairs in order. */
+const pathPoints = d => [...d.matchAll(/[ML]\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])])
+
+// ---------- the life chart ----------
+
+test('the life line falls between sittings and goes straight up at each one', () => {
+  const jump = NOW - 20 * DAY
+  const points = [
+    { at: FROM, life: 0.6 }, { at: FROM + DAY, life: 0.55 }, { at: jump, life: 0.3 }, { at: jump, life: 0.95 }, { at: NOW, life: 0.85 },
+  ]
+  const chart = lifeChart(points, { now: NOW, box: BOX, litBefore: true })
+  const drawn = pathPoints(chart.line)
+  assert.equal(drawn.length, 5)
+  assert.deepEqual(drawn[0], [xOf(FROM), yOf(0.6)])
+  // The jump: two points at the same x, the second higher.
+  assert.deepEqual(drawn[2], [xOf(jump), yOf(0.3)])
+  assert.deepEqual(drawn[3], [xOf(jump), yOf(0.95)])
+  assert.ok(chart.line.startsWith('M'))
+  assert.equal(chart.jumps.length, 1)
+  assert.deepEqual(chart.jumps[0], { x: xOf(jump), y: yOf(0.95), first: false })
+  assert.deepEqual(chart.now, { x: xOf(NOW), y: yOf(0.85) })
+})
+
+test('a star first lit inside the window starts its line at that sitting, marked as its first light', () => {
+  const lit = NOW - 10 * DAY
+  const points = [{ at: FROM, life: 0 }, { at: FROM + DAY, life: 0 }, { at: lit, life: 0 }, { at: lit, life: 1 }, { at: NOW, life: 0.8 }]
+  const chart = lifeChart(points, { now: NOW, box: BOX, litBefore: false })
+  const drawn = pathPoints(chart.line)
+  assert.deepEqual(drawn, [[xOf(lit), yOf(1)], [xOf(NOW), yOf(0.8)]])
+  assert.deepEqual(chart.jumps, [{ x: xOf(lit), y: yOf(1), first: true }])
+})
+
+test('a star lit before the window keeps its line from the left edge, even along the bottom after a supernova', () => {
+  const points = [{ at: FROM, life: 0 }, { at: NOW - 30 * DAY, life: 0 }, { at: NOW, life: 0 }]
+  const chart = lifeChart(points, { now: NOW, box: BOX, litBefore: true })
+  assert.equal(pathPoints(chart.line).length, 3)
+  assert.deepEqual(chart.jumps, [])
+  assert.deepEqual(chart.now, { x: xOf(NOW), y: yOf(0) })
+})
+
+test('life is kept between 0 and 1 on the chart, and nothing to draw is an empty line', () => {
+  const chart = lifeChart([{ at: FROM, life: 1.2 }, { at: NOW, life: -0.1 }], { now: NOW, box: BOX, litBefore: true })
+  assert.deepEqual(pathPoints(chart.line), [[xOf(FROM), yOf(1)], [xOf(NOW), yOf(0)]])
+  const none = lifeChart([], { now: NOW, box: BOX, litBefore: false })
+  assert.equal(none.line, '')
+  assert.equal(none.now, null)
+  assert.deepEqual(none.jumps, [])
+  // Never lit at all: every point is before a first light that never came.
+  const dark = lifeChart([{ at: FROM, life: 0 }, { at: NOW, life: 0 }], { now: NOW, box: BOX, litBefore: false })
+  assert.equal(dark.line, '')
+})
+
+test('the stage bands: four quiet quarters behind the line, shining at the top, each named', () => {
+  const { bands } = lifeChart([], { now: NOW, box: BOX, litBefore: true })
+  assert.deepEqual(bands.map(b => b.stage), ['shining', 'cooling', 'giant', 'dying'])
+  assert.deepEqual(bands.map(b => b.label), ['Shining', 'Cooling', 'Red giant', 'Dying'])
+  assert.deepEqual(bands.map(b => b.y), [10, 50, 90, 130])
+  assert.ok(bands.every(b => b.h === 40))
+})
+
+test('the dates along the bottom: evenly spaced, the last one today', () => {
+  const { ticks } = lifeChart([], { now: NOW, box: BOX, litBefore: true, ticks: 5 })
+  assert.deepEqual(ticks.map(t => t.label), ['16 Oct', '31 Oct', '15 Nov', '30 Nov', 'Today'])
+  assert.deepEqual(ticks.map(t => t.x), [0, 150, 300, 450, 600])
+  assert.deepEqual(lifeChart([], { now: NOW, box: BOX, litBefore: true, ticks: 3 }).ticks.map(t => t.label), ['16 Oct', '15 Nov', 'Today'])
+})
+
+test('a star was lit before the window when it has more sittings that counted than jumps on its line', () => {
+  const jump = NOW - 20 * DAY
+  const line = [{ at: FROM, life: 0 }, { at: jump, life: 0 }, { at: jump, life: 1 }, { at: NOW, life: 0.8 }]
+  assert.equal(litBeforeWindow(line, 1), false)
+  assert.equal(litBeforeWindow(line, 2), true)
+  assert.equal(litBeforeWindow([{ at: FROM, life: 0.4 }, { at: NOW, life: 0.2 }], 1), true)
+  assert.equal(litBeforeWindow([{ at: FROM, life: 0 }, { at: NOW, life: 0 }], 0), false)
+})
+
+// ---------- sittings ----------
+
+const round = (n, kind, got, total) => ({ n, kind, mode: 'typed', got, total })
+const sitting = (over = {}) => ({ id: 1, started: new Date(2026, 11, 15, 18, 0).getTime(), seconds: 2880, target: null, cold: 0.75, best: 1, rounds: [], ...over })
+
+test("a sitting's row: its day, its first and best full rounds, how many rounds and how long", () => {
+  const s = sitting({ rounds: [round(1, 'full', 3, 4), round(2, 'missed', 1, 1), round(3, 'full', 4, 4)] })
+  assert.deepEqual(sittingWords(s), { date: 'Tue 15 Dec', cold: '3 of 4', best: '4 of 4', rounds: '3', time: '48m' })
+})
+
+test('a sitting row says halves as a half, and the best is the best full round wherever it came', () => {
+  const s = sitting({ rounds: [round(1, 'full', 2.5, 6), round(2, 'full', 5.5, 6), round(3, 'full', 4, 6)] })
+  const words = sittingWords(s)
+  assert.equal(words.cold, '2½ of 6')
+  assert.equal(words.best, '5½ of 6')
+})
+
+test('a sitting of hint rounds only has no cold or best', () => {
+  const words = sittingWords(sitting({ cold: null, best: null, seconds: 20, rounds: [round(1, 'hints', 3, 4)] }))
+  assert.equal(words.cold, null)
+  assert.equal(words.best, null)
+  assert.equal(words.time, 'Under 1m')
+  assert.equal(words.rounds, '1')
+})
+
+test('a sitting still open: under way, its rounds so far and its clock, no score', () => {
+  const open = { id: 9, started: new Date(2026, 11, 14, 9, 0).getTime(), target: null, elapsed: 4500, tidal: 'off', rounds: [{ ...round(1, 'full', 3, 4), results: {} }] }
+  assert.deepEqual(openSittingWords(open), { date: 'Mon 14 Dec', rounds: '1', time: '1h 15m' })
+  assert.deepEqual(openSittingWords({ ...open, rounds: [], elapsed: 0 }), { date: 'Mon 14 Dec', rounds: '0', time: 'Under 1m' })
+})
+
+// ---------- points ----------
+
+test('how often a point was missed: whole rounds, a half rounded', () => {
+  assert.equal(missedText({ missed: 3, seen: 5 }), '3 of 5 rounds')
+  assert.equal(missedText({ missed: 2.5, seen: 4 }), '3 of 4 rounds')
+  assert.equal(missedText({ missed: 1, seen: 1 }), '1 of 1 round')
+})
+
+test("a point's words: its text, a whole slide, a picture", () => {
+  assert.equal(pointText({ id: 'a', kind: 'text', text: 'Relax every edge V - 1 times', heading: 'Bellman-Ford' }), 'Relax every edge V - 1 times')
+  assert.equal(pointText({ id: 'b', kind: 'whole', text: 'A worked example', heading: 'A worked example', slide: 3 }), 'The whole slide')
+  assert.equal(pointText({ id: 'c', kind: 'whole', text: 'The handshake', heading: 'TCP', image: '/demo/handshake.svg' }), 'Picture: The handshake')
+  assert.equal(pointText({ id: 'd', kind: 'whole', text: '', heading: 'TCP', image: '/x.png' }), 'A picture')
+  // Out of its heading's group, as the most missed list shows it.
+  assert.equal(missedPointText({ id: 'b', kind: 'whole', text: 'x', heading: 'A worked example', slide: 3 }), 'A worked example, the whole slide')
+  assert.equal(missedPointText({ id: 'a', kind: 'text', text: 'Relax every edge', heading: 'Bellman-Ford' }), 'Relax every edge')
+  assert.equal(missedPointText({ id: 'c', kind: 'whole', text: 'The handshake', heading: 'TCP', image: '/x.png' }), 'Picture: The handshake')
+})
+
+// ---------- a new star's name ----------
+
+test('slides as ranges: "1–3, 5, 7–9"', () => {
+  assert.equal(rangeLabel([0, 1, 2, 4, 6, 7, 8]), '1–3, 5, 7–9')
+  assert.equal(rangeLabel([3]), '4')
+  assert.equal(rangeLabel([0, 2]), '1, 3')
+  assert.equal(rangeLabel([]), '')
+})
+
+test("a new star's name fits the 120 characters a name may have, cut at a word with an ellipsis", () => {
+  assert.equal(NAME_MAX, 120)
+  assert.equal(starName('  Bellman-Ford  '), 'Bellman-Ford')
+  const long = 'Lecture '.repeat(20).trim() // 159 characters
+  const cut = starName(long)
+  assert.ok(cut.length <= 120, `${cut.length} characters`)
+  assert.ok(cut.endsWith('…'))
+  assert.ok(!cut.endsWith(' …'))
+  assert.ok(long.startsWith(cut.slice(0, -1)))
+  // One long word is cut where it must be.
+  assert.equal(starName('x'.repeat(200)).length, 120)
+})
+
+test('a name from slides says which ones, and one from a note drops its week', () => {
+  assert.equal(slidesName('Week 7 MST', [0, 1, 2, 5]), 'Week 7 MST, slides 1–3, 6')
+  assert.equal(slidesName('Week 7 MST', []), 'Week 7 MST')
+  assert.equal(slidesName('Week 7 MST', [4]), 'Week 7 MST, slide 5')
+  assert.ok(slidesName('A very long lecture title '.repeat(6), [0, 2, 4, 6, 8, 10]).length <= 120)
+  assert.equal(noteName('Week 3: Divide and conquer', null), 'Divide and conquer')
+  assert.equal(noteName('Week 3: Divide and conquer', ['Merge sort']), 'Merge sort')
+  assert.equal(noteName('Week 3: Divide and conquer', ['Merge sort', 'Quicksort']), 'Divide and conquer')
+})
+
+// ---------- a PDF's failures ----------
+
+test("a PDF's failures read as sentences, never pdf.js's or the browser's own words", () => {
+  assert.equal(uploadErrorText(new ApiError(507, "There isn't room for this. Remove a PDF to make room.")), "There isn't room for this. Remove a PDF to make room.")
+  assert.equal(uploadErrorText(new ApiError(0, UNREACHABLE)), UNREACHABLE)
+  assert.equal(uploadErrorText(new PdfReadError('That PDF is locked with a password.')), 'That PDF is locked with a password.')
+  assert.equal(uploadErrorText(new Error('Invalid PDF structure.')), "That PDF couldn't be read. Try saving it again as a PDF.")
+  assert.equal(uploadErrorText(new TypeError('Failed to fetch')), "That PDF couldn't be read. Try saving it again as a PDF.")
+  assert.equal(uploadErrorText('nonsense'), "That PDF couldn't be read. Try saving it again as a PDF.")
+})

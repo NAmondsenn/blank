@@ -190,3 +190,7 @@
 
   .sky-empty h2 { font-size: 34px; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-chips button { transition: none; }
+}
