@@ -1,0 +1,124 @@
+/* The Stars world: the night, its text, glass panels, the white pill and the stage colours, from the Stars mockups.
+   Every page builds on these, and on the base below them, so a page needs nothing else to sit on the night sky. */
+
+:root {
+  color-scheme: dark;
+  --night: #05061a;
+  --glow-a: #141a4c;
+  --glow-b: #18235a;
+  --text: #eef0ff;
+  --dim: #a3a8cf;
+  --panel: rgba(255, 255, 255, 0.06);
+  --panel-line: rgba(255, 255, 255, 0.1);
+  --glass: rgba(12, 14, 40, 0.55);
+  --glass-line: rgba(255, 255, 255, 0.12);
+  --card: linear-gradient(180deg, rgba(24, 28, 70, 0.72), rgba(14, 16, 44, 0.72));
+  --card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 30px 60px -20px rgba(0, 0, 0, 0.6);
+  --pill: #fff;
+  --pill-ink: #0b0d2a;
+  --pill-glow: 0 0 40px 2px rgba(180, 190, 255, 0.35);
+  --radius: 24px;
+  --radius-small: 18px;
+  --font: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --stage-new: #b4a9cf;
+  --stage-shining: #cfe0ff;
+  --stage-cooling: #ffd88a;
+  --stage-giant: #ff9a4d;
+  --stage-dying: #ff6a45;
+  --stage-nova: #9fe6ff;
+  --stage-remnant: #d79ac4;
+}
+
+/* Anything marked with its star's stage gets that stage's colour as --sc. */
+[data-stage='new'] { --sc: var(--stage-new); }
+[data-stage='shining'] { --sc: var(--stage-shining); }
+[data-stage='cooling'] { --sc: var(--stage-cooling); }
+[data-stage='giant'] { --sc: var(--stage-giant); }
+[data-stage='dying'] { --sc: var(--stage-dying); }
+[data-stage='nova'] { --sc: var(--stage-nova); }
+[data-stage='remnant'] { --sc: var(--stage-remnant); }
+
+/* ---------- base ---------- */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--night); -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: transparent;
+  color: var(--text);
+  font: 400 16px/1.5 var(--font);
+  font-feature-settings: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+/* The night's two glows, fixed to the screen so long pages scroll over them. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 600px at 30% 35%, var(--glow-a), transparent 70%),
+    radial-gradient(760px 560px at 82% 78%, var(--glow-b), transparent 70%);
+}
+h1, h2, h3, p { margin: 0; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+/* ---------- shared controls ---------- */
+
+/* The white pill: the one action that matters on a screen ("Heal it", "Light it"). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pill);
+  color: var(--pill-ink);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  box-shadow: var(--pill-glow);
+  transition: box-shadow 0.2s ease, transform 0.12s ease;
+}
+.pill:hover { box-shadow: 0 0 48px 6px rgba(180, 190, 255, 0.45); }
+.pill:active { transform: scale(0.98); }
+
+/* A quiet glass pill over the sky: going back, expanding, choosing. */
+.pill-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition: background 0.15s ease;
+}
+.pill-glass:hover { background: rgba(255, 255, 255, 0.13); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pill, .pill-glass { transition: none; }
+}

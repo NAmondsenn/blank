@@ -1,0 +1,44 @@
+/* The star marks' motion, from the Stars mockups. Each animates only a wrapper group, by opacity or transform, never a
+   filtered shape itself, so a phone has little to repaint. With reduced motion every star holds still. */
+
+.st-tw { animation: st-tw 3.5s ease-in-out infinite alternate; }
+.st-tw.st-b { animation-duration: 5s; animation-delay: -2s; }
+.st-tw.st-c { animation-duration: 2.6s; animation-delay: -1s; }
+@keyframes st-tw { from { opacity: 0.55; } to { opacity: 1; } }
+
+.st-breathe { transform-box: fill-box; transform-origin: center; animation: st-breathe 7s ease-in-out infinite alternate; }
+@keyframes st-breathe { from { transform: scale(0.94); } to { transform: scale(1.06); } }
+
+.st-unstable { transform-box: fill-box; transform-origin: center; animation: st-unstable 1.3s ease-in-out infinite; }
+@keyframes st-unstable {
+  0%, 100% { transform: scale(0.92); opacity: 0.85; }
+  45% { transform: scale(1.1); opacity: 1; }
+  55% { transform: scale(1.04); opacity: 0.9; }
+}
+
+.st-shock { transform-box: fill-box; transform-origin: center; animation: st-shock 4.5s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+@keyframes st-shock {
+  0% { transform: scale(0.15); opacity: 1; }
+  70% { opacity: 0.25; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+.st-flash { transform-box: fill-box; transform-origin: center; animation: st-flash 4.5s ease-out infinite; }
+@keyframes st-flash {
+  0% { transform: scale(0.3); opacity: 1; }
+  12% { transform: scale(1.2); opacity: 1; }
+  100% { transform: scale(0.6); opacity: 0.35; }
+}
+
+.st-drift { transform-box: fill-box; transform-origin: center; animation: st-drift 18s ease-in-out infinite alternate; }
+@keyframes st-drift { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.08) rotate(6deg); } }
+
+.st-icon { display: block; flex: none; overflow: visible; }
+
+/* The Milky Way and the faint stars: drawn once into a layer of their own, as nothing in them moves. */
+.mw { position: absolute; inset: 0; overflow: hidden; pointer-events: none; contain: strict; will-change: transform; }
+.mw svg { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift { animation: none; }
+}

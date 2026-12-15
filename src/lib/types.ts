@@ -1,4 +1,81 @@
-export type Subject = { id: number; code: string; name: string; colour: string; examDate: string | null }
+// What the server sends, as the page reads it. The payloads of the Stars plan are the contract; README.md has the routes.
+
+export type Stage = 'new' | 'shining' | 'cooling' | 'giant' | 'dying' | 'nova' | 'remnant'
+
+/** A topic's star at the moment the server answered (server/stars.mjs). Days are whole for daysLeft, fractions elsewhere. */
+export type StarState = {
+  stage: Stage
+  life: number
+  lifeDays: number | null
+  daysLeft: number | null
+  novaAt: number | null
+  fade: number
+  lastTested: number | null
+  lastScore: { got: number; total: number } | null
+  brightFor: number | null
+}
+
+/** An exam or a piece of coursework from Tidal. subjectId is null when it is on no subject Blank knows. */
+export type Exam = {
+  id: number
+  subjectId: number | null
+  kind: 'exam' | 'coursework'
+  name: string
+  at: number
+  location: string
+  notes: string
+  durationMin: number | null
+}
+
+/** A subject from Tidal: the module code and the rest of its name (split by the server), its colour and its region of
+ * the sky. gone: deleted in Tidal; its stars stay. */
+export type Subject = {
+  id: number
+  code: string
+  name: string
+  colour: string
+  examDate: string | null
+  gone: boolean
+  sky: { cx: number; cy: number; r: number }
+}
+
+/** A topic as a star in the sky, at its place in the 1600 x 1000 plane. rounds counts every round of every kind. */
+export type SkyStar = { id: number; subjectId: number; name: string; x: number; y: number; star: StarState; pointCount: number; rounds: number }
+
+/** GET /api/sky */
+export type SkyData = { subjects: Subject[]; stars: SkyStar[] }
+
+/** GET /api/home */
+export type HomeData = SkyData & {
+  today: string
+  nextExam: (Exam & { days: number }) | null
+  bright: { bright: number; total: number; trouble: number; lost: number; notLit: number; first: { id: number; name: string; daysLeft: number } | null }
+  week: { seconds: number; sittings: number; subjects: number; longest: { seconds: number; at: number } | null }
+  healed: {
+    count: number
+    names: string[]
+    last: { name: string; at: number; got: number; total: number } | null
+    biggest: { name: string; from: Stage; to: Stage } | null
+  }
+  novaUnseen: number[]
+  suggestions: Suggestion[]
+}
+
+/** GET /api/me, never cached. A sample account's id is `sample-<number>`. */
+export type Me = {
+  account: { id: string; username: string; displayName: string; status: 'pending' | 'approved' | 'declined'; role: 'admin' | 'user' } | null
+  tidalUrl: string
+  preview: boolean
+}
+
+/** GET /api/preview, for visitors: numbers only. */
+export type PreviewData = {
+  stars: { x: number; y: number; stage: Stage; fade: number; colour: string }[]
+  counts: Record<Stage, number>
+  healedThisWeek: number
+  minutesThisWeek: number
+  sittingsThisWeek: number
+}
 
 export type Point = {
   id: string
@@ -47,6 +124,38 @@ export type TopicFull = TopicSummary & {
   points: Point[]
   mostMissed: { point: Point; missed: number; seen: number }[]
   sittings: Sitting[]
+}
+
+/** GET /api/topics/:id: the topic, its star now and its life over the last 60 days (a point a day, and two at each
+ * sitting that counted, so the line jumps there). */
+export type TopicData = {
+  topic: TopicFull
+  subject: Subject
+  source: Source | null
+  keyFacts: KeyFact[] | null
+  star: StarState
+  life: { at: number; life: number }[]
+}
+
+/** How a sitting stands in Tidal's timer. */
+export type TidalTimer = 'pending' | 'counting' | 'off'
+
+/** POST /api/sittings */
+export type SittingStart = { id: number; tidal: TidalTimer }
+
+/** POST /api/sittings/:id/activity */
+export type SittingActivity = { ok: true; tidal: TidalTimer }
+
+/** POST /api/sittings/:id/end */
+export type SittingEnd = {
+  before: StarState
+  after: StarState
+  healed: boolean
+  firstLight: boolean
+  seconds: number
+  rounds: RoundSummary[]
+  next: SkyStar | null
+  tidal: 'counted' | 'off'
 }
 
 export type Block =

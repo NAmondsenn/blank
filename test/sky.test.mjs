@@ -1,0 +1,382 @@
+// The sky's pure helpers in the page (src/lib/sky.ts): constellation lines, label placement, the camera and the words a
+// star is described with. They run here with Node's type stripping, so sky.ts keeps to syntax that can simply be erased.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
+  countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
+} from '../src/lib/sky.ts'
+import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
+
+process.env.TZ = 'Europe/London'
+const DAY = 86_400_000
+const HOUR = 3_600_000
+const NOW = new Date(2026, 11, 15, 18, 0).getTime() // Tuesday 15 December, 6pm
+
+const NOT_LIT = { stage: 'new', life: 0, lifeDays: null, daysLeft: null, novaAt: null, fade: 0, lastTested: null, lastScore: null, brightFor: null }
+const state = (stage, over = {}) => ({ ...NOT_LIT, stage, lifeDays: stage === 'new' ? null : 20, lastTested: stage === 'new' ? null : NOW - 5 * DAY, ...over })
+const skyStar = (id, stage, over = {}, subjectId = 1) => ({ id, subjectId, name: `Star ${id}`, x: id * 100, y: 300, star: state(stage, over), pointCount: 5, rounds: 1 })
+
+// A small seeded generator, so the property tests try the same thousands of cases every run.
+function seeded(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+const inside = (a, b) => a.x >= b.x - 1e-9 && a.y >= b.y - 1e-9 && a.x + a.w <= b.x + b.w + 1e-9 && a.y + a.h <= b.y + b.h + 1e-9
+
+// ---------- constellation lines ----------
+
+test('each constellation is joined by n - 1 lines that reach every one of its stars, and no line joins two constellations', () => {
+  const stars = MOCKUP_STARS.map((s, i) => ({ id: i + 1, subjectId: { CSC2032: 10, CSC2031: 20, CSC2035: 30 }[s.code], x: s.x, y: s.y }))
+  const edges = constellationLines(stars)
+  const subjectOf = new Map(stars.map(s => [s.id, s.subjectId]))
+  for (const e of edges) {
+    assert.equal(subjectOf.get(e.a), e.subjectId, `line ${e.a}-${e.b} starts outside its constellation`)
+    assert.equal(subjectOf.get(e.b), e.subjectId, `line ${e.a}-${e.b} ends outside its constellation`)
+  }
+  for (const [subjectId, n] of [[10, 12], [20, 8], [30, 8]]) {
+    const own = edges.filter(e => e.subjectId === subjectId)
+    assert.equal(own.length, n - 1, `subject ${subjectId}`)
+    // Every star of the constellation is reached from its first star along its lines.
+    const ids = stars.filter(s => s.subjectId === subjectId).map(s => s.id)
+    const reached = new Set([ids[0]])
+    for (let grew = true; grew;) {
+      grew = false
+      for (const e of own) {
+        if (reached.has(e.a) !== reached.has(e.b)) { reached.add(e.a); reached.add(e.b); grew = true }
+      }
+    }
+    assert.equal(reached.size, ids.length, `subject ${subjectId} is in one piece`)
+  }
+})
+
+test('the lines are the shortest that join the stars: a star in the middle of a square joins all four corners', () => {
+  const stars = [[1, 0, 0], [2, 100, 0], [3, 0, 100], [4, 100, 100], [5, 50, 50]].map(([id, x, y]) => ({ id, subjectId: 1, x, y }))
+  const edges = constellationLines(stars)
+  assert.equal(edges.length, 4)
+  for (const e of edges) assert.ok(e.a === 5 || e.b === 5, `line ${e.a}-${e.b} misses the middle star`)
+})
+
+test('stars in a row are joined to their neighbours only', () => {
+  const stars = [[1, 0], [2, 10], [3, 30], [4, 60]].map(([id, x]) => ({ id, subjectId: 7, x, y: 0 }))
+  const pairs = constellationLines(stars).map(e => [e.a, e.b].sort((p, q) => p - q).join('-')).sort()
+  assert.deepEqual(pairs, ['1-2', '2-3', '3-4'])
+})
+
+test('a constellation of one star has no lines, and an empty sky none at all', () => {
+  assert.deepEqual(constellationLines([{ id: 1, subjectId: 1, x: 5, y: 5 }]), [])
+  assert.deepEqual(constellationLines([]), [])
+})
+
+// ---------- labels ----------
+
+test("a lone star's label sits centred below it, clear of its mark, sized for the zoom", () => {
+  const placed = placeLabels([{ id: 1, x: 500, y: 400, r: 30, w: 120, h: 20, stage: 'shining' }], { z: 2, gap: 4 })
+  // On screen 120 x 20 and 4 px clear; at twice the size that is 60 x 10 and 2 in the plane.
+  assert.deepEqual(placed.get(1), { side: 'below', box: { x: 470, y: 432, w: 60, h: 10 } })
+})
+
+test("a label that would cover its neighbour's goes above its star instead", () => {
+  const items = [1, 2].map(id => ({ id, x: 460 + id * 40, y: 400, r: 20, w: 100, h: 20, stage: 'shining' }))
+  const placed = placeLabels(items, { z: 1, gap: 0 })
+  assert.equal(placed.get(1).side, 'below')
+  assert.equal(placed.get(2).side, 'above')
+})
+
+test('labels keep the space asked for between them, not just clear of each other', () => {
+  // Below their stars these two labels would just touch (450 to 550, then 550 to 650).
+  const items = [1, 2].map(id => ({ id, x: 400 + id * 100, y: 400, r: 20, w: 100, h: 20, stage: 'shining' }))
+  assert.equal(placeLabels(items, { z: 1, gap: 0 }).get(2).side, 'below')
+  assert.equal(placeLabels(items, { z: 1, gap: 0, space: 10 }).get(2).side, 'above')
+})
+
+test('a dying star claims the space first, even after a shining one in the list', () => {
+  const items = [
+    { id: 1, x: 500, y: 400, r: 20, w: 100, h: 20, stage: 'shining' },
+    { id: 2, x: 540, y: 400, r: 20, w: 100, h: 20, stage: 'dying' },
+  ]
+  const placed = placeLabels(items, { z: 1, gap: 0 })
+  assert.equal(placed.get(2).side, 'below')
+  assert.equal(placed.get(1).side, 'above')
+})
+
+test('the order is dying, then supernova, then red giant, then the rest', () => {
+  // Five stars on one spot: only the first label placed can go below, the next above, then right, then left.
+  const items = ['cooling', 'giant', 'nova', 'shining', 'dying'].map((stage, i) => ({ id: i + 1, x: 800, y: 500, r: 20, w: 60, h: 20, stage }))
+  const placed = placeLabels(items, { z: 1, gap: 0 })
+  assert.equal(placed.get(5).side, 'below') // dying
+  assert.equal(placed.get(3).side, 'above') // nova
+  assert.equal(placed.get(2).side, 'right') // giant
+  assert.equal(placed.get(1).side, 'left') // cooling, the first of the rest in the list
+  assert.equal(placed.has(4), false) // shining: no room left
+})
+
+test('labels that fit nowhere are hidden, and show once zoomed in', () => {
+  const row = [0, 30, 60, 90, 120].map((x, i) => ({ id: i + 1, x: 700 + x, y: 500, r: 10, w: 100, h: 20, stage: 'shining' }))
+  assert.ok(placeLabels(row, { z: 0.5, gap: 0 }).size < 5)
+  const close = placeLabels(row, { z: 4, gap: 0 })
+  assert.equal(close.size, 5)
+  for (const p of close.values()) assert.equal(p.side, 'below')
+})
+
+test("the selected star's label always shows, even when it is the least urgent in a crowd", () => {
+  const crowd = [0, 30, 60, 90, 120].map((x, i) => ({ id: i + 1, x: 700 + x, y: 500, r: 10, w: 100, h: 20, stage: 'dying' }))
+  const quiet = { id: 9, x: 760, y: 500, r: 10, w: 100, h: 20, stage: 'new' }
+  assert.equal(placeLabels([...crowd, quiet], { z: 0.5, gap: 0 }).has(9), false)
+  assert.ok(placeLabels([...crowd, quiet], { z: 0.5, gap: 0, selected: 9 }).has(9))
+})
+
+test("labels keep off obstacles such as a constellation's name", () => {
+  const item = { id: 1, x: 500, y: 400, r: 20, w: 100, h: 20, stage: 'shining' }
+  const placed = placeLabels([item], { z: 1, gap: 0, obstacles: [{ x: 480, y: 425, w: 40, h: 10 }] })
+  assert.equal(placed.get(1).side, 'above')
+})
+
+test('a label may cover the middle of a star less urgent than its own, never one as urgent or more', () => {
+  // Just below the star, where its label would go, sits the middle of another star.
+  const middle = stage => ({ x: 490, y: 420, w: 20, h: 20, stage })
+  const dying = { id: 1, x: 500, y: 400, r: 20, w: 100, h: 20, stage: 'dying' }
+  const shining = { ...dying, stage: 'shining' }
+  assert.equal(placeLabels([dying], { z: 1, obstacles: [middle('shining')] }).get(1).side, 'below')
+  assert.equal(placeLabels([dying], { z: 1, obstacles: [middle('giant')] }).get(1).side, 'below')
+  assert.equal(placeLabels([dying], { z: 1, obstacles: [middle('dying')] }).get(1).side, 'above')
+  assert.equal(placeLabels([shining], { z: 1, obstacles: [middle('dying')] }).get(1).side, 'above')
+  assert.equal(placeLabels([shining], { z: 1, obstacles: [middle('new')] }).get(1).side, 'above')
+  // What has no stage (a constellation's name) is kept clear by every label.
+  assert.equal(placeLabels([dying], { z: 1, obstacles: [{ x: 490, y: 420, w: 20, h: 20 }] }).get(1).side, 'above')
+})
+
+test('a label stays inside the bounds: a star at the right edge puts it on the left', () => {
+  const placed = placeLabels([{ id: 1, x: 1590, y: 500, r: 10, w: 100, h: 20, stage: 'shining' }], {
+    z: 1, gap: 0, bounds: { x: 0, y: 0, w: PLANE.w, h: PLANE.h },
+  })
+  assert.deepEqual(placed.get(1), { side: 'left', box: { x: 1480, y: 490, w: 100, h: 20 } })
+})
+
+test('across thousands of crowded skies no two labels overlap, none covers an obstacle or leaves the bounds, and the selected one always shows', () => {
+  const rnd = seeded(2026)
+  const stages = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
+  for (let trial = 0; trial < 400; trial++) {
+    const n = 2 + Math.floor(rnd() * 60)
+    const spread = 80 + rnd() * 600
+    const cx = 300 + rnd() * 1000
+    const cy = 200 + rnd() * 600
+    const items = Array.from({ length: n }, (_, i) => ({
+      id: i + 1, x: cx + (rnd() - 0.5) * spread, y: cy + (rnd() - 0.5) * spread * 0.7, r: 8 + rnd() * 60,
+      w: 40 + rnd() * 160, h: 16 + rnd() * 24, stage: stages[Math.floor(rnd() * stages.length)], tie: rnd() * 10,
+    }))
+    const obstacles = Array.from({ length: Math.floor(rnd() * 4) }, () => ({ x: cx + (rnd() - 0.5) * spread, y: cy + (rnd() - 0.5) * spread, w: 60, h: 20 }))
+    const selected = rnd() < 0.7 ? 1 + Math.floor(rnd() * n) : null
+    const bounds = { x: 0, y: 0, w: PLANE.w, h: PLANE.h }
+    const placed = placeLabels(items, { z: 0.3 + rnd() * 2.5, gap: 4, selected, obstacles, bounds })
+    const boxes = [...placed.entries()]
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        assert.ok(!overlaps(boxes[i][1].box, boxes[j][1].box), `trial ${trial}: labels ${boxes[i][0]} and ${boxes[j][0]} overlap`)
+      }
+      if (boxes[i][0] === selected) continue // the selected label shows even if nothing is free for it
+      for (const o of obstacles) assert.ok(!overlaps(boxes[i][1].box, o), `trial ${trial}: label ${boxes[i][0]} covers an obstacle`)
+      assert.ok(inside(boxes[i][1].box, bounds), `trial ${trial}: label ${boxes[i][0]} leaves the bounds`)
+    }
+    if (selected != null) assert.ok(placed.has(selected), `trial ${trial}: the selected label is missing`)
+  }
+})
+
+// ---------- the camera ----------
+
+test('frame fits two stars edge to edge on the tighter side and centres them on the other', () => {
+  assert.deepEqual(frame([{ x: 0, y: 0 }, { x: 100, y: 50 }], { w: 300, h: 200 }), { tx: 0, ty: 25, z: 3 })
+})
+
+test("frame keeps clear of the inset and the margin, centring the stars in what is left", () => {
+  const inset = { top: 50, right: 100, bottom: 50, left: 0 }
+  // Free area 300 x 200; with a 10 px margin each side, 280 x 180 for a 100 x 100 square: 1.8 to fit.
+  assert.deepEqual(frame([{ x: 0, y: 0 }, { x: 100, y: 100 }], { w: 400, h: 300 }, inset, { margin: 10 }), { tx: 60, ty: 60, z: 1.8 })
+})
+
+test('frame zooms no closer than its limit, so one star sits in the middle at that zoom', () => {
+  assert.deepEqual(frame([{ x: 800, y: 500 }], { w: 1000, h: 600 }, undefined, { maxZ: 1.2 }), { tx: -460, ty: -300, z: 1.2 })
+})
+
+test('frame with no stars shows the whole plane', () => {
+  const cam = frame([], { w: 800, h: 400 })
+  for (const [x, y] of [[0, 0], [PLANE.w, PLANE.h]]) {
+    const sx = cam.tx + x * cam.z
+    const sy = cam.ty + y * cam.z
+    assert.ok(sx >= -1e-9 && sx <= 800 + 1e-9 && sy >= -1e-9 && sy <= 400 + 1e-9, `corner ${x},${y} is at ${sx},${sy}`)
+  }
+})
+
+test('frame fits every given star inside the viewport with its padding, whatever the sky and the screen', () => {
+  const rnd = seeded(15)
+  for (let trial = 0; trial < 2000; trial++) {
+    const n = 1 + Math.floor(rnd() * 60)
+    const pts = Array.from({ length: n }, () => ({ x: rnd() * PLANE.w, y: rnd() * PLANE.h }))
+    const view = { w: 280 + rnd() * 1400, h: 280 + rnd() * 800 }
+    const inset = { top: rnd() * view.h * 0.25, right: rnd() * view.w * 0.3, bottom: rnd() * view.h * 0.3, left: rnd() * view.w * 0.1 }
+    const margin = rnd() * 60
+    const cam = frame(pts, view, inset, { margin, maxZ: 3 })
+    assert.ok(cam.z > 0 && Number.isFinite(cam.z), `trial ${trial}: zoom ${cam.z}`)
+    for (const p of pts) {
+      const sx = cam.tx + p.x * cam.z
+      const sy = cam.ty + p.y * cam.z
+      assert.ok(sx >= inset.left - 1e-6 && sx <= view.w - inset.right + 1e-6, `trial ${trial}: x ${sx} outside ${inset.left}..${view.w - inset.right}`)
+      assert.ok(sy >= inset.top - 1e-6 && sy <= view.h - inset.bottom + 1e-6, `trial ${trial}: y ${sy} outside ${inset.top}..${view.h - inset.bottom}`)
+    }
+  }
+})
+
+test('zooming keeps the point under the pointer where it is', () => {
+  // Under (300, 250) is the plane's (200, 200); at zoom 2 it must still be there.
+  assert.deepEqual(zoomAt({ tx: 100, ty: 50, z: 1 }, 2, { x: 300, y: 250 }), { tx: -100, ty: -150, z: 2 })
+})
+
+test('panning stops with the edge of the plane in the middle of the view', () => {
+  // The middle of a 1000 x 500 view is (500, 250). With tx 900 it would show the plane's x -400: held at x 0.
+  assert.deepEqual(clampPan({ tx: 900, ty: 0, z: 1 }, { w: 1000, h: 500 }), { tx: 500, ty: 0, z: 1 })
+  assert.deepEqual(clampPan({ tx: -2000, ty: -900, z: 1 }, { w: 1000, h: 500 }), { tx: 500 - PLANE.w, ty: 250 - PLANE.h, z: 1 })
+  // Within the plane nothing changes.
+  assert.deepEqual(clampPan({ tx: -100, ty: -50, z: 1 }, { w: 1000, h: 500 }), { tx: -100, ty: -50, z: 1 })
+})
+
+// ---------- words ----------
+
+test('each stage has its name, and the verb that heals it', () => {
+  const rows = [
+    ['new', 'Not lit yet', 'Light it'], ['shining', 'Shining', 'Test it'], ['cooling', 'Cooling', 'Heal it'],
+    ['giant', 'Red giant', 'Heal it'], ['dying', 'Dying', 'Heal it'], ['nova', 'Supernova', 'Reignite it'],
+    ['remnant', 'Remnant', 'Reignite it'],
+  ]
+  for (const [stage, name, verb] of rows) {
+    assert.equal(stageLabel(stage), name)
+    assert.equal(verbFor(stage), verb)
+  }
+  assert.equal(verbFor('dying', 'Bellman-Ford'), 'Heal Bellman-Ford')
+  assert.equal(verbFor('new', 'Heaps'), 'Light Heaps')
+  assert.equal(verbFor('remnant', 'Network flow'), 'Reignite Network flow')
+})
+
+test('a stretch of days in words', () => {
+  const rows = [[0.4, 'less than a day'], [1.2, 'about a day'], [1.6, 'about 2 days'], [13.4, 'about 13 days'], [13.6, 'about 2 weeks'],
+    [20.6, 'about 3 weeks'], [52, 'about 7 weeks'], [53, 'about 2 months'], [90, 'about 3 months']]
+  for (const [days, words] of rows) assert.equal(aboutDays(days), words, `${days} days`)
+})
+
+test('how long ago, by the calendar', () => {
+  const rows = [
+    [new Date(2026, 11, 15, 0, 5).getTime(), 'today'], [new Date(2026, 11, 14, 23, 55).getTime(), 'yesterday'],
+    [NOW - 2 * DAY, '2 days ago'], [NOW - 20 * DAY, '20 days ago'], [NOW - 21 * DAY, '3 weeks ago'],
+    [NOW - 55 * DAY, '8 weeks ago'], [NOW - 70 * DAY, '2 months ago'],
+  ]
+  for (const [at, words] of rows) assert.equal(agoText(at, NOW), words)
+})
+
+test("a star's countdown, as the card says it and as a label says it", () => {
+  const rows = [
+    [state('new'), 'Test it once to light it', ''],
+    [state('shining', { life: 0.9, brightFor: 20.6, daysLeft: 25 }), 'Bright for about 3 weeks', 'bright for about 3 weeks'],
+    [state('cooling', { life: 0.6, brightFor: 1.2, daysLeft: 12 }), 'Bright for about a day', 'bright for about a day'],
+    [state('cooling', { life: 0.52, brightFor: 0.4, daysLeft: 10 }), 'Bright for less than a day', 'bright for less than a day'],
+    [state('giant', { life: 0.4, brightFor: 0, daysLeft: 9 }), 'Swelling. Goes supernova in about 9 days', 'goes supernova in 9 days'],
+    [state('dying', { life: 0.1, brightFor: 0, daysLeft: 2 }), 'Goes supernova in about 2 days', 'goes supernova in 2 days'],
+    [state('dying', { life: 0.05, brightFor: 0, daysLeft: 1 }), 'Goes supernova tomorrow', 'goes supernova tomorrow'],
+    [state('dying', { life: 0.01, brightFor: 0, daysLeft: 0 }), 'Goes supernova today', 'goes supernova today'],
+    [state('dying', { life: 0.2, brightFor: 0, daysLeft: 15, lifeDays: 75 }), 'Goes supernova in about 2 weeks', 'goes supernova in about 2 weeks'],
+    [state('nova', { novaAt: new Date(2026, 11, 15, 3).getTime() }), 'Went supernova today', 'went supernova today'],
+    [state('nova', { novaAt: new Date(2026, 11, 14, 22).getTime() }), 'Went supernova yesterday', 'went supernova yesterday'],
+    [state('remnant', { novaAt: NOW - 9 * DAY, fade: 0.3 }), 'Exploded 9 days ago. Reignite it any time.', 'exploded 9 days ago'],
+    [state('remnant', { novaAt: NOW - 23 * DAY, fade: 1 }), 'Exploded 3 weeks ago. Reignite it any time.', 'exploded 3 weeks ago'],
+  ]
+  for (const [star, card, label] of rows) {
+    assert.equal(countdownText(star, NOW), card, `${star.stage} card`)
+    assert.equal(countdownText(star, NOW, { short: true }), label, `${star.stage} label`)
+  }
+})
+
+test("a star button's name for a screen reader: the topic, its stage and its countdown", () => {
+  assert.equal(starAriaLabel('Bellman-Ford', state('dying', { life: 0.1, daysLeft: 2 }), NOW), 'Bellman-Ford, dying, goes supernova in 2 days')
+  assert.equal(starAriaLabel('Heaps', state('new'), NOW), 'Heaps, not lit yet')
+  assert.equal(starAriaLabel('Hashing', state('shining', { life: 0.9, brightFor: 9.6 }), NOW), 'Hashing, shining, bright for about 10 days')
+})
+
+test("a constellation's next exam in words: today, tomorrow, or how many days and the day itself", () => {
+  assert.equal(examText('2026-12-15', NOW), 'Exam today')
+  assert.equal(examText('2026-12-16', NOW), 'Exam tomorrow')
+  assert.equal(examText('2027-01-14', NOW), 'Exam in 30 days, Thursday 14 January')
+  assert.equal(examText(null, NOW), 'No exam in Tidal yet')
+})
+
+test("the sky's size in words", () => {
+  assert.equal(skyCountText(28, 3), '28 stars in 3 constellations')
+  assert.equal(skyCountText(1, 1), '1 star in 1 constellation')
+  assert.equal(skyCountText(0, 0), 'No stars yet')
+})
+
+test('a constellation counted as bright, in trouble, lost and not lit, in words without the empty parts', () => {
+  const stars = ['shining', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant', 'new', 'new'].map((stage, i) => skyStar(i + 1, stage))
+  const counts = skyCounts(stars)
+  assert.equal(counts.bright, 3)
+  assert.equal(counts.trouble, 2)
+  assert.equal(counts.lost, 2)
+  assert.equal(counts.notLit, 2)
+  assert.equal(counts.total, 9)
+  assert.equal(counts.byStage.new, 2)
+  assert.equal(counts.byStage.dying, 1)
+  assert.equal(countsText(counts), '3 bright, 2 in trouble, 2 lost, 2 not lit')
+  assert.equal(countsText(skyCounts([skyStar(1, 'shining')])), '1 bright')
+  assert.equal(countsText(skyCounts([skyStar(1, 'giant'), skyStar(2, 'new')])), '1 in trouble, 1 not lit')
+})
+
+test('the stars that need him: dying soonest gone first, then supernovas newest first, then red giants soonest first', () => {
+  const stars = [
+    skyStar(1, 'dying', { life: 0.2, lifeDays: 20 }), // 4 days left
+    skyStar(2, 'dying', { life: 0.1, lifeDays: 20 }), // 2 days left
+    skyStar(3, 'nova', { novaAt: NOW - 30 * HOUR }),
+    skyStar(4, 'nova', { novaAt: NOW - 2 * HOUR }),
+    skyStar(5, 'giant', { life: 0.45, lifeDays: 20 }),
+    skyStar(6, 'giant', { life: 0.3, lifeDays: 20 }),
+    skyStar(7, 'remnant', { novaAt: NOW - 9 * DAY }),
+    skyStar(8, 'shining', { life: 0.9 }),
+    skyStar(9, 'new'),
+  ]
+  assert.deepEqual(needYou(stars).map(s => s.id), [2, 1, 4, 3, 6, 5])
+})
+
+test('the star to do next: one that needs him, else a lost one, else the bright one that fades first, else one not lit', () => {
+  const living = [skyStar(1, 'shining', { life: 0.95 }), skyStar(2, 'cooling', { life: 0.55 }), skyStar(3, 'shining', { life: 0.8 })]
+  assert.equal(nextStar([...living, skyStar(4, 'new'), skyStar(5, 'giant', { life: 0.4 })]).id, 5)
+  assert.equal(nextStar([...living, skyStar(4, 'new'), skyStar(6, 'remnant', { novaAt: NOW - 9 * DAY })]).id, 6)
+  assert.equal(nextStar([...living, skyStar(4, 'new')]).id, 2)
+  assert.equal(nextStar([skyStar(4, 'new'), skyStar(7, 'new')]).id, 4)
+  assert.equal(nextStar([]), null)
+})
+
+// ---------- colours ----------
+
+// WCAG contrast, worked out here rather than taken from the code under test.
+const luminance = hex => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((p, q) => q - p)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+test("a subject's colour is kept for text when it reads on the night, and lightened just enough when it doesn't", () => {
+  for (const colour of ['#45e6cf', '#56e896', '#b592ff', '#ff6a45']) assert.equal(readableColour(colour), colour)
+  for (const colour of ['#1a237e', '#3b0a45', '#000000', '#5b2d8c']) {
+    const text = readableColour(colour)
+    assert.match(text, /^#[0-9a-f]{6}$/)
+    assert.ok(contrast(text, '#05061a') >= 4.5, `${colour} became ${text}, contrast ${contrast(text, '#05061a').toFixed(2)}`)
+    assert.ok(contrast(text, '#05061a') < 6.5, `${colour} became ${text}, lightened further than it needed`)
+  }
+  assert.equal(readableColour('red'), '#a3a8cf') // not a colour Tidal sends: the dim text colour
+})

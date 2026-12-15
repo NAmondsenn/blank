@@ -6,7 +6,7 @@ export function SignIn({ preview, onSignedIn }: { preview: boolean; onSignedIn: 
   const [busy, setBusy] = useState(false)
   const go = async () => {
     setBusy(true)
-    try { if (preview) { await api.post('/api/preview/signin'); onSignedIn() } } finally { setBusy(false) }
+    try { if (preview) { await api.post('/api/preview/sample'); onSignedIn() } } finally { setBusy(false) }
   }
   return (
     <div className="signin">

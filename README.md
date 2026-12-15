@@ -6,7 +6,9 @@ remember, tick what you got, go again. Design: vault `projects/blank/2026-12-13-
 - Page: Vite, React and TypeScript in `src/`. Server: `server/`, Node's built-ins only (`node:sqlite`), Node 22.13 or later.
 - `npm run build`, then `npm start` with the settings below. `npm test` runs the server's tests: they start the real server
   on free ports with temporary data, against a small fake Tidal (`test/testing/fake-tidal.mjs`) that answers as the real
-  one does for Blank's key, so they need nothing else checked out.
+  one does for Blank's key, so they need nothing else checked out. It also runs the page's sky helpers (`src/lib/sky.ts`:
+  constellation lines, label placement, the camera, a star's words) straight from TypeScript with Node's type stripping,
+  so that file keeps to syntax that can simply be erased.
 - Development: `npm run dev` with the server running. Vite passes `/api` and `/auth` to `BLANK_SERVER` (default
   `http://localhost:8795`) keeping the page's own Host, so the server's same-origin check passes as it does live. To sign
   in through Tidal under the dev server, Tidal's `TIDAL_BLANK_URL` has to be the dev server's address.
