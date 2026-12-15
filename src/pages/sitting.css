@@ -542,7 +542,7 @@
   .sit-points .sit-step { font-size: 28px; }
   .sit-score { font-size: 100px; }
   .sit-next-go { width: 100%; min-width: 0; }
-  .sit-next-more { display: grid; width: 100%; }
+  .sit-next-more { display: grid; justify-content: stretch; width: 100%; }
   .sit-next-more .pill-glass, .sit-next .sit-switch { width: 100%; }
   .sit-next .sit-switch { justify-content: space-between; }
   .sit-done-title { font-size: 34px; }
