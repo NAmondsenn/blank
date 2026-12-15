@@ -5,10 +5,11 @@ const IDLE_ASK_MS = 25 * 60_000
 /**
  * The study clock for a sitting: it runs from start to stop, nothing else ends it. If nobody has touched the page for a
  * long while (and no paper or reading countdown is on screen), it asks "Still revising?"; answering "I'd stopped" takes
- * the idle stretch back off. Live, this mirrors the account's Tidal timer.
+ * the idle stretch back off. Live, this mirrors the account's Tidal timer. A sitting carried on (ruling R23) starts the
+ * clock at `fromSeconds`, what it said when someone was last there.
  */
-export function useStudyClock() {
-  const [startedAt] = useState(() => Date.now())
+export function useStudyClock(fromSeconds = 0) {
+  const [startedAt] = useState(() => Date.now() - fromSeconds * 1000)
   const [now, setNow] = useState(Date.now())
   const [deducted, setDeducted] = useState(0)
   const [asking, setAsking] = useState<number | null>(null)

@@ -19,6 +19,7 @@ import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextEx
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample } from './seed.mjs'
+import { MAX_SECONDS, keepActivity, openSitting, latestOpenSitting, startIdleSweep } from './sittings.mjs'
 
 // Days and weeks are London's (Tonight's date, "this week", how far off an exam is).
 process.env.TZ ||= 'Europe/London'
@@ -245,7 +246,7 @@ route('GET', '/api/home', async (req, res, { account }) => {
   if (account.sample) week.inTidal = 'none'
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
-    week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics),
+    week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics), open: latestOpenSitting(db, account.id, at),
   })
 })
 
@@ -390,7 +391,7 @@ route('POST', '/api/topics', async (req, res, { account }) => {
   send(res, 201, topicOut(db.get('select * from topics where id = ?', r.lastInsertRowid), true))
 })
 
-// The topic with its star now and its life over the last 60 days.
+// The topic with its star now, its life over the last 60 days, and its sitting to carry on, if one is open (sittings.mjs).
 route('GET', '/api/topics/:id', async (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
   await study.refresh(account.id)
@@ -405,6 +406,7 @@ route('GET', '/api/topics/:id', async (req, res, { account, params }) => {
     keyFacts: t.source_kind === 'keyfacts' ? keyFacts(account.id, t.subject_id) : null,
     star: starState(h.scores, at),
     life: lifeLine(h.scores, at),
+    open: openSitting(db, account.id, t.id, at),
   })
 })
 
@@ -434,21 +436,31 @@ route('DELETE', '/api/topics/:id', (req, res, { account, params }) => {
   send(res, 200, { ok: true })
 })
 
+// A go until target: a whole percentage from 1 to 100, or null for none.
+const targetOf = v => (v == null ? null : Math.min(100, Math.max(1, int(v))))
+
 // A new sitting. It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the background
-// (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's).
+// (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's). Its start is
+// its first activity.
 route('POST', '/api/sittings', async (req, res, { account }) => {
   const b = await readJson(req)
   const t = own('topics', b.topicId, account.id)
-  const target = b.target == null ? null : Math.min(100, Math.max(1, int(b.target)))
-  const id = Number(db.run('insert into sittings (account_id, topic_id, started, target) values (?, ?, ?, ?)', account.id, t.id, now(), target).lastInsertRowid)
+  const at = now()
+  const id = Number(db.run('insert into sittings (account_id, topic_id, started, target, active_at) values (?, ?, ?, ?, ?)',
+    account.id, t.id, at, targetOf(b.target), at).lastInsertRowid)
   send(res, 201, { id, tidal: timer.start(id, account.id) })
 })
 
-// The page says someone is at the sitting: once at its start, then at most once a minute while its clock counts. Tidal
-// hears of it at most once a minute. Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending',
-// 'counting' or 'off'.
+// The page says someone is at the sitting: once at its start, then at most once a minute while its clock counts. Each
+// keeps the page's clock (`seconds`, at most 12 hours) and its go until `target` (null for none) when sent, so a sitting
+// opened again carries on from them (sittings.mjs); a finished sitting keeps what it had. Tidal hears of it at most once
+// a minute. Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
+  const b = await readJson(req)
+  const elapsed = b.seconds === undefined ? undefined : Math.min(int(b.seconds), MAX_SECONDS)
+  const target = b.target === undefined ? undefined : targetOf(b.target)
+  keepActivity(db, account.id, s.id, now(), { elapsed, target })
   send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id) })
 })
 
@@ -479,6 +491,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     s.id, n, kind, mode, String(b.attempt || '').slice(0, 100_000), photo, JSON.stringify(results), got, total, now())
   db.run('update topics set updated = ? where id = ?', now(), s.topic_id)
+  keepActivity(db, account.id, s.id, now())
   send(res, 201, { n, got, total })
 })
 
@@ -489,7 +502,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)
-  const seconds = Math.min(int(b.seconds ?? 0), 12 * 3600)
+  const seconds = Math.min(int(b.seconds ?? 0), MAX_SECONDS)
   const first = db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id).changes > 0
   const tidal = await timer.end(s.id, account.id, first)
   // Its topic may have been deleted (and the sitting with it) while Tidal was answering.
@@ -603,8 +616,10 @@ if (!config.tidalUrl || !config.tidalPublicUrl || !config.appKey) {
   console.warn('Tidal is not set up (TIDAL_URL, TIDAL_PUBLIC_URL and TIDAL_APP_KEY), so nobody can sign in.')
 }
 
-// Tidal's list of deleted accounts, and the sample accounts that have had their day: a minute after the start, then hourly.
+// Tidal's list of deleted accounts, the sample accounts that have had their day, and the sittings left with no activity
+// for 12 hours: a minute after the start, then hourly.
 if (config.tidalUrl && config.appKey) startDeletedSweep({ client, accounts, adminId: config.adminId })
 startSampleSweep({ accounts })
+startIdleSweep({ db, timer })
 
 server.listen(config.port, config.host, () => console.log(`blank on http://${config.host}:${config.port}${PREVIEW ? ' (preview)' : ''}`))

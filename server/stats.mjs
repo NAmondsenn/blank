@@ -144,10 +144,13 @@ export function brightFigures(stars) {
   }
 }
 
-// This week's revising: time, sittings and subjects, the longest sitting, whether Tidal counted that time (inTidal: 'all'
-// of the week's sittings finished counted, 'some' or 'none'), and the stars healed. A sitting belongs to the week it
-// ended in, and counts once it has a round or some time.
-// topics: [{ id, name, subjectId, sittings: [{ seconds, tidal, rounds: [], score }] }], score as stars.mjs reads a sitting.
+// This week's revising: time, sittings and subjects, the longest sitting, whether Tidal counted that time, and the stars
+// healed. A sitting belongs to the week it ended in (one still open, to the week of its last round), and counts once it
+// has a round or some time. inTidal: whether Tidal counted 'all', 'some' or 'none' of the time of the week's finished
+// sittings. One still open has Tidal's live word, not how it will finish, and one finished with no time adds nothing to
+// count, so neither has a say.
+// topics: [{ id, name, subjectId, sittings: [{ ended, seconds, tidal, rounds: [], score }] }], ended as stored (null while
+// open), score as stars.mjs reads a sitting.
 export function weekFigures(topics, now) {
   const from = weekStart(now)
   const done = []
@@ -159,8 +162,9 @@ export function weekFigures(topics, now) {
   }
   done.sort((a, b) => a.end - b.end)
   const longest = done.reduce((a, x) => (x.s.seconds > 0 && (!a || x.s.seconds >= a.s.seconds) ? x : a), null)
-  const counted = done.filter(x => x.s.tidal === 'counted').length
-  const inTidal = counted && counted === done.length ? 'all' : counted ? 'some' : 'none'
+  const timed = done.filter(x => x.s.ended != null && x.s.seconds > 0)
+  const counted = timed.filter(x => x.s.tidal === 'counted').length
+  const inTidal = counted && counted === timed.length ? 'all' : counted ? 'some' : 'none'
 
   const heals = []
   for (const { t, s, end } of done) {

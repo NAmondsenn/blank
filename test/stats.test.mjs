@@ -63,7 +63,7 @@ test("the week's time says whether Tidal counted it: all of this week's sittings
   const sitting = (tidal, endedAgo) => {
     const ended = now - endedAgo
     const rounds = [{ n: 1, kind: 'full', got: 3, total: 4, created: ended }]
-    return { id: ++id, started: ended - 600_000, seconds: 600, tidal, rounds, score: sittingScore({ ended }, rounds) }
+    return { id: ++id, started: ended - 600_000, ended, seconds: 600, tidal, rounds, score: sittingScore({ ended }, rounds) }
   }
   const inTidal = (...sittings) => weekFigures([{ id: 1, name: 'Heaps', subjectId: 1, sittings }], now).week.inTidal
   assert.equal(inTidal(sitting('counted', HOUR), sitting('counted', 2 * HOUR)), 'all')
@@ -72,4 +72,31 @@ test("the week's time says whether Tidal counted it: all of this week's sittings
   assert.equal(inTidal(), 'none')
   // Only this week's sittings: one last week that Tidal didn't count changes nothing.
   assert.equal(inTidal(sitting('off', 8 * 24 * HOUR), sitting('counted', HOUR)), 'all')
+})
+
+test("a sitting still open, or finished with no time, says nothing of whether Tidal counted the week (Task 5's M1)", () => {
+  process.env.TZ = 'Europe/London'
+  const now = new Date(2026, 11, 16, 12, 0).getTime() // Wednesday 16 December, noon
+  const HOUR = 3_600_000
+  let id = 0
+  const rounds = at => [{ n: 1, kind: 'full', got: 3, total: 4, created: at }]
+  const done = (tidal, endedAgo, seconds = 600) => {
+    const ended = now - endedAgo
+    return { id: ++id, started: ended - 600_000, ended, seconds, tidal, rounds: rounds(ended), score: sittingScore({ ended }, rounds(ended)) }
+  }
+  // Open: no end stored and no time yet; it has a round, so the star model reads it as ended at that round. Its tidal is
+  // Tidal's live word for it, which says nothing yet of how it will finish.
+  const open = (tidal, roundAgo) => {
+    const at = now - roundAgo
+    return { id: ++id, started: at - 600_000, ended: null, seconds: 0, tidal, rounds: rounds(at), score: sittingScore({ ended: null }, rounds(at)) }
+  }
+  const week = (...sittings) => weekFigures([{ id: 1, name: 'Heaps', subjectId: 1, sittings }], now).week
+  assert.equal(week(done('counted', 2 * HOUR), open('counting', HOUR)).inTidal, 'all')
+  assert.equal(week(done('counted', 2 * HOUR), open('pending', HOUR)).inTidal, 'all')
+  assert.equal(week(done('counted', 2 * HOUR), open('off', HOUR)).inTidal, 'all')
+  assert.equal(week(done('counted', 2 * HOUR), done('off', HOUR, 0)).inTidal, 'all', 'a finish with no time adds nothing to count')
+  assert.equal(week(done('off', 2 * HOUR), open('counting', HOUR)).inTidal, 'none')
+  assert.equal(week(done('counted', 3 * HOUR), done('off', 2 * HOUR), open('counting', HOUR)).inTidal, 'some')
+  // The open sitting still counts as one of the week's sittings, as before.
+  assert.equal(week(done('counted', 2 * HOUR), open('counting', HOUR)).sittings, 2)
 })

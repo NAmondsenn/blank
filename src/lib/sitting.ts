@@ -1,0 +1,307 @@
+// A sitting's pure helpers: marking with stars, the rounds and go until, the activity the page sends Tidal's way, the
+// countdowns on screen, the heal moment's words and the blank's plan. No DOM here, and only syntax TypeScript can simply
+// erase: test/sitting.test.mjs runs this file in Node with type stripping (the imports keep their .ts for Node).
+import type { Mark, Mode, Point, RoundDone, RoundKind, RoundSummary, SittingEnd, Stage } from './types'
+import { aboutDays, countdownText, stageLabel } from './sky.ts'
+
+const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
+
+// ---------- numbers ----------
+
+/** Marks as words: "3", and a half (a whole slide marked partly) as "2½" or "½". */
+export function marksText(got: number): string {
+  const whole = Math.floor(got)
+  if (got === whole) return String(got)
+  return whole ? `${whole}½` : '½'
+}
+
+/** The same aloud, for a screen reader: "3", "2 and a half", "a half". */
+export function marksSpoken(got: number): string {
+  const whole = Math.floor(got)
+  if (got === whole) return String(got)
+  return whole ? `${whole} and a half` : 'a half'
+}
+
+/** The running count while marking: "3 of 6 lit". */
+export const litText = (got: number, total: number) => `${marksText(got)} of ${total} lit`
+export const litSpoken = (got: number, total: number) => `${marksSpoken(got)} of ${total} lit`
+
+// ---------- marking ----------
+
+/** A tap on a point's star: a point goes lit and back; a whole slide or picture goes lit, half lit, dim. */
+export function nextMark(kind: Point['kind'], mark: Mark): Mark {
+  if (kind === 'text') return mark === 1 ? 0 : 1
+  return mark === 0 ? 1 : mark === 1 ? 0.5 : 0
+}
+
+/** A key on the point in focus: G lights it, M dims it, P half lights a whole slide. Anything else is not a mark. */
+export function markOfKey(key: string, kind: Point['kind']): Mark | null {
+  const k = key.toLowerCase()
+  if (k === 'g') return 1
+  if (k === 'm') return 0
+  if (k === 'p' && kind === 'whole') return 0.5
+  return null
+}
+
+/** A shift-click: every point from `from` to `to` (in the list's order, either way) takes `mark`. Half lit fits only a
+ * whole slide, so a run of it leaves text points as they were. With `from` not in the list, only `to` is marked. */
+export function markRange(ids: readonly string[], kinds: Record<string, Point['kind']>, marks: Record<string, Mark>,
+  from: string, to: string, mark: Mark): Record<string, Mark> {
+  const out = { ...marks }
+  const a = ids.indexOf(from)
+  const b = ids.indexOf(to)
+  if (b < 0) return out
+  const [lo, hi] = a < 0 ? [b, b] : [Math.min(a, b), Math.max(a, b)]
+  for (let i = lo; i <= hi; i++) {
+    const id = ids[i]
+    if (mark === 0.5 && kinds[id] !== 'whole') continue
+    out[id] = mark
+  }
+  return out
+}
+
+export const gotOf = (marks: Record<string, Mark>) => Object.values(marks).reduce<number>((a, b) => a + b, 0)
+
+// ---------- rounds and go until ----------
+
+/** The go until choices: off, or a full round at 70, 80, 90 or 100%. */
+export const TARGETS: (number | null)[] = [null, 70, 80, 90, 100]
+
+/** A round's name in the bar: "Round 2", "Round 3 with hints", "Missed points". */
+export function roundLabel(kind: RoundKind, n: number): string {
+  if (kind === 'missed') return 'Missed points'
+  return kind === 'hints' ? `Round ${n} with hints` : `Round ${n}`
+}
+
+/** The points a round missed or got only partly, in its order. */
+export const missedIn = (round: RoundDone) => Object.entries(round.results).filter(([, v]) => v < 1).map(([id]) => id)
+
+const score = (r: RoundSummary) => (r.total ? r.got / r.total : 0)
+const hits = (r: RoundSummary, target: number) => r.kind === 'full' && score(r) >= target / 100
+
+/** Whether a full round has reached the go until target (only a full round proves it). */
+export const reached = (rounds: readonly RoundSummary[], target: number | null) => target != null && rounds.some(r => hits(r, target))
+
+/** Whether the last round is the first to reach the target: the moment it is reached. */
+export function firstReached(rounds: readonly RoundSummary[], target: number | null): boolean {
+  const last = rounds[rounds.length - 1]
+  return target != null && !!last && hits(last, target) && !rounds.slice(0, -1).some(r => hits(r, target))
+}
+
+/** The best full round's score so far, 0 to 1, or null with none. */
+export function bestFull(rounds: readonly RoundSummary[]): number | null {
+  const full = rounds.filter(r => r.kind === 'full' && r.total > 0)
+  return full.length ? Math.max(...full.map(score)) : null
+}
+
+/** The stage a full round at `score` (0 to 1) leaves a star in, as the star model has it: the score's colour. */
+export function scoreStage(score: number): Stage {
+  return score >= 0.75 ? 'shining' : score >= 0.5 ? 'cooling' : score >= 0.25 ? 'giant' : 'dying'
+}
+
+/** What a round's result says under its score. */
+export function resultLine(round: RoundDone, rounds: readonly RoundDone[], target: number | null, missedCount: number): string {
+  if (firstReached(rounds, target)) {
+    return `You reached ${target}% in ${many(rounds.filter(r => r.kind === 'full').length, 'round', 'rounds')}.`
+  }
+  if (round.kind === 'missed') return 'Of the points you missed last time.'
+  if (round.kind === 'hints') return "With the headings in front of you. Hint rounds don't change the star."
+  return missedCount === 0 ? 'Everything. Clean sweep.' : `${many(missedCount, 'point', 'points')} to go.`
+}
+
+/** How go until went, as the finished sitting says it: "You reached 90% in 2 rounds." (the full rounds up to the one
+ * that reached it), "You didn't reach 90% this time.", or nothing with no target. */
+export function goalLine(rounds: readonly RoundSummary[], target: number | null): string {
+  if (target == null) return ''
+  const full = rounds.filter(r => r.kind === 'full')
+  const at = full.findIndex(r => hits(r, target))
+  return at < 0 ? `You didn't reach ${target}% this time.` : `You reached ${target}% in ${many(at + 1, 'round', 'rounds')}.`
+}
+
+/** The points still missed after the rounds: missed in the last round that marked them. Text points only, as cards. */
+export function stillMissed(points: readonly Point[], rounds: readonly RoundDone[]): Point[] {
+  const latest = new Map<string, Mark>()
+  for (const r of rounds) for (const [id, v] of Object.entries(r.results)) latest.set(id, v)
+  return points.filter(p => p.kind === 'text' && (latest.get(p.id) ?? 1) < 1)
+}
+
+/** A missed point as a card's front: its heading and its opening words as the cue, the whole point on the back. */
+export function cardFront(p: Pick<Point, 'heading' | 'text'>): string {
+  const words = p.text.split(/\s+/)
+  const cue = words.length > 6 ? `${words.slice(0, Math.min(5, Math.ceil(words.length / 3))).join(' ')}…` : 'complete this point'
+  return `${p.heading}: ${cue}`
+}
+
+/** What the end confirmation says is saved. */
+export function endText(rounds: number): string {
+  if (!rounds) return 'Nothing has been marked yet, so nothing is saved.'
+  return `${rounds === 1 ? '1 round is' : `${rounds} rounds are`} saved. This round's attempt isn't.`
+}
+
+// ---------- the clock and Tidal ----------
+
+/** The page tells the server someone is at the sitting at most once a minute. */
+export const PING_EVERY_MS = 60_000
+
+/** Whether to send the next activity: a minute since the last, and someone was there in it (any input) or a reading or
+ * paper countdown ran in it. `countdownUntil` is when the countdown on screen runs out, or null with none. */
+export function shouldPing({ now, lastPing, lastInput, countdownUntil }: { now: number; lastPing: number; lastInput: number; countdownUntil: number | null }): boolean {
+  if (now - lastPing < PING_EVERY_MS) return false
+  return lastInput > lastPing || (countdownUntil != null && countdownUntil > lastPing)
+}
+
+/** A countdown on screen: seconds left (null with none set), whether it has run out (the clock keeps going regardless),
+ * and the share of it left, 0 to 1, for its ring. */
+export function countdown(minutes: number | null, startedAt: number, now: number): { left: number | null; over: boolean; share: number } {
+  if (!minutes) return { left: null, over: false, share: 0 }
+  const total = minutes * 60
+  const left = Math.max(0, total - (now - startedAt) / 1000)
+  return { left, over: left <= 0, share: left / total }
+}
+
+export const wordCount = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0)
+
+// ---------- the heal moment ----------
+
+/** How the heal moment draws it: the burst of a star healed, dust becoming a star, a star in trouble steadying, a lit
+ * star glowing brighter, or the star as it is. */
+export type HealArt = 'burst' | 'light' | 'steady' | 'glow' | 'still'
+
+/** The heal moment's words (stars-heal): the tag, the headline after the star's name, the best full round's marks
+ * ("4 of 4 this round", null when there was none) and the sentence after them. */
+export type HealWords = { art: HealArt; stage: Stage; tag: string; rest: string; got: number | null; total: number | null; next: string }
+
+const LIT = new Set<Stage>(['shining', 'cooling'])
+const LOST = new Set<Stage>(['nova', 'remnant'])
+
+/** What a finished sitting did to its star, as the heal moment says it. Hint and missed rounds alone change nothing. */
+export function healWords(end: SittingEnd, now: number): HealWords {
+  const { before, after } = end
+  const stage = after.stage
+  const marks = { got: after.lastScore?.got ?? null, total: after.lastScore?.total ?? null }
+  const bright = `It should stay bright for ${aboutDays(after.brightFor ?? 0)}.`
+  if (!end.rounds.some(r => r.kind === 'full' && r.total > 0)) {
+    const next = stage === 'new' ? "Hint rounds don't light a star. Do one full round to light it." : "Hint rounds don't heal a star. Do one full round to heal it."
+    return { art: 'still', stage, tag: stageLabel(stage), rest: 'needs a full round', got: null, total: null, next }
+  }
+  if (LOST.has(stage)) return { art: 'steady', stage, tag: stageLabel(stage), rest: 'needs another go', ...marks, next: 'Read it again and have another go.' }
+  const soon = `It ${countdownText(after, now, { short: true })}.`
+  if (end.firstLight) {
+    const next = stage === 'shining' ? bright : stage === 'cooling' ? 'A full score makes it shine.' : soon
+    return { art: 'light', stage, tag: 'Lit', rest: stage === 'shining' ? 'is shining' : 'is lit', ...marks, next }
+  }
+  if (end.healed) {
+    if (stage === 'shining') return { art: 'burst', stage, tag: 'Shining again', rest: 'is healed', ...marks, next: bright }
+    return { art: 'burst', stage, tag: 'Cooling', rest: 'is brighter', ...marks, next: 'A full score brings it back to shining.' }
+  }
+  if (!LIT.has(stage)) return { art: 'steady', stage, tag: stageLabel(stage), rest: 'needs another go', ...marks, next: soon }
+  const brighter = after.life > before.life
+  if (stage === 'shining') return { art: brighter ? 'glow' : 'still', stage, tag: 'Shining', rest: 'is shining', ...marks, next: bright }
+  return { art: brighter ? 'glow' : 'still', stage, tag: 'Cooling', rest: brighter ? 'is brighter' : 'is cooling', ...marks, next: 'A full score brings it back to shining.' }
+}
+
+/** A round as a chip (stars-heal): "Round 1" with "2/4", "Hints" or "Missed" for the others, and the same aloud. */
+export function roundChip(r: RoundSummary): { label: string; score: string; spoken: string } {
+  const label = r.kind === 'full' ? `Round ${r.n}` : r.kind === 'hints' ? 'Hints' : 'Missed'
+  const said = r.kind === 'full' ? label : r.kind === 'hints' ? 'With hints' : 'Missed points'
+  return { label, score: `${marksText(r.got)}/${r.total}`, spoken: `${said}, ${marksSpoken(r.got)} of ${r.total}` }
+}
+
+// ---------- the blank ----------
+
+/** The blank, from "Blank it" to the empty page: every speck has lifted and gone within it. */
+export const BLANK_MS = 1400
+/** Each word's own drift, from losing focus to gone. */
+export const SPECK_MS = 750
+const SPREAD_MS = 450 // from the top of the material on screen to its bottom
+const JITTER_MS = 180 // so a line doesn't go as one
+
+/** A word on screen as the page measured it: its box, and where it is in its block of text (`node`, `start`, `end`). */
+export type WordBox = { text: string; x: number; y: number; w: number; h: number; node: number; start: number; end: number }
+/** A piece of the material as it goes: a word or a line, its box, its block of text, when it starts (ms) and how far it
+ * drifts (px). */
+export type Speck = { text: string; x: number; y: number; w: number; h: number; node: number; delay: number; dx: number; dy: number }
+
+/** The mockups' seeded random numbers, so the same words always go the same way. */
+function seeded(seed: number) {
+  let s = seed % 2147483647 || 1
+  return () => (s = (s * 16807) % 2147483647) / 2147483647
+}
+
+const delayAt = (y: number, top: number, height: number, jitter: number) =>
+  Math.round(Math.min(1, Math.max(0, (y - top) / Math.max(1, height))) * SPREAD_MS + jitter * JITTER_MS)
+
+/**
+ * How the material on screen goes: a speck for each word, top first, the stagger spread from `top` over `height` (the
+ * material's extent on screen, so a short note takes as long to go as a long one). Past `cap` words each line goes as
+ * one (its text as written, spaces and all), and past `cap` lines the rest go plainly with the page. Words come in
+ * reading order; `texts` holds each block's text by `node`.
+ */
+export function speckPlan(words: readonly WordBox[], texts: readonly string[], { cap, height, top = 0 }: { cap: number; height: number; top?: number }): Speck[] {
+  let pieces: Omit<Speck, 'delay' | 'dx' | 'dy'>[] = words.map(({ text, x, y, w, h, node }) => ({ text, x, y, w, h, node }))
+  if (words.length > cap) {
+    pieces = []
+    let line: WordBox[] = []
+    const close = () => {
+      if (!line.length) return
+      const first = line[0]
+      const last = line[line.length - 1]
+      const top = Math.min(...line.map(w => w.y))
+      pieces.push({
+        text: texts[first.node].slice(first.start, last.end), x: first.x, y: top, node: first.node,
+        w: last.x + last.w - first.x, h: Math.max(...line.map(w => w.y + w.h)) - top,
+      })
+      line = []
+    }
+    for (const w of words) {
+      const prev = line[line.length - 1]
+      if (prev && (prev.node !== w.node || Math.abs(prev.y - w.y) > prev.h / 2 || w.x < prev.x)) close()
+      line.push(w)
+    }
+    close()
+    pieces = pieces.slice(0, cap)
+  }
+  const rnd = seeded(pieces.length * 7919 + 17)
+  return pieces.map(p => ({ ...p, delay: delayAt(p.y, top, height, rnd()), dx: Math.round((rnd() - 0.5) * 28), dy: -Math.round(26 + rnd() * 46) }))
+}
+
+/** A picture on screen goes in `strips` bands, top first: each band's insets in percent of the picture, its start (the
+ * stagger spread from `top` over `height`, as the words') and drift. */
+export function stripPlan(box: { x: number; y: number; w: number; h: number }, strips: number, height: number, top = 0) {
+  const rnd = seeded(Math.round(box.y) * 31 + strips)
+  const share = 100 / strips
+  return Array.from({ length: strips }, (_, i) => ({
+    top: Math.round(i * share * 100) / 100,
+    bottom: Math.round((strips - i - 1) * share * 100) / 100,
+    delay: delayAt(box.y + i * (box.h / strips), top, height, i / strips),
+    dx: Math.round((rnd() - 0.5) * 16),
+    dy: -Math.round(20 + rnd() * 30),
+  }))
+}
+
+// ---------- carrying on after a reload ----------
+
+/** The round under way, as the page keeps it in the browser so a reload carries on where it was (and never shows the
+ * material again in the middle of a blank). */
+export type RoundInProgress = { kind: RoundKind; ids: string[]; mode: Mode; phase: 'read' | 'write' | 'mark'; marks: Record<string, Mark> }
+
+const KINDS = new Set(['full', 'hints', 'missed'])
+const PHASES = new Set(['read', 'write', 'mark'])
+
+/** The round in progress kept as `raw`, if it is round `n` of this sitting, on points the topic still has. */
+export function roundInProgress(raw: string | null, n: number, pointIds: ReadonlySet<string>): RoundInProgress | null {
+  let v: unknown
+  try { v = JSON.parse(raw ?? '') } catch { return null }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  if (o.n !== n || !KINDS.has(o.kind as string) || !PHASES.has(o.phase as string) || (o.mode !== 'typed' && o.mode !== 'paper')) return null
+  const ids = Array.isArray(o.ids) ? o.ids.filter((id): id is string => typeof id === 'string' && pointIds.has(id)) : []
+  if (!ids.length) return null
+  const marks: Record<string, Mark> = {}
+  if (o.marks && typeof o.marks === 'object') {
+    for (const [id, m] of Object.entries(o.marks as Record<string, unknown>)) {
+      if (ids.includes(id) && (m === 0 || m === 0.5 || m === 1)) marks[id] = m
+    }
+  }
+  return { kind: o.kind as RoundKind, ids, mode: o.mode, phase: o.phase as RoundInProgress['phase'], marks }
+}

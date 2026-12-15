@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { slideImage } from '../lib/pdf'
+import './slide.css'
 
+// A slide of a PDF drawn in the browser, once it comes near the screen. Until then it holds a 4:3 place of night glass.
 export function SlideImage({ file, index, width = 640, className = '', eager = false }: { file: string; index: number; width?: number; className?: string; eager?: boolean }) {
   const [src, setSrc] = useState<string | null>(null)
   const [visible, setVisible] = useState(eager)
@@ -22,8 +24,8 @@ export function SlideImage({ file, index, width = 640, className = '', eager = f
   }, [visible, file, index, width])
 
   return (
-    <div ref={box} className={`slide-img ${src ? 'ready' : ''} ${className}`}>
-      {src ? <img src={src} alt={`Slide ${index + 1}`} draggable={false} /> : failed ? <span className="slide-failed">Slide {index + 1} couldn't be drawn</span> : <span className="slide-loading" />}
+    <div ref={box} className={`si ${src ? 'si-ready' : ''} ${className}`}>
+      {src ? <img src={src} alt={`Slide ${index + 1}`} draggable={false} /> : failed ? <span className="si-failed">Slide {index + 1} couldn't be drawn</span> : <span className="si-wait" />}
     </div>
   )
 }

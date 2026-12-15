@@ -60,6 +60,8 @@ export type HomeData = SkyData & {
   }
   novaUnseen: number[]
   suggestions: Suggestion[]
+  /** The sitting to carry on (ruling R23): the open one someone was at last, within 12 hours. */
+  open: { topicId: number; name: string } | null
 }
 
 /** GET /api/me, never cached. A sample account's id is `sample-<number>`. */
@@ -136,6 +138,8 @@ export type TopicData = {
   keyFacts: KeyFact[] | null
   star: StarState
   life: { at: number; life: number }[]
+  /** The topic's sitting still open, to carry on (ruling R23), or null. */
+  open: OpenSitting | null
 }
 
 /** How a sitting stands in Tidal's timer. */
@@ -144,8 +148,16 @@ export type TidalTimer = 'pending' | 'counting' | 'off'
 /** POST /api/sittings */
 export type SittingStart = { id: number; tidal: TidalTimer }
 
-/** POST /api/sittings/:id/activity */
+/** POST /api/sittings/:id/activity, with the page's clock in seconds and its go until target (null for none). */
+export type ActivityBody = { seconds?: number; target?: number | null }
 export type SittingActivity = { ok: true; tidal: TidalTimer }
+
+/** A round as the page keeps it: its marks by point (which say which points it was on). */
+export type RoundDone = RoundSummary & { results: Record<string, Mark> }
+
+/** A sitting still open on a topic (ruling R23): someone was at it within the last 12 hours. Its rounds so far, and the
+ * page's clock (elapsed, in seconds) and go until target as its last activity said. */
+export type OpenSitting = { id: number; started: number; target: number | null; elapsed: number; tidal: TidalTimer; rounds: RoundDone[] }
 
 /** POST /api/sittings/:id/end */
 export type SittingEnd = {

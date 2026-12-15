@@ -8,7 +8,8 @@ remember, tick what you got, go again. Design: vault `projects/blank/2026-12-13-
   on free ports with temporary data, against a small fake Tidal (`test/testing/fake-tidal.mjs`) that answers as the real
   one does for Blank's key, so they need nothing else checked out. It also runs the page's pure helpers straight from
   TypeScript with Node's type stripping: `src/lib/sky.ts` (constellation lines, label placement, the camera, a star's
-  words) and `src/lib/tonight.ts` (Tonight's figures and lists). Those files keep to syntax that can simply be erased,
+  words), `src/lib/tonight.ts` (Tonight's figures and lists) and `src/lib/sitting.ts` (a sitting's marking, rounds,
+  activity, the heal moment's words and the blank's plan). Those files keep to syntax that can simply be erased,
   and import each other with the `.ts` ending so Node can follow them.
 - Development: `npm run dev` with the server running. Vite passes `/api` and `/auth` to `BLANK_SERVER` (default
   `http://localhost:8795`) keeping the page's own Host, so the server's same-origin check passes as it does live. To sign
@@ -113,10 +114,12 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     (it no longer has the subject) makes the sitting `'off'` for good, as does a read that finds the subject deleted in
     Tidal. A sitting owns the timer only when its own start was answered with Blank's timer on that subject, and then it
     alone of the account's sittings does; a timer it carried on is never its to stop.
-  - `POST /api/sittings/:id/activity` answers `{ ok: true, tidal }`, `tidal` being `'pending'` (Tidal has not answered
-    yet), `'counting'` (the timer runs on the sitting's subject, not paused) or `'off'`. The page sends one at once
-    after the start, which waits for the start to settle, then one a minute at most while its clock counts. At most once
-    a minute Blank then asks Tidal: while `'counting'` it passes the activity on, which keeps Tidal's idle clock going;
+  - `POST /api/sittings/:id/activity` takes `{ seconds, target }` (both optional: the page's clock, at most 12 hours,
+    and its go until target, a whole percentage or null for none) and answers `{ ok: true, tidal }`, `tidal` being
+    `'pending'` (Tidal has not answered yet), `'counting'` (the timer runs on the sitting's subject, not paused) or
+    `'off'`. The page sends one at once after the start, which waits for the start to settle, then one a minute at most
+    while its clock counts as active (input, or a reading or paper countdown running). At most once a minute Blank then
+    asks Tidal: while `'counting'` it passes the activity on, which keeps Tidal's idle clock going;
     while `'off'` it only looks at the timer, so another subject's or app's timer is never kept going or woken by it;
     while `'pending'` it tries the start again. Each answer keeps `tidal` up to date: a timer paused by hand in Tidal
     reads `'off'` until it runs again, and one moved to another subject or app makes the sitting `'off'` and no longer
@@ -126,10 +129,20 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     never waits for a start still settling, which starts nothing once the sitting has finished and stops a timer it
     started too late itself. Finishing again gives the same answer and changes nothing, but tries a stop that failed
     again.
-  - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings were counted in Tidal: `'all'`,
-    `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sample account's is always `'none'`.
+  - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
+    `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
+    (its `tidal` is Tidal's live word, not how it will finish). A sample account's is always `'none'`.
   A call that fails keeps what Tidal said last, is logged, and never stops a sitting. Only Tidal saying the grant has
   ended signs the account out, and a sitting started or finished meanwhile is still saved and answered.
+- **Sittings left open** (`server/sittings.mjs`). The page's clock counts from start to stop and never stops itself, so a
+  sitting goes on until it is finished. Each activity keeps the page's clock and target and when someone was last at the
+  sitting (its start and each round saved count too). `GET /api/topics/:id` adds `open`: the topic's open sitting
+  someone was at within the last 12 hours, with its rounds so far (each with its marks by point, not its attempt), its
+  clock (`elapsed`, seconds), target and `tidal`, or null; the page carries that sitting on instead of starting another.
+  `GET /api/home` adds `open: { topicId, name }`, the sitting to carry on, for Tonight. Once an hour (the first a minute
+  after the start) a sweep finishes every sitting with no activity for 12 hours, at its last activity and with the clock
+  kept then, as "I'd stopped" would, and stops Tidal's timer if the sitting owns it; it is then counted or not in Tidal by
+  what Tidal said last, as a finish from the page is.
 
 ## Visitors and files
 

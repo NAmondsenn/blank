@@ -105,8 +105,11 @@ export function sweepSampleAccounts({ accounts, now = Date.now() }) {
   return removed
 }
 
-/** Runs `sweep` after `firstMs`, then every `everyMs`, one at a time. The timers never keep the process alive. Returns a stop function. */
-function repeat(sweep, firstMs, everyMs) {
+/**
+ * Runs `sweep` after `firstMs`, then every `everyMs`, one at a time. The timers never keep the process alive. `what` names
+ * the sweep in the log line when one fails. Returns a stop function.
+ */
+export function repeat(sweep, firstMs, everyMs, what = 'A sweep of accounts') {
   let running = false
   let stopped = false
   const run = async () => {
@@ -115,7 +118,7 @@ function repeat(sweep, firstMs, everyMs) {
     try {
       await sweep()
     } catch (err) {
-      console.error(`A sweep of accounts failed (${err?.message ?? err}).`)
+      console.error(`${what} failed (${err?.message ?? err}).`)
     } finally {
       running = false
     }

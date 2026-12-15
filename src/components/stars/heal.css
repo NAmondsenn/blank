@@ -1,0 +1,210 @@
+/* The heal moment (HealMoment.tsx), from stars-heal: full screen, the star high up, the words at the bottom. The
+   mockup's keyframes, played once over 7 seconds and held at their end. Each layer animates as a whole box (transform
+   and opacity), round the star's centre (195, 210 of the art's 390 x 440), so its filters are drawn once. */
+
+.hl {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: radial-gradient(420px 420px at 50% 30%, #18235a 0%, rgba(24, 35, 90, 0) 70%), var(--night);
+  color: var(--text);
+}
+.hl::backdrop { background: var(--night); }
+.hl:focus { outline: none; }
+:root:has(.hl[open]) { overflow: hidden; }
+
+.hl-art {
+  position: absolute;
+  left: 50%;
+  top: 30px;
+  width: min(390px, 100%, calc((100vh - 360px) * 0.886));
+  width: min(390px, 100%, calc((100dvh - 360px) * 0.886));
+  aspect-ratio: 390 / 440;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.hl-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.hl-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 47.7273%; }
+
+/* ---------- healed: the star in trouble pulls itself together, flashes, and is born again ---------- */
+.hl[data-art='burst'] .hl-before { animation: hl-collapse 7s ease-in-out both; }
+@keyframes hl-collapse {
+  0% { transform: scale(1); opacity: 1; }
+  22% { transform: scale(1.06); opacity: 1; }
+  40% { transform: scale(0.18); opacity: 0.9; }
+  44%, 100% { transform: scale(0.18); opacity: 0; }
+}
+.hl-ring { transform-box: fill-box; transform-origin: center; animation: hl-ring 7s cubic-bezier(0.15, 0.7, 0.3, 1) both; }
+.hl-ring-2 { animation-delay: 0.12s; }
+@keyframes hl-ring {
+  0%, 40% { transform: scale(0.1); opacity: 0; }
+  42% { opacity: 1; }
+  75%, 100% { transform: scale(1.15); opacity: 0; }
+}
+.hl[data-art='burst'] .hl-after, .hl[data-art='light'] .hl-after { animation: hl-born 7s ease-out both; }
+@keyframes hl-born {
+  0%, 40% { transform: scale(0); opacity: 0; }
+  46% { transform: scale(1.35); opacity: 1; }
+  60%, 100% { transform: scale(1); opacity: 1; }
+}
+.hl[data-art='burst'] .hl-spikes, .hl[data-art='light'] .hl-spikes { animation: hl-spikes 7s ease-out both; }
+@keyframes hl-spikes {
+  0%, 44% { transform: scale(0); opacity: 0; }
+  58%, 100% { transform: scale(1); opacity: 1; }
+}
+
+/* ---------- first light: the dust draws in and catches ---------- */
+.hl[data-art='light'] .hl-before { animation: hl-condense 7s ease-in both; }
+@keyframes hl-condense {
+  0% { transform: scale(1) rotate(0deg); opacity: 1; }
+  30% { transform: scale(0.72) rotate(18deg); opacity: 1; }
+  41% { transform: scale(0.2) rotate(40deg); opacity: 0.7; }
+  44%, 100% { transform: scale(0.2) rotate(40deg); opacity: 0; }
+}
+
+/* ---------- still in trouble: no burst; its flicker calms and it steadies ---------- */
+.hl[data-art='steady'] .hl-before { animation: hl-calm 5s ease-in-out both; }
+@keyframes hl-calm {
+  0% { transform: scale(0.92); opacity: 1; }
+  6% { transform: scale(1.1); }
+  13% { transform: scale(0.93); }
+  21% { transform: scale(1.07); }
+  30% { transform: scale(0.95); }
+  41% { transform: scale(1.04); }
+  54% { transform: scale(0.98); opacity: 1; }
+  80%, 100% { transform: scale(1); opacity: 0; }
+}
+.hl[data-art='steady'] .hl-after, .hl[data-art='steady'] .hl-spikes { animation: hl-settle 5s ease-in-out both; }
+@keyframes hl-settle {
+  0%, 52% { opacity: 0; }
+  80%, 100% { opacity: 1; }
+}
+
+/* ---------- a lit star brightens ---------- */
+.hl[data-art='glow'] .hl-before { animation: hl-dim 4s ease-in-out both; }
+@keyframes hl-dim {
+  0%, 22% { opacity: 1; }
+  52%, 100% { opacity: 0; }
+}
+.hl[data-art='glow'] .hl-after, .hl[data-art='glow'] .hl-spikes { animation: hl-swell 4s ease-in-out both; }
+@keyframes hl-swell {
+  0%, 22% { transform: scale(0.9); opacity: 0; }
+  48% { transform: scale(1.14); opacity: 1; }
+  72%, 100% { transform: scale(1); opacity: 1; }
+}
+
+/* Once born, a lit star's glow breathes, as the mockup's does. */
+.hl-after .hl-glow { animation: hl-twinkle 2.2s ease-in-out 7s infinite alternate; }
+@keyframes hl-twinkle { from { opacity: 0.8; } to { opacity: 1; } }
+
+/* ---------- the words ---------- */
+
+.hl-text { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 0 24px max(24px, env(safe-area-inset-bottom)); }
+/* A soft dark behind the words, as behind the supernova moment's: long words push them up over the star's glow. */
+.hl-text::before {
+  content: '';
+  position: absolute;
+  inset: -64px -40px -24px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(5, 6, 26, 0.88), rgba(5, 6, 26, 0.7) 55%, rgba(5, 6, 26, 0));
+  pointer-events: none;
+}
+.hl-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sc) 14%, transparent);
+  color: var(--sc);
+  font-size: 13px;
+  font-weight: 700;
+}
+.hl-tag i { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px var(--sc); }
+.hl h2 { margin-top: 12px; font-size: 36px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.hl h2 b { font-weight: 600; }
+.hl-line { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--dim); }
+
+/* The rounds as chips (also the round result's and the finished page's). */
+.hl-rounds { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.hl-rounds li {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--dim);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hl-rounds b { margin-left: 2px; color: var(--text); }
+
+/* The star to heal next. Its line in its stage's colour, lightened to read on the night. */
+.hl-next {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  text-align: left;
+}
+.hl-next b { display: block; overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.hl-next small { display: block; font-size: 13.5px; color: color-mix(in srgb, var(--sc) 74%, #fff); }
+.hl-go { display: flex; width: 100%; min-height: 56px; margin-top: 14px; font-size: 17px; }
+.hl-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--dim);
+  font-weight: 600;
+  text-decoration: none;
+}
+.hl-back:hover { color: var(--text); }
+
+/* A wider screen: the same star larger, centred, and the words centred under it. */
+@media (min-width: 761px) {
+  .hl-art {
+    top: 2vh;
+    width: min(460px, calc((100vh - 380px) * 0.886));
+    width: min(460px, calc((100dvh - 380px) * 0.886));
+  }
+  .hl-text { left: 50%; right: auto; width: min(680px, 100% - 48px); padding: 0 0 max(5vh, 28px); text-align: center; transform: translateX(-50%); }
+  .hl h2 { font-size: 46px; }
+  .hl-line { font-size: 17px; }
+  .hl-rounds { justify-content: center; }
+  .hl-next { width: min(420px, 100%); margin-inline: auto; }
+  .hl-go { display: inline-flex; width: auto; min-width: 300px; margin-top: 18px; }
+  .hl-back { width: max-content; margin: 8px auto 0; padding: 0 20px; }
+}
+
+/* A screen too short for both: the words come first and the page scrolls. */
+@media (max-height: 600px) {
+  .hl { overflow-y: auto; }
+  .hl-art { opacity: 0.5; }
+  .hl-text { position: relative; padding-top: 24px; }
+}
+
+/* Reduced motion: the last frame, still. */
+@media (prefers-reduced-motion: reduce) {
+  .hl[data-art] .hl-layer, .hl[data-art] .hl-ring, .hl[data-art] .hl-glow { animation: none; }
+  .hl[data-art] .hl-before, .hl[data-art] .hl-burst { opacity: 0; }
+  .hl[data-art] .hl-after, .hl[data-art] .hl-spikes { transform: none; opacity: 1; }
+}

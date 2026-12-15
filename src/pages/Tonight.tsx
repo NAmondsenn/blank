@@ -15,7 +15,8 @@ import { SkyMap } from '../components/stars/SkyMap'
 import './tonight.css'
 
 // Tonight, the home page: stars-home on a wide screen, stars-phone on a phone. The sky in a window (the dying stars and
-// supernovas named), the stars that need him and the one to do, the four figures (his note 4) and the constellations.
+// supernovas named), the stars that need him and the one to do (or a sitting left open to carry on, ruling R23), the
+// four figures (his note 4) and the constellations.
 // Every star, constellation and figure here opens the sky shadowed down to what was tapped (notes 3 and 5). A star he
 // hasn't seen go supernova takes the whole screen first. With nothing yet, each part says what to do; with no subject
 // in Tidal yet, the way on is Tidal (a topic needs a subject, ruling R17).
@@ -119,7 +120,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
           <h1 id="tn-title" ref={headingRef} tabIndex={-1}>Your sky tonight</h1>
           <p className="tn-line">{SKY_INTRO}</p>
           {stars.length > 0 && <NeedList stars={stars} subjects={subjects} now={now} phone={false} />}
-          {next && <Link className="pill tn-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link>}
+          <GoOn data={data} next={next} />
           {!data && error && <LoadError error={error} onRetry={onRetry} />}
         </div>
         <div className="tn-sky">
@@ -171,7 +172,7 @@ function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl 
       </div>
       <div className="tn-sheet">
         {stars.length > 0 && <NeedList stars={stars} subjects={subjects} now={now} phone />}
-        {next && <Link className="pill tn-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link>}
+        <GoOn data={data} next={next} />
         {!data && error && <LoadError error={error} onRetry={onRetry} />}
         {data && <Figures data={data} now={now} />}
         {data && <ConstellationList subjects={subjects} stars={stars} />}
@@ -213,6 +214,12 @@ function PhoneHero({ stars, subjects, onPick }: { stars: SkyStar[]; subjects: Su
       <Chips subjects={subjects} stars={stars} current={front} navRef={chipsRef} />
     </>
   )
+}
+
+/** The one thing to do: carry on a sitting left open (ruling R23), else the star to do next. */
+function GoOn({ data, next }: { data: HomeData | null; next: SkyStar | null }) {
+  if (data?.open) return <Link className="pill tn-go" to={`/sit/${data.open.topicId}`}>Carry on {data.open.name}</Link>
+  return next ? <Link className="pill tn-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link> : null
 }
 
 /** The stars that need him, most urgent first, the first few by name; each opens the sky on that star. */

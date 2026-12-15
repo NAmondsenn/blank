@@ -1,0 +1,318 @@
+// Sittings left open (ruling R23). The page's clock counts from start to stop and never stops itself, so a sitting goes
+// on until it is finished. Each activity the page sends stores its clock and when someone was last at the sitting. A
+// topic opened again within 12 hours of that carries on with its rounds so far, and Tonight names it. After 12 hours with
+// no activity at all, the hourly sweep finishes it at its last activity, with the clock stored then (as "I'd stopped"
+// would), and stops Tidal's timer if the sitting owns it. First the sweep, on a real database with the fake Tidal and a
+// clock the test moves; then the routes, on the real server.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { startFakeTidal, APP_KEY } from './testing/fake-tidal.mjs'
+import { ADMIN_ID, startBlank, signInAs, sampleSignIn, api } from './testing/rig.mjs'
+import './testing/warnings.mjs'
+
+process.env.TZ = 'Europe/London'
+const { openDb } = await import('../server/db.mjs')
+const { openAccounts } = await import('../server/accounts.mjs')
+const { tidalClient } = await import('../server/tidal-client.mjs')
+const { openStudySync, openSittingTimer } = await import('../server/tidal-sync.mjs')
+const { IDLE_MS, sweepIdleSittings, startIdleSweep } = await import('../server/sittings.mjs')
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const T0 = 1_800_000_000_000
+const sha = text => crypto.createHash('sha256').update(text).digest('base64url')
+
+/** What the code under test logs, kept for the test instead of printed. */
+function logs(t) {
+  const lines = []
+  const { log, warn, error } = console
+  console.log = (...args) => lines.push(args.join(' '))
+  console.warn = (...args) => lines.push(args.join(' '))
+  console.error = (...args) => lines.push(args.join(' '))
+  t.after(() => Object.assign(console, { log, warn, error }))
+  return lines
+}
+
+/** A fresh database with the fake Tidal, the accounts and Tidal's timer on a clock the test moves. */
+async function unit(t) {
+  const lines = logs(t)
+  const tidal = await startFakeTidal()
+  t.after(() => tidal.close())
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'blank-sittings-'))
+  const db = openDb(dataDir)
+  t.after(() => {
+    db.raw.close()
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  })
+  const client = tidalClient({ url: tidal.url, appKey: APP_KEY })
+  const clock = { at: T0 }
+  const now = () => clock.at
+  const accounts = openAccounts(db, { adminId: ADMIN_ID, client, filesDir: path.join(dataDir, 'files'), now })
+  const study = openStudySync({ db, accounts, client, now })
+  const timer = openSittingTimer({ db, accounts, client, now })
+  /** An account of Blank's own with a subject and a topic in it, never linked to Tidal. */
+  function plainAccount(name = 'plain') {
+    const id = Number(db.run(`insert into accounts (username, display_name, status, created) values (?, ?, 'approved', 1)`, name, name).lastInsertRowid)
+    const subject = Number(db.run(`insert into subjects (account_id, code, name, colour) values (?, 'CSC2032', 'Algorithms', '#45e6cf')`, id).lastInsertRowid)
+    return { id, topic: addTopic(db, id, subject) }
+  }
+  /** A Tidal account, signed in the way the callback does, with its subjects read and a topic in the first. */
+  async function tidalAccount() {
+    const user = tidal.addAccount()
+    const subject = tidal.addSubject(user.id, { name: 'CSC2032 Algorithms' })
+    const verifier = crypto.randomBytes(32).toString('base64url')
+    const reply = await client.token(tidal.issueCode(user.id, sha(verifier)), verifier)
+    accounts.signedIn({ account: reply.body.account, grant: reply.body.grant })
+    const id = db.get('select id from accounts where tidal_id = ?', user.id).id
+    await study.refresh(id)
+    const subjectHere = db.get('select id from subjects where tidal_id = ?', subject.id).id
+    return { user, subject, id, topic: addTopic(db, id, subjectHere) }
+  }
+  /** A sitting of the account on the topic: started, last active (null as on a row from before), its clock, and ended. */
+  function sitting(accountId, topic, { started = clock.at, active = started, elapsed = 0, ended = null, seconds = 0 } = {}) {
+    return Number(db.run('insert into sittings (account_id, topic_id, started, active_at, elapsed, ended, seconds) values (?, ?, ?, ?, ?, ?, ?)',
+      accountId, topic, started, active, elapsed, ended, seconds).lastInsertRowid)
+  }
+  const row = id => db.get('select ended, seconds, tidal, tidal_started from sittings where id = ?', id)
+  return { lines, tidal, db, clock, accounts, timer, plainAccount, tidalAccount, sitting, row }
+}
+
+function addTopic(db, accountId, subjectId) {
+  return Number(db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
+    values (?, ?, 'keyfacts', 'Bellman-Ford', 'null', '[{"id":"a","text":"x","heading":"","kind":"text"}]', 1, 1, 300, 300)`, accountId, subjectId).lastInsertRowid)
+}
+
+/* ---------- The sweep ---------- */
+
+test('a sitting with no activity for 12 hours is finished at its last activity with the clock it last sent; one active since stays open', async t => {
+  const { db, clock, timer, plainAccount, sitting, row, lines } = await unit(t)
+  const a = plainAccount('a')
+  const b = plainAccount('b')
+  const last = T0 - IDLE_MS
+  const idle = sitting(a.id, a.topic, { started: last - HOUR, active: last, elapsed: 1500 })
+  const justUnder = sitting(a.id, a.topic, { started: last - HOUR, active: last + 1, elapsed: 900 })
+  const done = sitting(a.id, a.topic, { started: last - 2 * HOUR, active: last - HOUR, ended: last - HOUR, seconds: 1200 })
+  // From before the clock was stored: no last activity, so its start stands for it, or its last round when it has one.
+  const old = sitting(b.id, b.topic, { started: last - 3 * HOUR, active: null })
+  const oldWithRound = sitting(b.id, b.topic, { started: last - 3 * HOUR, active: null })
+  db.run(`insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 1, 'full', 'typed', '{"a":1}', 1, 1, ?)`, oldWithRound, last + HOUR)
+  // A huge clock is kept to the finish's 12 hours.
+  const runaway = sitting(b.id, b.topic, { started: last - 30 * HOUR, active: last - 20 * HOUR, elapsed: 50 * 3600 })
+
+  const finished = await sweepIdleSittings({ db, timer, now: clock.at })
+  assert.deepEqual(finished.sort((x, y) => x - y), [idle, old, runaway].sort((x, y) => x - y))
+  assert.deepEqual([row(idle).ended, row(idle).seconds], [last, 1500])
+  assert.deepEqual([row(old).ended, row(old).seconds], [last - 3 * HOUR, 0])
+  assert.deepEqual([row(runaway).ended, row(runaway).seconds], [last - 20 * HOUR, 12 * 3600])
+  assert.deepEqual([row(justUnder).ended, row(oldWithRound).ended], [null, null])
+  assert.deepEqual([row(done).ended, row(done).seconds], [last - HOUR, 1200], 'a finished sitting is left as it was')
+  for (const id of [idle, old, runaway]) assert.equal(row(id).tidal, 'off', 'never linked to Tidal, so not counted there')
+  assert.deepEqual(lines, ['Finished 3 sittings left with no activity for 12 hours.'])
+
+  // Run again, nothing is left to do, and nothing is said.
+  lines.length = 0
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [])
+  assert.deepEqual(lines, [])
+  // A minute on, the one just under 12 hours has had its 12 hours too.
+  clock.at += MINUTE
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [justUnder])
+  assert.deepEqual([row(justUnder).ended, row(justUnder).seconds], [last + 1, 900])
+})
+
+test("the sweep stops Tidal's timer when the sitting owns it, and its time counted there; a timer it only carried on keeps going", async t => {
+  const { tidal, db, clock, timer, tidalAccount, sitting, row } = await unit(t)
+  const mine = await tidalAccount()
+  const owner = sitting(mine.id, mine.topic)
+  timer.start(owner, mine.id)
+  assert.equal(await timer.activity(owner, mine.id), 'counting')
+  assert.equal(row(owner).tidal_started, 1)
+  db.run('update sittings set elapsed = 2400, active_at = ? where id = ?', clock.at + 40 * MINUTE, owner)
+
+  clock.at += 40 * MINUTE + IDLE_MS
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [owner])
+  assert.deepEqual([row(owner).ended, row(owner).seconds, row(owner).tidal, row(owner).tidal_started], [T0 + 40 * MINUTE, 2400, 'counted', 0])
+  assert.equal(tidal.studyOf(mine.user.id).timer.active, false)
+  assert.deepEqual(tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action), ['start', 'stop'])
+
+  // Another account's sitting that carried on a timer it never started: the sweep finishes it and leaves the timer running.
+  const theirs = await tidalAccount()
+  tidal.startTimer(theirs.user.id, theirs.subject.id)
+  const carried = sitting(theirs.id, theirs.topic)
+  timer.start(carried, theirs.id)
+  assert.equal(await timer.activity(carried, theirs.id), 'counting')
+  assert.equal(row(carried).tidal_started, 0)
+  clock.at += IDLE_MS
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [carried])
+  assert.equal(row(carried).tidal, 'counted')
+  assert.equal(tidal.studyOf(theirs.user.id).timer.active, true, 'not the sitting\'s to stop')
+})
+
+test('the sweep runs a minute after the start and then every hour, never twice at once, and stops when told', async t => {
+  logs(t)
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  // Stand-ins: each sweep finds one idle sitting, and its stop with Tidal waits until the test lets it go.
+  let runs = 0
+  let release = null
+  const db = {
+    all: () => {
+      runs += 1
+      return [{ id: runs, account_id: 1, elapsed: 0, last: 0 }]
+    },
+    run: () => ({ changes: 1 }),
+  }
+  const timer = { end: () => new Promise(resolve => (release = resolve)) }
+  const stop = startIdleSweep({ db, timer })
+  t.mock.timers.tick(MINUTE - 1)
+  await settle()
+  assert.equal(runs, 0, 'not before the first minute')
+  t.mock.timers.tick(1)
+  await settle()
+  assert.equal(runs, 1)
+  t.mock.timers.tick(3 * HOUR)
+  await settle()
+  assert.equal(runs, 1, 'the hours that passed while it waited on Tidal started no other')
+  release('off')
+  await settle()
+  t.mock.timers.tick(HOUR)
+  await settle()
+  assert.equal(runs, 2)
+  release('off')
+  await settle()
+  stop()
+  t.mock.timers.tick(10 * HOUR)
+  await settle()
+  assert.equal(runs, 2, 'stopped')
+})
+
+/* ---------- The routes, on the real server ---------- */
+
+let tidal
+let blank
+let cookie
+before(async () => {
+  tidal = await startFakeTidal()
+  tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel', displayName: 'Nathaniel' })
+  blank = await startBlank({ BLANK_PREVIEW: '1' }, { tidal })
+  cookie = await sampleSignIn(blank)
+})
+after(async () => {
+  await blank?.stop()
+  await tidal?.close()
+})
+
+const starNamed = async name => (await api(blank, cookie, 'GET', '/sky')).json.stars.find(s => s.name === name)
+const topicOf = async id => (await api(blank, cookie, 'GET', `/topics/${id}`)).json
+const ping = (id, body = {}, as = cookie) => api(blank, as, 'POST', `/sittings/${id}/activity`, body)
+/** Moves a sitting's start and last activity back by `ms`, as that much time going by would. */
+async function age(id, ms) {
+  (await blank.db()).prepare('update sittings set started = started - ?, active_at = active_at - ? where id = ?').run(ms, ms, id)
+}
+const stored = async id => (await blank.db()).prepare('select elapsed, target, active_at, ended from sittings where id = ?').get(id)
+
+test("activity stores the page's clock and target while the sitting is open; a finished sitting keeps what it had", async () => {
+  const star = await starNamed('Heaps')
+  const start = await api(blank, cookie, 'POST', '/sittings', { topicId: star.id, target: 80 })
+  assert.equal(start.status, 201)
+  const id = start.json.id
+  const first = await stored(id)
+  assert.deepEqual([first.elapsed, first.target], [0, 80])
+  assert.ok(Math.abs(first.active_at - Date.now()) < 60_000, 'its start is its first activity')
+
+  await age(id, 10 * MINUTE)
+  assert.deepEqual((await ping(id, { seconds: 125, target: 90 })).json, { ok: true, tidal: 'off' })
+  let now = await stored(id)
+  assert.deepEqual([now.elapsed, now.target], [125, 90])
+  assert.ok(Math.abs(now.active_at - Date.now()) < 60_000)
+  // Each is optional: left out, it stays; target null turns go until off.
+  await ping(id, { seconds: 130 })
+  assert.deepEqual([(await stored(id)).elapsed, (await stored(id)).target], [130, 90])
+  await ping(id, { target: null })
+  assert.deepEqual([(await stored(id)).elapsed, (await stored(id)).target], [130, null])
+  await ping(id, {})
+  assert.equal((await stored(id)).elapsed, 130)
+  // The clock is kept to the finish's 12 hours, and a target to 1 to 100.
+  await ping(id, { seconds: 50 * 3600, target: 400 })
+  assert.deepEqual([(await stored(id)).elapsed, (await stored(id)).target], [12 * 3600, 100])
+  await ping(id, { seconds: 140, target: 75 })
+
+  assert.equal((await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 150 })).status, 200)
+  const ended = await stored(id)
+  assert.equal((await ping(id, { seconds: 999, target: 10 })).status, 200)
+  assert.deepEqual(await stored(id), ended, 'after the finish nothing changes')
+})
+
+test('activity checks what it is sent, and another account can neither ping nor carry on a sitting', async () => {
+  const star = await starNamed('Hashing')
+  const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
+  for (const body of [{ seconds: -1 }, { seconds: 1.5 }, { seconds: 'ten' }, { target: 'x' }, { target: -5 }]) {
+    assert.equal((await ping(id, body)).status, 400, JSON.stringify(body))
+  }
+  assert.equal((await stored(id)).elapsed, 0)
+  const other = await sampleSignIn(blank)
+  assert.equal((await ping(id, { seconds: 60 }, other)).status, 404)
+  assert.equal((await api(blank, other, 'GET', `/topics/${star.id}`)).status, 404)
+  assert.equal((await api(blank, other, 'GET', '/home')).json.open, null)
+  assert.equal((await stored(id)).elapsed, 0)
+  await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 10 })
+})
+
+test('a topic opened again carries on its open sitting: its rounds so far with their marks, the clock and the target as last sent', async () => {
+  const star = await starNamed('Dijkstra\'s algorithm')
+  assert.equal((await topicOf(star.id)).open, null, 'nothing open yet')
+  const points = (await topicOf(star.id)).topic.points
+  const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
+  let open = (await topicOf(star.id)).open
+  assert.deepEqual([open.id, open.elapsed, open.target, open.tidal, open.rounds], [id, 0, null, 'off', []])
+
+  const marks = Object.fromEntries(points.map((p, i) => [p.id, i === 0 ? 0 : 1]))
+  assert.equal((await api(blank, cookie, 'POST', `/sittings/${id}/rounds`, { kind: 'full', mode: 'paper', attempt: 'x', results: marks })).status, 201)
+  const missed = { [points[0].id]: 1 }
+  assert.equal((await api(blank, cookie, 'POST', `/sittings/${id}/rounds`, { kind: 'missed', mode: 'typed', attempt: 'y', results: missed })).status, 201)
+  await age(id, 20 * MINUTE)
+  await ping(id, { seconds: 754, target: 90 })
+
+  open = (await topicOf(star.id)).open
+  assert.deepEqual([open.id, open.elapsed, open.target], [id, 754, 90])
+  assert.ok(Math.abs(open.started - (Date.now() - 20 * MINUTE)) < 60_000)
+  assert.deepEqual(open.rounds.map(r => [r.n, r.kind, r.mode, r.got, r.total]), [[1, 'full', 'paper', points.length - 1, points.length], [2, 'missed', 'typed', 1, 1]])
+  assert.deepEqual(open.rounds[0].results, marks)
+  assert.deepEqual(open.rounds[1].results, missed)
+  assert.equal(JSON.stringify(open).includes('"attempt"'), false, 'the attempts stay on the server')
+
+  // Tonight names it, the most recently active open sitting first.
+  const home = (await api(blank, cookie, 'GET', '/home')).json
+  assert.deepEqual(home.open, { topicId: star.id, name: "Dijkstra's algorithm" })
+
+  await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 800 })
+  assert.equal((await topicOf(star.id)).open, null, 'finished, nothing to carry on')
+  assert.equal((await api(blank, cookie, 'GET', '/home')).json.open, null)
+})
+
+test('Tonight names the open sitting active last; one with no activity for 12 hours is not carried on', async () => {
+  const older = await starNamed('Greedy algorithms')
+  const newer = await starNamed('Divide and conquer')
+  const first = (await api(blank, cookie, 'POST', '/sittings', { topicId: older.id })).json.id
+  const second = (await api(blank, cookie, 'POST', '/sittings', { topicId: newer.id })).json.id
+  await age(first, 2 * HOUR)
+  await age(second, HOUR)
+  assert.deepEqual((await api(blank, cookie, 'GET', '/home')).json.open, { topicId: newer.id, name: 'Divide and conquer' })
+  await ping(first, { seconds: 60 })
+  assert.deepEqual((await api(blank, cookie, 'GET', '/home')).json.open, { topicId: older.id, name: 'Greedy algorithms' }, 'a ping makes it the latest')
+
+  // Twelve hours since anyone was at either: neither is carried on, though the sweep has not finished them yet.
+  await age(first, IDLE_MS)
+  await age(second, IDLE_MS)
+  assert.equal((await api(blank, cookie, 'GET', '/home')).json.open, null)
+  assert.equal((await topicOf(older.id)).open, null)
+  assert.equal((await topicOf(newer.id)).open, null)
+  // A round saved is activity too.
+  const points = (await topicOf(newer.id)).topic.points
+  await api(blank, cookie, 'POST', `/sittings/${second}/rounds`, { kind: 'hints', mode: 'typed', results: Object.fromEntries(points.map(p => [p.id, 1])) })
+  assert.equal((await topicOf(newer.id)).open.id, second)
+  for (const id of [first, second]) await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 1 })
+})
