@@ -28,8 +28,19 @@ export const SAMPLE_LIFE_MS = DAY
 const STATUSES = new Set(['pending', 'approved', 'declined'])
 const ROLES = new Set(['admin', 'user'])
 const NAME_MAX = 200
-/** An uploaded file's name: the account's number, 24 random hex characters and the kind. */
-export const FILE_NAME = /^\d+-[a-f0-9]{24}\.(pdf|jpg)$/
+// An uploaded file's name: the account's number, 24 random hex characters and the kind. Made by newFileName and checked by
+// isOwnFile, the one check for every place that takes a file name.
+const FILE_NAME = /^\d+-[a-f0-9]{24}\.(pdf|jpg)$/
+
+/** A name for a new upload of the account, of the kind `ext` ('.pdf' or '.jpg'). */
+export const newFileName = (accountId, ext) => `${accountId}-${crypto.randomBytes(12).toString('hex')}${ext}`
+
+/**
+ * Whether `name` is one of the account's uploaded files, and of the kind `ext` ('.pdf' or '.jpg') when one is given:
+ * for serving, a PDF source, a round's photo, and removing an account's files.
+ */
+export const isOwnFile = (name, accountId, ext) =>
+  typeof name === 'string' && FILE_NAME.test(name) && name.startsWith(`${accountId}-`) && (ext === undefined || name.endsWith(ext))
 
 /** The hash a session is kept by. */
 export const sha = token => crypto.createHash('sha256').update(token).digest('hex')
@@ -86,7 +97,7 @@ export function openAccounts(db, { adminId, client, filesDir, preview = false, n
       if (err.code === 'ENOENT') return []
       throw err
     }
-    return names.filter(name => FILE_NAME.test(name) && name.startsWith(`${id}-`))
+    return names.filter(name => isOwnFile(name, id))
   }
 
   async function check(row) {

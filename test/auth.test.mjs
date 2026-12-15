@@ -74,9 +74,9 @@ test('start sets a signed flow cookie and goes to Tidal', async () => {
   assert.doesNotMatch(cookie, /Domain=/i)
   assert.doesNotMatch(cookie, /Secure/)
   assert.equal(res.headers.get('cache-control'), 'no-store')
-  // Over HTTPS the cookie is Secure; the other two ways in go the same way.
+  // Over HTTPS the cookie is a __Host- one (see the cookie tests below); the other two ways in go the same way.
   const secure = await start(shared, 'via=google', { 'X-Forwarded-Proto': 'https', 'cf-connecting-ip': visitor() })
-  assert.match(setCookies(secure)[0], /; Secure$/)
+  assert.match(setCookies(secure)[0], /^__Host-blank_flow=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/)
   assert.equal(new URL(secure.headers.get('location')).searchParams.get('via'), 'google')
   const signup = await start(shared, 'via=signup')
   assert.equal(new URL(signup.headers.get('location')).searchParams.get('via'), 'signup')
@@ -156,6 +156,17 @@ test('a connection from elsewhere cannot name a new visitor each try to dodge th
   assert.equal(places[30], BUSY)
 })
 
+test('an IPv6 visitor is counted by their /64, so new addresses from one network do not dodge the start limit', async t => {
+  const blank = await withBlank(t)
+  for (let i = 1; i <= 30; i++) {
+    const res = await start(blank, 'via=password', { 'cf-connecting-ip': `2001:db8:1:2::${i.toString(16)}` })
+    assert.ok(res.headers.get('location').startsWith('http://tidal.test/connect'), `start ${i}`)
+  }
+  assert.equal((await start(blank, 'via=password', { 'cf-connecting-ip': '2001:db8:1:2:ffff:ffff:ffff:ffff' })).headers.get('location'), BUSY)
+  assert.ok((await start(blank, 'via=password', { 'cf-connecting-ip': '2001:db8:1:3::1' })).headers.get('location').startsWith('http://tidal.test/connect'),
+    'the next /64 is another visitor')
+})
+
 /* ---------- Coming back from Tidal ---------- */
 
 test('a full sign-in swaps the code with the key and the verifier, sets blank_session and goes to /', async () => {
@@ -194,13 +205,91 @@ test('a full sign-in swaps the code with the key and the verifier, sets blank_se
   assert.equal(home.json.stars.length, 0)
 })
 
-test('over HTTPS the session cookie is Secure, and the flow cookie is cleared as Secure', async () => {
+const HTTPS = { 'X-Forwarded-Proto': 'https' }
+const hostSession = res => setCookies(res).find(c => c.startsWith('__Host-blank_session='))
+
+/** A sign-in over HTTPS, as a browser on the tunnel makes it. Returns the reply and the cookies' values. */
+async function signInOverHttps(blank, accountId) {
+  const headers = { ...HTTPS, 'cf-connecting-ip': visitor() }
+  const res = await start(blank, 'via=password', headers)
+  const to = new URL(res.headers.get('location'))
+  const flow = cookiesSet(res)['__Host-blank_flow']
+  const done = await callback(blank, {
+    code: tidal.issueCode(accountId, to.searchParams.get('code_challenge')),
+    state: to.searchParams.get('state'),
+    cookie: `__Host-blank_flow=${flow}`,
+    headers,
+  })
+  return { res, done, flow, state: to.searchParams.get('state'), challenge: to.searchParams.get('code_challenge'), token: cookiesSet(done)['__Host-blank_session'] }
+}
+
+test('over HTTPS the cookies are __Host- ones: Secure, Path=/, no Domain, and nothing under the plain names', async () => {
   const account = tidal.addAccount()
-  const headers = { 'X-Forwarded-Proto': 'https', 'cf-connecting-ip': visitor() }
-  const s = await begin(shared, headers)
-  const res = await callback(shared, { code: tidal.issueCode(account.id, s.challenge), state: s.state, cookie: s.flow, headers })
-  assert.match(sessionLine(res), /; Secure$/)
-  assert.match(setCookies(res).find(c => c.startsWith('blank_flow=')), /Max-Age=0; Secure$/)
+  const { res, done, token } = await signInOverHttps(shared, account.id)
+  assert.equal(setCookies(res).length, 1)
+  assert.match(setCookies(res)[0], /^__Host-blank_flow=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/)
+  assert.equal(done.headers.get('location'), '/')
+  const lines = setCookies(done)
+  assert.equal(lines.length, 2)
+  assert.ok(lines.includes('__Host-blank_flow=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure'), 'the flow cookie is cleared where it was set')
+  assert.match(hostSession(done), /^__Host-blank_session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=7776000; Secure$/)
+  for (const line of [...setCookies(res), ...lines]) assert.doesNotMatch(line, /Domain=/i)
+  const me = await api(shared, `__Host-blank_session=${token}`, 'GET', '/me', undefined, HTTPS)
+  assert.equal(me.json.account.id, account.id)
+  // Signing out over HTTPS clears the __Host- cookie.
+  const out = await api(shared, `__Host-blank_session=${token}`, 'POST', '/logout', undefined, HTTPS)
+  assert.deepEqual(out.headers.getSetCookie(), ['__Host-blank_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure'])
+  assert.equal((await api(shared, `__Host-blank_session=${token}`, 'GET', '/me', undefined, HTTPS)).json.account, null)
+})
+
+test('over HTTPS a plain blank_session or blank_flow is never read, so one planted from a sibling subdomain does nothing', async () => {
+  const victim = tidal.addAccount({ username: 'victim' })
+  const planter = tidal.addAccount({ username: 'planter' })
+  const mine = (await signInOverHttps(shared, victim.id)).token
+  const theirs = (await signInOverHttps(shared, planter.id)).token
+  // The planter's token under the plain name: alone it is nobody, and beside the victim's own cookie (either order) it is ignored.
+  assert.equal((await api(shared, `blank_session=${theirs}`, 'GET', '/me', undefined, HTTPS)).json.account, null)
+  for (const cookie of [`blank_session=${theirs}; __Host-blank_session=${mine}`, `__Host-blank_session=${mine}; blank_session=${theirs}`]) {
+    assert.equal((await api(shared, cookie, 'GET', '/me', undefined, HTTPS)).json.account.username, 'victim', cookie.slice(0, 20))
+  }
+  assert.equal((await api(shared, `blank_session=${theirs}`, 'GET', '/home', undefined, HTTPS)).status, 401)
+  // A planted plain flow cookie, even one Blank signed, does not finish a sign-in over HTTPS.
+  const planted = await start(shared, 'via=password', { ...HTTPS, 'cf-connecting-ip': visitor() })
+  const to = new URL(planted.headers.get('location'))
+  const flow = cookiesSet(planted)['__Host-blank_flow']
+  const finish = cookie => callback(shared, {
+    code: tidal.issueCode(planter.id, to.searchParams.get('code_challenge')),
+    state: to.searchParams.get('state'),
+    cookie,
+    headers: HTTPS,
+  })
+  const res = await finish(`blank_flow=${flow}`)
+  assert.equal(res.headers.get('location'), '/?signin=failed')
+  assert.equal(hostSession(res), undefined)
+  assert.equal(cookiesSet(res).blank_session, undefined)
+  assert.ok(hostSession(await finish(`__Host-blank_flow=${flow}`)), 'the same value under its own name does work: the name was the only fault')
+  // And over plain HTTP the __Host- names are not read either: each scheme has its own names.
+  assert.equal((await api(shared, `__Host-blank_session=${mine}`, 'GET', '/me')).json.account, null)
+})
+
+test('over HTTPS a sliding session renews the __Host- cookie', async () => {
+  const account = tidal.addAccount()
+  const { token } = await signInOverHttps(shared, account.id)
+  const db = await shared.db()
+  db.prepare('update sessions set last_seen = ? where hash = ?').run(Date.now() - 2 * DAY, sha(token))
+  const res = await api(shared, `__Host-blank_session=${token}`, 'GET', '/me', undefined, HTTPS)
+  assert.equal(res.json.account.id, account.id)
+  assert.deepEqual(res.headers.getSetCookie(), [`__Host-blank_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000; Secure`])
+})
+
+test('over plain HTTP the cookies keep their plain names', async () => {
+  const account = tidal.addAccount()
+  const s = await begin(shared)
+  assert.ok(s.flow.startsWith('blank_flow='))
+  const res = await callback(shared, { code: tidal.issueCode(account.id, s.challenge), state: s.state, cookie: s.flow })
+  assert.ok(setCookies(res).includes('blank_flow=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0'))
+  assert.match(sessionLine(res), /^blank_session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=7776000$/)
+  assert.equal(setCookies(res).some(c => c.startsWith('__Host-')), false)
 })
 
 test("the admin's role is admin, and Tidal's word for the role makes no one the admin here", async () => {
@@ -749,25 +838,35 @@ test('a sample session made in the preview does not work once the server runs wi
   assert.equal((await api(blank, cookie, 'GET', '/home')).status, 401)
 })
 
-test('the sample sign-in is limited for each visitor, and while 500 sample accounts are live there is no room for more', async t => {
+test('the sample sign-in allows 5 for each visitor in 15 minutes, an IPv6 visitor counted by their /64', async t => {
   const blank = await withBlank(t, { BLANK_PREVIEW: '1' })
-  const press = (as = '198.51.100.20') => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })
-  for (let i = 1; i <= 30; i++) assert.equal((await press()).status, 200, `press ${i}`)
-  const busy = await press()
+  const press = as => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })
+  for (let i = 1; i <= 5; i++) assert.equal((await press('198.51.100.20')).status, 200, `press ${i}`)
+  const busy = await press('198.51.100.20')
   assert.equal(busy.status, 429)
+  assert.deepEqual(busy.json, { error: 'Too many sample accounts from here. Try again in a few minutes.' })
   assert.equal(cookiesSet(busy).blank_session, undefined)
   assert.equal((await press('198.51.100.21')).status, 200, 'another visitor is not limited')
+  for (let i = 1; i <= 5; i++) assert.equal((await press(`2001:db8:5:5::${i}`)).status, 200, `IPv6 press ${i}`)
+  assert.equal((await press('2001:db8:5:5:abcd::1')).status, 429, 'a new address in the same /64 is the same visitor')
+  assert.equal((await press('2001:db8:5:6::1')).status, 200, 'the next /64 is another visitor')
+  const db = await blank.db()
+  assert.equal(db.prepare('select count(*) as n from accounts where sample = 1').get().n, 12)
+})
 
+test('while 500 sample accounts are live there is no room for more', async t => {
+  const blank = await withBlank(t, { BLANK_PREVIEW: '1' })
+  const press = as => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })
   const db = await blank.db()
   const live = () => db.prepare('select count(*) as n from accounts where sample = 1').get().n
-  db.prepare(`insert into accounts (sample, username, display_name, status, role, created)
-    select 1, 'sample', 'Sample', 'approved', 'user', ? from (with recursive n(i) as (select 1 union all select i + 1 from n where i < ?) select i from n)`)
-    .run(Date.now(), 500 - live())
+  db.prepare(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 500)
+    insert into accounts (sample, username, display_name, status, role, created) select 1, 'sample', 'Sample', 'approved', 'user', ? from n`).run(Date.now())
   assert.equal(live(), 500)
   const full = await press('198.51.100.22')
   assert.equal(full.status, 503)
+  assert.deepEqual(full.json, { error: 'The sample is full right now. Try again later.' })
   assert.equal(cookiesSet(full).blank_session, undefined)
   assert.equal(live(), 500)
   db.prepare('delete from accounts where id = (select max(id) from accounts where sample = 1)').run()
-  assert.equal((await press('198.51.100.22')).status, 200)
+  assert.equal((await press('198.51.100.22')).status, 200, 'a refusal for room did not use up the visitor\'s allowance')
 })

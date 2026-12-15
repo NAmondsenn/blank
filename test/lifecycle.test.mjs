@@ -20,10 +20,11 @@ const { openDb } = await import('../server/db.mjs')
 const { seedSample } = await import('../server/seed.mjs')
 const { openAccounts } = await import('../server/accounts.mjs')
 const { tidalClient } = await import('../server/tidal-client.mjs')
-const { sweepDeletedAccounts, sweepSampleAccounts, startDeletedSweep, DELETE_AFTER_MS } = await import('../server/deleted.mjs')
+const { sweepDeletedAccounts, sweepSampleAccounts, startDeletedSweep, startSampleSweep, DELETE_AFTER_MS } = await import('../server/deleted.mjs')
 
 const DAY = 24 * 60 * 60 * 1000
 const MINUTE = 60_000
+const HOUR = 60 * MINUTE
 const T0 = 1_800_000_000_000
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -434,21 +435,37 @@ test('an entry whose id is not a lowercase UUID touches nothing, even one that l
   assert.deepEqual(rowsOf(db, sampleId), sampleBefore)
 })
 
-test('an entry with no usable time is skipped', async t => {
+test('an entry whose time is unusable or cannot be right is skipped and logged, a count of seconds included', async t => {
   const rig = await unit(t)
-  const { tidal, client, db, accounts, signIn, row } = rig
+  const { tidal, db, accounts, signIn, row, lines } = rig
   const user = tidal.addAccount()
   const token = await signIn(user.id)
   const id = row(user.id).id
   withData(rig, id)
   const before = rowsOf(db, id)
-  for (const deletedAt of [undefined, null, 'soon', NaN, {}, -1e15, '', 0, '2026-13-45T99:00:00Z']) {
-    tidal.deleted.length = 0
-    tidal.deleted.push({ id: user.id, deletedAt })
-    assert.deepEqual(await sweepDeletedAccounts({ client, accounts, adminId: ADMIN_ID, now: T0 }), [], String(deletedAt))
+  const unusable = [
+    undefined, null, 'soon', NaN, {}, -1e15, '', 0, '2026-13-45T99:00:00Z',
+    Math.floor((T0 - 30 * DAY) / 1000), // seconds, not milliseconds: read as milliseconds it is January 1970
+    Date.UTC(2026, 0, 1) - 1, // before 2026
+    new Date(Date.UTC(2025, 11, 31)).toISOString(),
+    T0 + DAY + 1, // more than a day ahead of this server's clock
+    new Date(T0 + 2 * DAY).toISOString(),
+  ]
+  // Handed to the sweep as they are (the fake's own 90-day filter would drop most of them before the sweep saw them).
+  const listing = deletedAt => ({ deletedAccounts: async () => ({ status: 200, body: { accounts: [{ id: user.id, deletedAt }] } }) })
+  for (const deletedAt of unusable) {
+    lines.length = 0
+    assert.deepEqual(await sweepDeletedAccounts({ client: listing(deletedAt), accounts, adminId: ADMIN_ID, now: T0 }), [], String(deletedAt))
+    assert.equal(lines.filter(line => line.includes(user.id) && line.includes('skipped')).length, 1, `${String(deletedAt)} is logged`)
   }
   assert.deepEqual(rowsOf(db, id), before)
-  assert.equal(whose(accounts, token), user.id)
+  assert.equal(whose(accounts, token), user.id, 'not even signed out')
+  // The edges that are usable: a day ahead (clocks differ a little) signs it out and keeps its data; the start of 2026 is
+  // long enough ago to remove it.
+  assert.deepEqual(await sweepDeletedAccounts({ client: listing(T0 + DAY), accounts, adminId: ADMIN_ID, now: T0 }), [])
+  assert.equal(whose(accounts, token), null)
+  assert.ok(rowsOf(db, id).topics > 0)
+  assert.deepEqual(await sweepDeletedAccounts({ client: listing(Date.UTC(2026, 0, 1)), accounts, adminId: ADMIN_ID, now: T0 }), [user.id])
 })
 
 test('Tidal unreachable or answering oddly: nothing is removed', async t => {
@@ -516,32 +533,83 @@ test('an account already removed is listed for 90 days and is neither returned n
   assert.deepEqual(lines, [], 'nothing logged for an account that is already gone')
 })
 
-test('the sweep starts after its first wait, repeats, stops when told, and never keeps the process alive', async t => {
-  let calls = 0
-  const client = { deletedAccounts: async () => { calls += 1; return { status: 200, body: { accounts: [] } } } }
-  const stop = startDeletedSweep({ client, accounts: {}, adminId: ADMIN_ID, firstMs: 40, everyMs: 60 })
-  t.after(stop)
-  assert.equal(calls, 0)
-  await sleep(25)
-  assert.equal(calls, 0, 'not before the first wait')
-  await sleep(300)
-  assert.ok(calls >= 3, `ran again and again (${calls})`)
-  stop()
-  const after = calls
-  await sleep(200)
-  assert.equal(calls, after, 'stopped')
+test('both sweeps run a minute after the start and then every hour, and stop when told', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  // The sweeps' work is asynchronous: let it finish before the clock moves on.
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  let deleted = 0
+  let samples = 0
+  const client = { deletedAccounts: async () => { deleted += 1; return { status: 200, body: { accounts: [] } } } }
+  const stopDeleted = startDeletedSweep({ client, accounts: {}, adminId: ADMIN_ID })
+  const stopSamples = startSampleSweep({ accounts: { expiredSamples: () => { samples += 1; return [] } } })
+  const ran = () => [deleted, samples]
+  t.mock.timers.tick(MINUTE - 1)
+  await settle()
+  assert.deepEqual(ran(), [0, 0], 'not before the first minute')
+  t.mock.timers.tick(1)
+  await settle()
+  assert.deepEqual(ran(), [1, 1])
+  t.mock.timers.tick(HOUR - 1)
+  await settle()
+  assert.deepEqual(ran(), [1, 1], 'not again before the hour')
+  t.mock.timers.tick(1)
+  await settle()
+  assert.deepEqual(ran(), [2, 2])
+  t.mock.timers.tick(HOUR)
+  await settle()
+  assert.deepEqual(ran(), [3, 3])
+  stopDeleted()
+  stopSamples()
+  t.mock.timers.tick(10 * HOUR)
+  await settle()
+  assert.deepEqual(ran(), [3, 3], 'stopped')
+})
 
-  // A process with nothing but the sweep exits on its own.
-  const here = path.dirname(fileURLToPath(import.meta.url))
-  const script = `
-    import { startDeletedSweep } from ${JSON.stringify(path.join(here, '..', 'server', 'deleted.mjs'))}
-    startDeletedSweep({ client: { deletedAccounts: async () => ({ status: 500, body: null }) }, accounts: {}, adminId: 'x' })
-    console.log('started')
+test('a slow sweep is never run twice at once', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  let calls = 0
+  let release
+  const client = { deletedAccounts: () => { calls += 1; return new Promise(resolve => (release = () => resolve({ status: 200, body: { accounts: [] } }))) } }
+  const stop = startDeletedSweep({ client, accounts: {}, adminId: ADMIN_ID })
+  t.after(stop)
+  t.mock.timers.tick(MINUTE)
+  await settle()
+  t.mock.timers.tick(3 * HOUR)
+  await settle()
+  assert.equal(calls, 1, 'the hours that passed while it ran did not start another')
+  release()
+  await settle()
+  t.mock.timers.tick(HOUR)
+  await settle()
+  assert.equal(calls, 2)
+})
+
+test('the sweeps never keep a process alive, before their first run or after it', async () => {
+  const deleted = JSON.stringify(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'deleted.mjs'))
+  const sweeps = waits => `
+    import { startDeletedSweep, startSampleSweep } from ${deleted}
+    startDeletedSweep({ client: { deletedAccounts: async () => ({ status: 500, body: null }) }, accounts: {}, adminId: 'x'${waits} })
+    startSampleSweep({ accounts: { expiredSamples: () => [] }${waits} })
   `
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] })
-  const code = await Promise.race([new Promise(resolve => child.on('exit', resolve)), sleep(5000).then(() => 'still running')])
-  child.kill('SIGKILL')
-  assert.equal(code, 0)
+  const cases = {
+    // Nothing else to do: it exits while the first wait (a minute) is still to come.
+    'waiting for the first run': sweeps(''),
+    // Held open a moment, so the first runs happen and the repeating timers exist before only the sweeps are left.
+    'after the first run': `${sweeps(', firstMs: 10, everyMs: 30')}\n    setTimeout(() => {}, 200)`,
+  }
+  for (const [name, script] of Object.entries(cases)) {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] })
+    // It exits at once; the 20 seconds are only room for a busy machine to start it.
+    let timer
+    const code = await Promise.race([
+      new Promise(resolve => child.on('exit', resolve)),
+      new Promise(resolve => (timer = setTimeout(() => resolve('still running'), 20_000))),
+    ])
+    clearTimeout(timer)
+    child.kill('SIGKILL')
+    assert.equal(code, 0, name)
+  }
 })
 
 /* ---------- Sample accounts ---------- */
@@ -708,7 +776,9 @@ test('/api/me waits at most 5 seconds for a check and then answers from what it 
   const me = await api(blank, cookie, 'GET', '/me')
   const took = Date.now() - began
   assert.equal(me.json.account.id, user.id)
-  assert.ok(took >= 4_500 && took < 8_000, `waited ${took} ms`)
+  // At least the 5 seconds, and well short of the 10 seconds after which the check itself gives up: /api/me did not wait for it.
+  assert.ok(took >= 4_500, `answered after ${took} ms`)
+  assert.ok(took < 9_500, `waited ${took} ms, as long as the check`)
 })
 
 test('an upload that finishes after its sample account has run out leaves no file behind', async t => {

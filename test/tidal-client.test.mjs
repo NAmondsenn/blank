@@ -223,26 +223,31 @@ test('a redirect is never followed, so the grant goes nowhere but Tidal', async 
   assert.equal(seen.length, 0)
 })
 
-test('a Tidal that does not answer rejects at the timeout, and study and the timer give up sooner', async () => {
+// A Tidal that takes the connection and never answers. Each test below tells timeouts apart by which gives up first, and
+// checks only that none gives up early, so a busy machine (which can only make timers late) cannot fail them.
+test('a Tidal that does not answer rejects at the timeout, and study and the timer give up before the account check', async () => {
   const url = await stub(() => {})
-  const client = tidalClient({ url, appKey: APP_KEY, timeoutMs: 1500, shortTimeoutMs: 150 })
-  for (const call of [c => c.study('g'.repeat(43)), c => c.timer('g'.repeat(43)), c => c.timerAction('g'.repeat(43), { action: 'pause' })]) {
-    const began = Date.now()
-    await assert.rejects(call(client))
-    const took = Date.now() - began
-    assert.ok(took >= 140 && took < 1000, `gave up after ${took} ms`)
-  }
+  const client = tidalClient({ url, appKey: APP_KEY, timeoutMs: 3000, shortTimeoutMs: 150 })
+  const grant = 'g'.repeat(43)
+  let accountDone = false
   const began = Date.now()
-  await assert.rejects(client.account('g'.repeat(43)))
-  const took = Date.now() - began
-  assert.ok(took >= 1400 && took < 4000, `the account check gave up after ${took} ms`)
+  const account = client.account(grant).finally(() => (accountDone = true))
+  const short = [client.study(grant), client.timer(grant), client.timerAction(grant, { action: 'pause' })]
+  for (const call of short) await assert.rejects(call)
+  assert.ok(Date.now() - began >= 140, 'not before their time')
+  assert.equal(accountDone, false, 'the account check is still waiting when the short ones have given up')
+  await assert.rejects(account)
+  assert.ok(Date.now() - began >= 2900, `the account check gave up after ${Date.now() - began} ms, not before its own time`)
 })
 
-test('by default the timer gives up after about two seconds', async () => {
+test('by default study and the timer give up after about two seconds, while the account check waits longer', async () => {
   const url = await stub(() => {})
   const client = tidalClient({ url, appKey: APP_KEY })
+  let accountDone = false
+  // Left waiting; the stub's connections are closed when the file's tests are over.
+  client.account('g'.repeat(43)).catch(() => {}).finally(() => (accountDone = true))
   const began = Date.now()
   await assert.rejects(client.timer('g'.repeat(43)))
-  const took = Date.now() - began
-  assert.ok(took >= 1900 && took < 4000, `the timer gave up after ${took} ms`)
+  assert.ok(Date.now() - began >= 1900, `the timer gave up after ${Date.now() - began} ms`)
+  assert.equal(accountDone, false)
 })

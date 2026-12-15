@@ -261,6 +261,29 @@ test('uploads take only PDFs and JPEGs, and files are private to their account',
   assert.equal(r.status, 404)
 })
 
+test("a PDF source and a round's photo can name only the account's own uploads", async () => {
+  const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
+  const r = await fetch(`${BASE}/api/uploads?kind=photo`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'image/jpeg' }, body: 'jpeg bytes' })
+  assert.equal(r.status, 201)
+  const photo = (await r.json()).file
+  assert.match(photo, new RegExp(`^${sampleId}-[a-f0-9]{24}\\.jpg$`))
+  const theirs = name => name.replace(/^\d+-/, `${sampleId + 1}-`)
+
+  const source = file => call('POST', '/api/sources', { subjectId, kind: 'pdf', title: 'Slides', content: { file, slides: [] } })
+  for (const file of [theirs(uploaded), 'lecture.pdf', `${sampleId}-lecture.pdf`, photo, `../${uploaded}`, uploaded.toUpperCase()]) {
+    assert.equal((await source(file)).status, 400, file)
+  }
+  assert.equal((await source(uploaded)).status, 201)
+
+  const req = starNamed((await call('GET', '/api/sky')).body.stars, 'Requirements')
+  const points = (await call('GET', `/api/topics/${req.id}`)).body.topic.points
+  const results = Object.fromEntries(points.map(p => [p.id, 1]))
+  const sitting = (await call('POST', '/api/sittings', { topicId: req.id })).body.id
+  const round = file => call('POST', `/api/sittings/${sitting}/rounds`, { kind: 'full', mode: 'paper', results, photo: file })
+  for (const file of [theirs(photo), uploaded, 'page.jpg', `../${photo}`]) assert.equal((await round(file)).status, 400, file)
+  assert.equal((await round(photo)).status, 201)
+})
+
 test('topics and subjects from before the sky get a place the first time they are read', async () => {
   const subjectId = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (?, 'CSC2033', 'Team project', '#fbbf24')`).run(sampleId).lastInsertRowid)
   const topicId = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)

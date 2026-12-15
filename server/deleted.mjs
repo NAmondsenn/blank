@@ -7,17 +7,22 @@
 import { ACCOUNT_ID } from './config.mjs'
 
 export const DELETE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+const DAY = 24 * 60 * 60 * 1000
 const FIRST_AFTER_MS = 60_000
 const EVERY_MS = 60 * 60 * 1000
+// No account was deleted before 2026. A time earlier than that is not a time in milliseconds (a count of seconds, read
+// as milliseconds, is January 1970) and would skip the seven days' grace, which could not be undone.
+const EARLIEST = Date.UTC(2026, 0, 1)
 
-/** When Tidal deleted the account, in milliseconds: a number of ms or an ISO string; null for anything else. */
-function deletedAtOf(value) {
-  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : null
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
-    const parsed = Date.parse(value)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : null
-  }
-  return null
+/**
+ * When Tidal deleted the account, in milliseconds (a number of ms or an ISO string), or null for anything that can't be
+ * right: not a time, before 2026, or more than a day ahead of this server's clock (a little ahead is clocks differing).
+ */
+function deletedAtOf(value, now) {
+  let ms = null
+  if (typeof value === 'number') ms = value
+  else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) ms = Date.parse(value)
+  return Number.isFinite(ms) && ms >= EARLIEST && ms <= now + DAY ? ms : null
 }
 
 /**
@@ -44,8 +49,11 @@ export async function sweepDeletedAccounts({ client, accounts, adminId, now = Da
     const id = item?.id
     // Checked before the id is looked up anywhere, so nothing but a Tidal account id can match a row.
     if (typeof id !== 'string' || !ACCOUNT_ID.test(id)) continue
-    const deletedAt = deletedAtOf(item.deletedAt)
-    if (deletedAt === null) continue
+    const deletedAt = deletedAtOf(item.deletedAt, now)
+    if (deletedAt === null) {
+      console.log(`Tidal listed a deleted account (${id}) with a time that can't be right; it was skipped.`)
+      continue
+    }
     if (id === adminId) {
       console.log("Tidal lists the admin account as deleted; Blank keeps the admin's data.")
       continue

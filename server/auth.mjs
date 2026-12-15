@@ -9,11 +9,17 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { addressOf, cookiesOf, setCookie } from './http.mjs'
+import { addressOf, cookiesOf, isHttps, rateKey, setCookie } from './http.mjs'
 import { SESSION_DAYS, checkedAccount } from './accounts.mjs'
 
-export const SESSION_COOKIE = 'blank_session'
-export const FLOW_COOKIE = 'blank_flow'
+// The cookies' names. Over HTTPS they carry the __Host- prefix, which a browser accepts only from this very host, with
+// Secure, Path=/ and no Domain: a page on a sibling subdomain then cannot plant a session or a sign-in of its own here.
+// Only those names are read over HTTPS, so a planted cookie under the plain name is never looked at. Plain HTTP (the LAN
+// preview, development) cannot use the prefix and keeps the plain names, the flow cookie under /auth only. Whether a
+// request came over HTTPS is decided as for Secure (isHttps).
+const names = req => (isHttps(req)
+  ? { session: '__Host-blank_session', flow: '__Host-blank_flow', flowPath: '/' }
+  : { session: 'blank_session', flow: 'blank_flow', flowPath: '/auth' })
 const FLOW_MS = 600_000
 const SESSION_SECS = SESSION_DAYS * 24 * 60 * 60
 const VIAS = new Set(['password', 'google', 'signup'])
@@ -107,7 +113,7 @@ export function authStart(req, res, ctx) {
     console.log('Sign-in could not start: the way in or the Tidal settings are not usable.')
     return redirect(res, '/?signin=failed')
   }
-  if (!limit.take(addressOf(req), now)) {
+  if (!limit.take(rateKey(addressOf(req)), now)) {
     console.log('Sign-in starts refused: too many from one address.')
     return redirect(res, '/?signin=failed&reason=busy')
   }
@@ -115,17 +121,21 @@ export function authStart(req, res, ctx) {
   const verifier = crypto.randomBytes(32).toString('base64url')
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url')
   const to = `${config.tidalPublicUrl}/connect?app=blank&state=${state}&code_challenge=${challenge}&via=${via}`
-  redirect(res, to, [setCookie(req, FLOW_COOKIE, flow.make({ state, verifier }, now), { path: '/auth', maxAgeSecs: FLOW_MS / 1000 })])
+  const { flow: name, flowPath: path } = names(req)
+  redirect(res, to, [setCookie(req, name, flow.make({ state, verifier }, now), { path, maxAgeSecs: FLOW_MS / 1000 })])
 }
 
-/** The session token in the request's cookie, if it has the shape of one. */
+/** The session token in the request's cookie (under this scheme's name only), if it has the shape of one. */
 export function sessionToken(req) {
-  const token = cookiesOf(req).get(SESSION_COOKIE)
+  const token = cookiesOf(req).get(names(req).session)
   return typeof token === 'string' && B64_32.test(token) ? token : null
 }
 
-/** The cookie that holds a session, for `maxAgeSecs` from now (0 removes it). */
-export const sessionCookie = (req, token, maxAgeSecs = SESSION_SECS) => setCookie(req, SESSION_COOKIE, token, { path: '/', maxAgeSecs })
+/** The cookie that holds a session, for `maxAgeSecs` from now. */
+export const sessionCookie = (req, token, maxAgeSecs = SESSION_SECS) => setCookie(req, names(req).session, token, { path: '/', maxAgeSecs })
+
+/** The cookie that removes this browser's session cookie. */
+export const clearSessionCookie = req => setCookie(req, names(req).session, '', { path: '/', maxAgeSecs: 0 })
 
 /**
  * The session behind the request: { account (its row), token, checked }, or null. A session due a longer life has its
@@ -155,7 +165,8 @@ export async function authCallback(req, res, ctx) {
   const { config, flow, client, accounts } = ctx
   const now = (ctx.now ?? Date.now)()
   // The flow cookie is single use whatever happens next.
-  const clear = setCookie(req, FLOW_COOKIE, '', { path: '/auth', maxAgeSecs: 0 })
+  const { flow: flowName, flowPath } = names(req)
+  const clear = setCookie(req, flowName, '', { path: flowPath, maxAgeSecs: 0 })
   const fail = why => {
     console.log(`Sign-in failed: ${why}.`)
     redirect(res, '/?signin=failed', [clear])
@@ -164,7 +175,7 @@ export async function authCallback(req, res, ctx) {
   const params = new URL(req.url ?? '/', 'http://blank').searchParams
   const code = params.get('code')
   const state = params.get('state')
-  const saved = flow.read(cookiesOf(req).get(FLOW_COOKIE), now)
+  const saved = flow.read(cookiesOf(req).get(flowName), now)
   if (!saved) return fail('no valid sign-in was in progress in this browser')
   if (typeof state !== 'string' || !sameText(state, saved.state)) return fail('the state did not match')
   if (typeof code !== 'string' || !CODE.test(code)) return fail('the code was missing or malformed')

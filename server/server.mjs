@@ -1,16 +1,15 @@
 // Blank's server: JSON API, uploads, signing in through Tidal and the built page. No packages, only Node's built-ins.
 // The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs.
 import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { join, extname, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { readConfig } from './config.mjs'
 import { openDb } from './db.mjs'
-import { addressOf, rateLimit, sameOrigin, setCookie } from './http.mjs'
+import { addressOf, rateKey, rateLimit, sameOrigin } from './http.mjs'
 import { tidalClient } from './tidal-client.mjs'
-import { openAccounts } from './accounts.mjs'
-import { SESSION_COOKIE, openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, googleOffer, within } from './auth.mjs'
+import { openAccounts, isOwnFile, newFileName } from './accounts.mjs'
+import { openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, clearSessionCookie, googleOffer, within } from './auth.mjs'
 import { startDeletedSweep, startSampleSweep } from './deleted.mjs'
 import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
@@ -51,9 +50,9 @@ try {
 }
 const client = tidalClient({ url: config.tidalUrl, appKey: config.appKey })
 const accounts = openAccounts(db, { adminId: config.adminId, client, filesDir: FILES, preview: PREVIEW })
-// 30 sign-in starts, and 30 sample accounts, in 15 minutes for each visitor.
+// In 15 minutes, each visitor (an IPv6 one by its /64, see rateKey) may start 30 sign-ins and make 5 sample accounts.
 const startLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
-const sampleLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
+const sampleLimit = rateLimit({ windowMs: 15 * 60_000, max: 5 })
 const authContext = { config, flow, limit: startLimit, client, accounts }
 const googleOffered = googleOffer({ client, enabled: Boolean(config.tidalUrl) })
 
@@ -177,7 +176,7 @@ route('GET', '/api/auth-options', async (req, res) => send(res, 200, { google: a
 // Signs this device out, and only this one. Signed in or not, it ends with no cookie.
 route('POST', '/api/logout', (req, res) => {
   accounts.endSession(sessionToken(req))
-  res.setHeader('Set-Cookie', setCookie(req, SESSION_COOKIE, '', { path: '/', maxAgeSecs: 0 }))
+  res.setHeader('Set-Cookie', clearSessionCookie(req))
   send(res, 200, { ok: true })
 }, { auth: false })
 
@@ -186,7 +185,7 @@ route('POST', '/api/logout', (req, res) => {
 route('POST', '/api/preview/sample', (req, res) => {
   if (!PREVIEW) throw new HttpError(404, 'Not found')
   if (accounts.sampleCount() >= SAMPLE_MAX) throw new HttpError(503, 'The sample is full right now. Try again later.')
-  if (!sampleLimit.take(addressOf(req), now())) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
+  if (!sampleLimit.take(rateKey(addressOf(req)), now())) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
   accounts.endSession(sessionToken(req))
   const token = accounts.startSample((id, at) => seedSample(db, id, at))
   res.setHeader('Set-Cookie', sessionCookie(req, token))
@@ -217,13 +216,14 @@ route('GET', '/api/sources', (req, res, { account }) => {
 
 route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 200, sourceOut(own('sources', params.id, account.id))))
 
-function checkSourceContent(kind, content) {
+// A PDF source names one of the account's own uploads, so its pages can be served to the account that made it.
+function checkSourceContent(kind, content, accountId) {
   if (!content || typeof content !== 'object') throw new HttpError(400, 'Missing content')
   if (kind === 'template') {
     if (!Array.isArray(content.prompts) || content.prompts.length > 200) throw new HttpError(400, 'Bad template')
     content.prompts = content.prompts.map(p => ({ prompt: String(p.prompt || '').slice(0, 300), answer: String(p.answer || '').slice(0, 4000) }))
   } else if (kind === 'pdf') {
-    if (typeof content.file !== 'string' || !/^[\w-]+\.pdf$/.test(content.file)) throw new HttpError(400, 'Bad file')
+    if (!isOwnFile(content.file, accountId, '.pdf')) throw new HttpError(400, 'Bad file')
     if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Bad slides')
   } else if (kind === 'note') {
     if (!Array.isArray(content.blocks)) throw new HttpError(400, 'Bad note')
@@ -235,7 +235,7 @@ route('POST', '/api/sources', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = own('subjects', b.subjectId, account.id)
   const kind = String(b.kind)
-  const content = checkSourceContent(kind, b.content)
+  const content = checkSourceContent(kind, b.content, account.id)
   const r = db.run('insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, ?, ?, ?, ?, ?)',
     account.id, subject.id, kind, str(b.title), JSON.stringify(content), now(), now())
   send(res, 201, sourceOut(db.get('select * from sources where id = ?', r.lastInsertRowid)))
@@ -245,7 +245,7 @@ route('PUT', '/api/sources/:id', async (req, res, { account, params }) => {
   const s = own('sources', params.id, account.id)
   const b = await readJson(req)
   const title = b.title != null ? str(b.title) : s.title
-  const content = b.content != null ? JSON.stringify(checkSourceContent(s.kind, b.content)) : s.content
+  const content = b.content != null ? JSON.stringify(checkSourceContent(s.kind, b.content, account.id)) : s.content
   db.run('update sources set title = ?, content = ?, updated = ? where id = ?', title, content, now(), s.id)
   send(res, 200, sourceOut(db.get('select * from sources where id = ?', s.id)))
 })
@@ -262,7 +262,7 @@ route('POST', '/api/uploads', async (req, res, { account, url }) => {
   if (!ext) throw new HttpError(415, 'Only PDFs and JPEG photos')
   const size = Number(req.headers['content-length'] || 0)
   if (!size || size > MAX_UPLOAD) throw new HttpError(413, 'Too large')
-  const name = `${account.id}-${randomBytes(12).toString('hex')}${ext}`
+  const name = newFileName(account.id, ext)
   const path = join(FILES, name)
   let seen = 0
   req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'Too large')) })
@@ -286,7 +286,7 @@ function removeFile(path) {
 
 route('GET', '/api/files/:name', (req, res, { account, params }) => {
   const name = params.name
-  if (!/^\d+-[a-f0-9]{24}\.(pdf|jpg)$/.test(name) || !name.startsWith(`${account.id}-`)) throw new HttpError(404, 'Not found')
+  if (!isOwnFile(name, account.id)) throw new HttpError(404, 'Not found')
   const path = join(FILES, name)
   if (!existsSync(path)) throw new HttpError(404, 'Not found')
   res.writeHead(200, {
@@ -397,7 +397,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   if (!total) throw new HttpError(400, 'No points marked')
   if (kind !== 'missed' && total !== pointIds.size) throw new HttpError(400, 'A full or hint round marks every point')
   const photo = b.photo ? String(b.photo) : null
-  if (photo && (!/^\d+-[a-f0-9]{24}\.jpg$/.test(photo) || !photo.startsWith(`${account.id}-`))) throw new HttpError(400, 'Bad photo')
+  if (photo && !isOwnFile(photo, account.id, '.jpg')) throw new HttpError(400, 'Bad photo')
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     s.id, n, kind, mode, String(b.attempt || '').slice(0, 100_000), photo, JSON.stringify(results), got, total, now())

@@ -14,6 +14,32 @@ export function addressOf(req) {
   return String((fromHere && req.headers['cf-connecting-ip']) || peer)
 }
 
+/** The eight 16-bit groups of an IPv6 address (a zone after % dropped, an IPv4 tail as two groups), or null. */
+function ipv6Groups(text) {
+  const halves = text.split('%')[0].split('::')
+  if (halves.length > 2) return null
+  const groups = half => (half === '' ? [] : half.split(':').flatMap(g => (/^\d+\.\d+\.\d+\.\d+$/.test(g) ? ['0', '0'] : [g])))
+  const head = groups(halves[0])
+  const tail = halves.length === 2 ? groups(halves[1]) : []
+  const missing = 8 - head.length - tail.length
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null
+  const all = [...head, ...Array(halves.length === 2 ? missing : 0).fill('0'), ...tail]
+  return all.every(g => /^[0-9a-f]{1,4}$/.test(g)) ? all : null
+}
+
+/**
+ * What a rate limit counts a visitor by: an IPv4 address as it is, an IPv6 one by its /64, since a home or a server is
+ * usually given a whole /64 and could otherwise be thousands of visitors. Anything that is not an address is used as it is.
+ */
+export function rateKey(address) {
+  const text = String(address).toLowerCase()
+  const mapped = text.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
+  if (mapped) return mapped[1]
+  if (!text.includes(':')) return String(address)
+  const groups = ipv6Groups(text)
+  return groups ? `${groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':')}::/64` : String(address)
+}
+
 /** Whether the request reached the proxy in front of this server over HTTPS. */
 export function isHttps(req) {
   return req.headers['x-forwarded-proto'] === 'https' || String(req.headers['cf-visitor'] ?? '').includes('https')

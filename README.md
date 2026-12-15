@@ -7,7 +7,9 @@ remember, tick what you got, go again. Design: vault `projects/blank/2026-12-13-
 - `npm run build`, then `npm start` with the settings below. `npm test` runs the server's tests: they start the real server
   on free ports with temporary data, against a small fake Tidal (`test/testing/fake-tidal.mjs`) that answers as the real
   one does for Blank's key, so they need nothing else checked out.
-- Development: `npm run dev` with the server running (Vite proxies `/api` to `BLANK_SERVER`, default `http://localhost:8795`).
+- Development: `npm run dev` with the server running. Vite passes `/api` and `/auth` to `BLANK_SERVER` (default
+  `http://localhost:8795`) keeping the page's own Host, so the server's same-origin check passes as it does live. To sign
+  in through Tidal under the dev server, Tidal's `TIDAL_BLANK_URL` has to be the dev server's address.
 - PDFs are read and drawn in the browser with pdf.js (the legacy build: the modern one needs `Map.getOrInsertComputed`);
   its fonts, character maps and decoders are copied into `public/pdfjs/`.
 
@@ -39,31 +41,39 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
 
 - The front page's sign-in card offers *Sign in with Tidal*, *Continue with Google* (when `GET /api/auth-options` says Tidal
   offers it) and *Create a Tidal account*. Each goes to `/auth/start?via=password|google|signup`, which keeps a random
-  state and a PKCE verifier in a signed cookie (`blank_flow`, `Path=/auth`, 10 minutes) and sends the browser to Tidal's
+  state and a PKCE verifier in a signed cookie (the flow cookie, 10 minutes) and sends the browser to Tidal's
   `/connect?app=blank`. Tidal checks who you are and sends the browser back to `/auth/callback` with a one-time code; the
   server checks the state, swaps the code for the account and a grant over `TIDAL_URL` (its key and the verifier), and
   starts a session. Any failure lands on `/?signin=failed`, or `/?signin=unreachable` when Tidal can't be reached; the
   reason goes to the log, never the code, the state, the grant or a session.
-- The session is a cookie (`blank_session`, 90 days, renewed once a day as you use it) that scripts on the page can't read,
-  host-only, `SameSite=Lax` and `Secure` over HTTPS. The database keeps only a SHA-256 of it, and an account's newest 50
-  sessions. Signing in again, as anyone, ends the session the browser had.
+- The session is a cookie (90 days, renewed once a day as you use it) that scripts on the page can't read, host-only and
+  `SameSite=Lax`. The database keeps only a SHA-256 of it, and an account's newest 50 sessions. Signing in again, as
+  anyone, ends the session the browser had.
+- The cookies' names depend on how the request came. Over HTTPS (the tunnel) they are `__Host-blank_session` and
+  `__Host-blank_flow`, both `Secure` with `Path=/`: a browser takes a `__Host-` cookie only from this very host, so a page
+  on another `amondsen.uk` subdomain can't plant a session or a sign-in here, and over HTTPS the plain names are never
+  read. Over plain HTTP (the LAN preview, development) they are `blank_session` (`Path=/`) and `blank_flow`
+  (`Path=/auth`). Changing between the two means signing in again.
 - Accounts are Tidal's. A new Tidal account waits for the admin's approval: until then `/api/me` names it (status
   `pending`) and every other route answers 403. Blank asks Tidal about an account at most once a minute while it is used
   (`/api/me` waits up to 5 seconds for that answer). Only Tidal saying the account's access has ended (revoked, declined or
   deleted) signs it out, on every device; Tidal being down, slow or answering oddly signs nobody out, and new sign-ins say
   Tidal can't be reached. Whether an account is the admin is `TIDAL_ADMIN_ACCOUNT_ID`, never Tidal's word.
 - *Sign out* (`POST /api/logout`) ends this device's session only. Sign out everywhere is Tidal's.
-- Sign-in starts are limited to 30 per address in 15 minutes (behind the tunnel, the visitor's address; the header that
-  carries it is believed only from this machine). Every change (`POST`, `PUT`, `PATCH`, `DELETE`) must come from Blank's
-  own page: another `Origin`, or `Sec-Fetch-Site` other than `same-origin`, is refused.
+- Sign-in starts are limited to 30 per visitor in 15 minutes: behind the tunnel the visitor's address (the header that
+  carries it is believed only from this machine), an IPv6 address counted by its /64. Every change (`POST`, `PUT`,
+  `PATCH`, `DELETE`) must come from Blank's own page: another `Origin`, or `Sec-Fetch-Site` other than `same-origin`, is
+  refused.
 - **Deleted accounts.** Once an hour (the first a minute after the start) the server asks Tidal for the accounts it has
   deleted. Such an account is signed out at once, and seven days after Tidal deleted it its rows and uploaded files are
   removed, so a mistake can still be put right from the backups in that week. Nothing else deletes a Tidal account's data.
+  An entry whose time can't be right (before 2026, which is what a count of seconds looks like, or more than a day ahead)
+  is skipped and logged.
 - **The sample** (preview only): *Look around with sample data* (`POST /api/preview/sample`) makes a new sample account
   each time, with a made-up sky, and signs the browser in to it. It never calls Tidal. A sample account and its files are
-  removed a day after it was made; at most 500 exist at once and 30 can be made per address in 15 minutes. Its id on
-  `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without `BLANK_PREVIEW=1` the route is 404
-  and sample sessions do not work.
+  removed a day after it was made; at most 500 exist at once, and each visitor can make 5 in 15 minutes (an IPv6 visitor
+  counted by their /64). Its id on `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without
+  `BLANK_PREVIEW=1` the route is 404 and sample sessions do not work.
 - The first preview's accounts (by username, from before Sign in with Tidal) are kept as they were but have no way in, and
   their sessions were dropped when the database was first opened by this version.
 

@@ -1,7 +1,7 @@
 // The cookie, origin, address and rate-limit helpers, without a server.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isHttps, cookiesOf, setCookie, sameOrigin, rateLimit, addressOf } from '../server/http.mjs'
+import { isHttps, cookiesOf, setCookie, sameOrigin, rateLimit, addressOf, rateKey } from '../server/http.mjs'
 
 const req = (headers = {}) => ({ headers })
 
@@ -87,4 +87,19 @@ test('addressOf ignores the header from any other peer, so a new value each try 
 test("addressOf believes a tunnel on this machine that reaches the server by the machine's own address", () => {
   assert.equal(addressOf(from('10.0.0.5', { 'cf-connecting-ip': '198.51.100.7' }, '10.0.0.5')), '198.51.100.7')
   assert.equal(addressOf(from('10.0.0.6', { 'cf-connecting-ip': '198.51.100.7' }, '10.0.0.5')), '10.0.0.6', 'another machine on the same network is not this one')
+})
+
+test('rateKey counts an IPv6 visitor by their /64, and an IPv4 one by the address', () => {
+  assert.equal(rateKey('198.51.100.7'), '198.51.100.7')
+  assert.equal(rateKey('::ffff:198.51.100.7'), '198.51.100.7', 'an IPv4 address written as IPv6 is the IPv4 one')
+  const home = rateKey('2001:db8:1:2:3:4:5:6')
+  for (const same of ['2001:db8:1:2::9', '2001:0db8:0001:0002:ffff:ffff:ffff:ffff', '2001:DB8:1:2::', '2001:db8:1:2:0:0:0:1', '2001:db8:1:2::192.0.2.1']) {
+    assert.equal(rateKey(same), home, same)
+  }
+  for (const other of ['2001:db8:1:3::1', '2001:db8::1', '2001:db8:2:2::1', '2001:db8:1:2']) assert.notEqual(rateKey(other), home, other)
+  assert.equal(rateKey('2001:db8::1'), rateKey('2001:db8:0:0:ffff::'))
+  assert.equal(rateKey('fe80::1%eth0'), rateKey('fe80::2'), 'a zone is not part of the address')
+  assert.equal(rateKey('::1'), rateKey('::2'))
+  // Anything that is not an address is counted as it is.
+  for (const odd of ['unknown', '1:2:3:4:5:6:7:8:9', '2001:db8:::1', 'g::1', '']) assert.equal(rateKey(odd), odd, odd)
 })
