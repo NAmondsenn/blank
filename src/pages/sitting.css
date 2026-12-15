@@ -379,7 +379,18 @@
 .sit-lit-bar { position: relative; width: 170px; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
 .sit-lit-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #8fa7ff, #fff); box-shadow: 0 0 10px rgba(207, 224, 255, 0.8); transition: width 0.2s ease; }
 .sit-dock-mark .sit-error { flex: 1; min-width: 0; text-align: right; }
-.sit-signin { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+/* "Sign in again" in a line of text, with a touch target as tall as .sit-link's. */
+.sit-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
 
 /* ---------- 5. the round's result ---------- */
 
@@ -556,9 +567,11 @@
   .sit-sheet { min-height: 40vh; font-size: 18px; }
   .sit-ring-words strong { font-size: 52px; }
   .sit-dock-mark { flex-wrap: nowrap; }
+  /* A line saying the round wasn't saved takes a row of its own, above the count and the button. */
+  .sit-dock-mark:has(.sit-error) { flex-wrap: wrap; }
   .sit-dock-mark .sit-go { flex: none; width: auto; }
   .sit-lit-bar { width: 120px; }
-  .sit-dock-mark .sit-error { order: -1; width: 100%; text-align: left; }
+  .sit-dock-mark .sit-error { order: -1; flex: 1 0 100%; text-align: left; }
   .sit-points .sit-step { font-size: 28px; }
   .sit-score { font-size: 100px; }
   .sit-next-go { width: 100%; min-width: 0; }

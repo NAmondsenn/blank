@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { useMedia, useScrollFade, useSize } from '../lib/hooks'
 import { NO_SUBJECTS, SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
@@ -54,7 +54,7 @@ export function TonightPage({ tidalUrl }: { tidalUrl: string }) {
         // The newest supernova he hasn't been shown, once, on load.
         setNova(open => open ?? home.novaUnseen[0] ?? null)
       })
-      .catch(e => setError(e instanceof Error ? e.message : 'Something went wrong'))
+      .catch(e => setError(errorText(e)))
   }, [])
   useEffect(load, [load])
   // Back on the page after a while: stars change by the day, so look again.

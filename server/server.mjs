@@ -87,7 +87,7 @@ async function readBody(req, limit) {
   let size = 0
   for await (const c of req) {
     size += c.length
-    if (size > limit) throw new HttpError(413, 'Too large')
+    if (size > limit) throw new HttpError(413, 'That is too much to send at once.')
     chunks.push(c)
   }
   return Buffer.concat(chunks)
@@ -96,13 +96,13 @@ async function readBody(req, limit) {
 /** A request's JSON body, which is always an object (an empty body is an empty one): null, a list or a bare value is a
  * 400, so a route can read its fields without checking first. */
 async function readJson(req) {
-  if (!(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'Expected JSON')
+  if (!(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'Expected JSON.')
   let body
   try { body = JSON.parse((await readBody(req, MAX_JSON)).toString('utf8') || '{}') } catch (e) {
     if (e instanceof HttpError) throw e
-    throw new HttpError(400, 'Bad JSON')
+    throw new HttpError(400, 'That JSON could not be read.')
   }
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected an object')
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON object.')
   return body
 }
 
@@ -114,20 +114,20 @@ function send(res, status, body, headers = {}) {
 }
 
 const str = (v, max = 200) => {
-  if (typeof v !== 'string') throw new HttpError(400, 'Expected text')
+  if (typeof v !== 'string') throw new HttpError(400, 'Expected text.')
   const t = v.trim()
-  if (!t || t.length > max) throw new HttpError(400, 'Text missing or too long')
+  if (!t || t.length > max) throw new HttpError(400, 'Text is missing or too long.')
   return t
 }
 const int = v => {
   const n = Number(v)
-  if (!Number.isInteger(n) || n < 0) throw new HttpError(400, 'Expected a number')
+  if (!Number.isInteger(n) || n < 0) throw new HttpError(400, 'Expected a whole number.')
   return n
 }
 
 function own(table, id, accountId) {
   const row = db.get(`select * from ${table} where id = ? and account_id = ?`, int(id), accountId)
-  if (!row) throw new HttpError(404, 'Not found')
+  if (!row) throw new HttpError(404, 'Not found.')
   return row
 }
 
@@ -214,7 +214,7 @@ route('POST', '/api/logout', (req, res) => {
 // The preview's sample: each press makes a new account with the sample sky and signs this browser in to it (any session
 // it had ends). Only in the preview; Tidal is never asked; the account and its files go a day later (deleted.mjs).
 route('POST', '/api/preview/sample', (req, res) => {
-  if (!PREVIEW) throw new HttpError(404, 'Not found')
+  if (!PREVIEW) throw new HttpError(404, 'Not found.')
   if (accounts.sampleCount() >= SAMPLE_MAX) throw new HttpError(503, 'The sample is full right now. Try again later.')
   // Both limits are asked before either is used, so a press refused by one uses nothing of the other.
   const refused = takeAll([[sampleLimit, rateKey(addressOf(req), 56)], [samplesAll, 'everyone']], now())
@@ -265,16 +265,16 @@ route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 20
 
 // A PDF source names one of the account's own uploads, so its pages can be served to the account that made it.
 function checkSourceContent(kind, content, accountId) {
-  if (!content || typeof content !== 'object') throw new HttpError(400, 'Missing content')
+  if (!content || typeof content !== 'object') throw new HttpError(400, 'The source has no content.')
   if (kind === 'template') {
-    if (!Array.isArray(content.prompts) || content.prompts.length > 200) throw new HttpError(400, 'Bad template')
+    if (!Array.isArray(content.prompts) || content.prompts.length > 200) throw new HttpError(400, 'That template could not be read.')
     content.prompts = content.prompts.map(p => ({ prompt: String(p.prompt || '').slice(0, 300), answer: String(p.answer || '').slice(0, 4000) }))
   } else if (kind === 'pdf') {
-    if (!isOwnFile(content.file, accountId, '.pdf')) throw new HttpError(400, 'Bad file')
-    if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Bad slides')
+    if (!isOwnFile(content.file, accountId, '.pdf')) throw new HttpError(400, 'That file could not be found.')
+    if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Those slides could not be read.')
   } else if (kind === 'note') {
-    if (!Array.isArray(content.blocks)) throw new HttpError(400, 'Bad note')
-  } else throw new HttpError(400, 'Unknown kind')
+    if (!Array.isArray(content.blocks)) throw new HttpError(400, 'That note could not be read.')
+  } else throw new HttpError(400, 'That kind of source is unknown.')
   return content
 }
 
@@ -320,19 +320,19 @@ route('POST', '/api/uploads', async (req, res, { account, url }) => {
   const kind = url.searchParams.get('kind')
   const type = req.headers['content-type'] || ''
   const ext = kind === 'pdf' && type === 'application/pdf' ? '.pdf' : kind === 'photo' && type === 'image/jpeg' ? '.jpg' : null
-  if (!ext) throw new HttpError(415, 'Only PDFs and JPEG photos')
+  if (!ext) throw new HttpError(415, 'Only PDFs and JPEG photos can be uploaded.')
   const size = Number(req.headers['content-length'] || 0)
-  if (!size || size > MAX_UPLOAD) throw new HttpError(413, 'Too large')
+  if (!size || size > MAX_UPLOAD) throw new HttpError(413, 'That file is too large.')
   const room = storage.reserve(accounts.get(account.id), size)
   if (room.refused) throw new HttpError(room.status, room.refused)
   try {
     const name = newFileName(account.id, ext)
     const path = join(FILES, name)
     let seen = 0
-    req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'Too large')) })
+    req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'That file is too large.')) })
     try { await pipeline(req, createWriteStream(path, { mode: 0o600 })) } catch (e) {
       removeFile(path)
-      throw e instanceof HttpError ? e : new HttpError(400, 'Upload failed')
+      throw e instanceof HttpError ? e : new HttpError(400, 'The upload failed.')
     }
     // The account may have been signed out, run out or removed while the file arrived: then the file goes with it.
     if (!accounts.live(account.id)) {
@@ -353,9 +353,9 @@ function removeFile(path) {
 
 route('GET', '/api/files/:name', (req, res, { account, params }) => {
   const name = params.name
-  if (!isOwnFile(name, account.id)) throw new HttpError(404, 'Not found')
+  if (!isOwnFile(name, account.id)) throw new HttpError(404, 'Not found.')
   const path = join(FILES, name)
-  if (!existsSync(path)) throw new HttpError(404, 'Not found')
+  if (!existsSync(path)) throw new HttpError(404, 'Not found.')
   res.writeHead(200, {
     'Content-Type': name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
     'Content-Length': statSync(path).size,
@@ -365,11 +365,11 @@ route('GET', '/api/files/:name', (req, res, { account, params }) => {
 })
 
 function checkPoints(points) {
-  if (!Array.isArray(points) || !points.length || points.length > 2000) throw new HttpError(400, 'A topic needs at least one point')
+  if (!Array.isArray(points) || !points.length || points.length > 2000) throw new HttpError(400, 'A topic needs at least one point.')
   const ids = new Set()
   return points.map(p => {
     const id = String(p.id || '')
-    if (!/^[\w-]{1,40}$/.test(id) || ids.has(id)) throw new HttpError(400, 'Bad point id')
+    if (!/^[\w-]{1,40}$/.test(id) || ids.has(id)) throw new HttpError(400, 'A point has a bad id.')
     ids.add(id)
     return {
       id,
@@ -441,31 +441,30 @@ route('DELETE', '/api/topics/:id', (req, res, { account, params }) => {
   send(res, 200, { ok: true })
 })
 
-// A go until target: a whole percentage from 1 to 100, or null for none.
-const targetOf = v => (v == null ? null : Math.min(100, Math.max(1, int(v))))
-
-// What the page sends while a sitting goes on, each checked as it is and never coerced (a null, true or "60" is a 400):
-// its clock, whole seconds kept to the finish's 12 hours, and its go until target, a whole percentage from 1 to 100 or
-// 0 for go until off (stored as null).
+// What the page sends of a sitting, each checked as it is and never coerced (a null, true or "60" is a 400): its clock,
+// whole seconds kept to the finish's 12 hours, and its go until target, a whole percentage from 1 to 100 or 0 for go
+// until off (stored as null). The same rule holds on every route that takes them.
 const isCount = v => typeof v === 'number' && Number.isInteger(v) && v >= 0
 const clockOf = v => {
-  if (!isCount(v)) throw new HttpError(400, 'Expected the clock in whole seconds')
+  if (!isCount(v)) throw new HttpError(400, 'Expected the clock in whole seconds.')
   return Math.min(v, MAX_SECONDS)
 }
 const goUntilOf = v => {
-  if (!isCount(v) || v > 100) throw new HttpError(400, 'Expected a target from 1 to 100, or 0 for none')
+  if (!isCount(v) || v > 100) throw new HttpError(400, 'Expected a target from 1 to 100, or 0 for none.')
   return v || null
 }
 
-// A new sitting. It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the background
-// (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's). Its start is
-// its first activity.
+// A new sitting, with its go until target (`target`: 1 to 100, or 0 or left out for none; anything else is a 400 and
+// starts nothing). It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the
+// background (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's).
+// Its start is its first activity.
 route('POST', '/api/sittings', async (req, res, { account }) => {
   const b = await readJson(req)
+  const target = b.target === undefined ? null : goUntilOf(b.target)
   const t = own('topics', b.topicId, account.id)
   const at = now()
   const id = Number(db.run('insert into sittings (account_id, topic_id, started, target, active_at) values (?, ?, ?, ?, ?)',
-    account.id, t.id, at, targetOf(b.target), at).lastInsertRowid)
+    account.id, t.id, at, target, at).lastInsertRowid)
   send(res, 201, { id, tidal: timer.start(id, account.id) })
 })
 
@@ -492,8 +491,8 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   if (db.get('select ended from sittings where id = ?', s.id).ended != null) throw new HttpError(409, 'This sitting has already ended.')
   const kind = ['full', 'missed', 'hints'].includes(b.kind) ? b.kind : null
   const mode = ['typed', 'paper'].includes(b.mode) ? b.mode : null
-  if (!kind || !mode) throw new HttpError(400, 'Bad round')
-  if (!b.results || typeof b.results !== 'object') throw new HttpError(400, 'Missing results')
+  if (!kind || !mode) throw new HttpError(400, 'That round could not be read.')
+  if (!b.results || typeof b.results !== 'object') throw new HttpError(400, 'The round has no marks.')
   const results = {}
   let got = 0
   for (const [id, v] of Object.entries(b.results)) {
@@ -503,10 +502,10 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
     got += score
   }
   const total = Object.keys(results).length
-  if (!total) throw new HttpError(400, 'No points marked')
-  if (kind !== 'missed' && total !== pointIds.size) throw new HttpError(400, 'A full or hint round marks every point')
+  if (!total) throw new HttpError(400, 'No points were marked.')
+  if (kind !== 'missed' && total !== pointIds.size) throw new HttpError(400, 'A full or hint round marks every point.')
   const photo = b.photo ? String(b.photo) : null
-  if (photo && !isOwnFile(photo, account.id, '.jpg')) throw new HttpError(400, 'Bad photo')
+  if (photo && !isOwnFile(photo, account.id, '.jpg')) throw new HttpError(400, 'That photo could not be found.')
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -520,15 +519,17 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
 // and whether its time counted in Tidal ('counted' or 'off', from what Tidal said last). The first finish stands: it is
 // saved before Tidal is asked anything, and stops Tidal's timer if this sitting started it (at most that one call).
 // Finishing again (a double tap, a retry) gets the same answer and changes nothing, but tries a stop that failed again.
+// It takes the page's clock at the finish (`seconds`), checked as an activity's: a bad or missing one is a 400 and
+// finishes nothing.
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)
-  const seconds = Math.min(int(b.seconds ?? 0), MAX_SECONDS)
+  const seconds = clockOf(b.seconds)
   const first = db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id).changes > 0
   const tidal = await timer.end(s.id, account.id, first)
   // Its topic may have been deleted (and the sitting with it) while Tidal was answering.
   const done = db.get('select ended, seconds from sittings where id = ?', s.id)
-  if (!done) throw new HttpError(404, 'Not found')
+  if (!done) throw new HttpError(404, 'Not found.')
   const h = topicHistory(db, account.id, s.topic_id)
   const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
   const { before, after, healed, firstLight } = sittingEffect(h.scores, score)
@@ -541,7 +542,7 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
 route('POST', '/api/cards', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = own('subjects', b.subjectId, account.id)
-  if (!Array.isArray(b.cards) || !b.cards.length || b.cards.length > 200) throw new HttpError(400, 'No cards')
+  if (!Array.isArray(b.cards) || !b.cards.length || b.cards.length > 200) throw new HttpError(400, 'There are no cards to send.')
   db.tx(() => {
     for (const c of b.cards) db.run('insert into cards (account_id, subject_id, front, back, created) values (?, ?, ?, ?, ?)',
       account.id, subject.id, str(c.front, 1000), str(c.back, 4000), now())
@@ -594,15 +595,15 @@ function approved(req, res) {
 async function handle(req, res, url) {
   // The two steps of signing in, GET only; nothing else lives under /auth.
   if (url.pathname.startsWith('/auth/')) {
-    if (url.pathname !== '/auth/start' && url.pathname !== '/auth/callback') throw new HttpError(404, 'Not found')
+    if (url.pathname !== '/auth/start' && url.pathname !== '/auth/callback') throw new HttpError(404, 'Not found.')
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET')
-      throw new HttpError(405, 'Method not allowed')
+      throw new HttpError(405, 'Method not allowed.')
     }
     return url.pathname === '/auth/start' ? authStart(req, res, authContext) : authCallback(req, res, authContext)
   }
   if (!url.pathname.startsWith('/api/')) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed')
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.')
     return serveStatic(req, res, url.pathname)
   }
   if (req.method !== 'GET' && req.method !== 'HEAD' && crossSite(req)) throw new HttpError(403, 'Cross-site request refused.')
@@ -613,11 +614,11 @@ async function handle(req, res, url) {
     const account = r.auth ? approved(req, res) : null
     let params
     try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) } catch {
-      throw new HttpError(404, 'Not found')
+      throw new HttpError(404, 'Not found.')
     }
     return await r.handler(req, res, { account, params, url })
   }
-  throw new HttpError(404, 'Not found')
+  throw new HttpError(404, 'Not found.')
 }
 
 const server = createServer(async (req, res) => {
@@ -627,7 +628,7 @@ const server = createServer(async (req, res) => {
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500
     if (status === 500) console.error(e)
-    if (!res.headersSent) send(res, status, { error: status === 500 ? 'Something went wrong' : e.message })
+    if (!res.headersSent) send(res, status, { error: status === 500 ? 'Something went wrong.' : e.message })
     else res.end()
   }
 })

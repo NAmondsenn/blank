@@ -145,7 +145,9 @@ export type TopicData = {
 /** How a sitting stands in Tidal's timer. */
 export type TidalTimer = 'pending' | 'counting' | 'off'
 
-/** POST /api/sittings */
+/** POST /api/sittings: the topic and its go until target, 1 to 100, or 0 or left out for none (anything else is a 400
+ * and starts nothing); the same rule as an activity's. */
+export type StartBody = { topicId: number; target?: number }
 export type SittingStart = { id: number; tidal: TidalTimer }
 
 /** POST /api/sittings/:id/activity, with the page's clock in whole seconds and its go until target (1 to 100, or 0 for
@@ -160,7 +162,10 @@ export type RoundDone = RoundSummary & { results: Record<string, Mark> }
  * page's clock (elapsed, in seconds) and go until target as its last activity said. */
 export type OpenSitting = { id: number; started: number; target: number | null; elapsed: number; tidal: TidalTimer; rounds: RoundDone[] }
 
-/** POST /api/sittings/:id/end */
+/** POST /api/sittings/:id/end: the page's clock at the finish, in whole seconds, checked as an activity's (a bad or
+ * missing one is a 400 and finishes nothing). */
+export type EndBody = { seconds: number }
+/** What POST /api/sittings/:id/end answers. */
 export type SittingEnd = {
   before: StarState
   after: StarState

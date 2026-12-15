@@ -1,6 +1,20 @@
+/** A call that failed: its status (0 when Blank couldn't be reached) and words fit to show as they are, each line a
+ * sentence ending with a full stop (the server words its own so). */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
 }
+
+/** A call that never reached Blank (offline, or the connection dropped), in place of the browser's own words. */
+export const UNREACHABLE = "Blank can't be reached. Check your connection and try again."
+/** Anything else that went wrong, as the server says a 500. */
+export const WENT_WRONG = 'Something went wrong.'
+
+/** An error in words fit to show: a failed call's, or WENT_WRONG for anything else, never a browser's own message. */
+export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : WENT_WRONG)
 
 async function call<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: Blob }, keepalive = false): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {}, keepalive }
@@ -11,9 +25,10 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: { typ
     init.body = JSON.stringify(body)
     ;(init.headers as Record<string, string>)['Content-Type'] = 'application/json'
   }
-  const res = await fetch(path, init)
+  let res: Response
+  try { res = await fetch(path, init) } catch { throw new ApiError(0, UNREACHABLE) }
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, data.error || 'Something went wrong')
+  if (!res.ok) throw new ApiError(res.status, typeof data.error === 'string' && data.error ? data.error : WENT_WRONG)
   return data as T
 }
 

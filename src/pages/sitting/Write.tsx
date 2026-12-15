@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Camera } from 'lucide-react'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { clock } from '../../lib/format'
 import { hintsFor } from '../../lib/points'
 import { wordCount } from '../../lib/sitting'
@@ -104,14 +104,19 @@ function Paper({ s }: { s: Sitting }) {
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
 
+  // Whatever stops it is said as sentences: a file that isn't a picture it can read, or the upload's own reason.
   const take = async (file: File) => {
     setUploading(true)
     setError('')
     try {
-      const blob = await shrink(file)
+      let blob: Blob
+      try { blob = await shrink(file) } catch {
+        setError("The photo wasn't added. It couldn't be read as a picture.")
+        return
+      }
       const { file: name } = await api.upload<{ file: string }>('/api/uploads?kind=photo', blob, 'image/jpeg')
       s.setPhoto({ name, url: URL.createObjectURL(blob) })
-    } catch (e) { setError((e as Error).message) } finally { setUploading(false) }
+    } catch (e) { setError(`The photo wasn't added. ${errorText(e)}`) } finally { setUploading(false) }
   }
 
   const running = c.length != null && !c.over
@@ -165,7 +170,7 @@ async function shrink(file: File): Promise<Blob> {
   canvas.width = Math.round(bitmap.width * scale)
   canvas.height = Math.round(bitmap.height * scale)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  return new Promise((ok, bad) => canvas.toBlob(b => (b ? ok(b) : bad(new Error("Couldn't read that photo"))), 'image/jpeg', 0.85))
+  return new Promise((ok, bad) => canvas.toBlob(b => (b ? ok(b) : bad(new Error('No JPEG from the canvas'))), 'image/jpeg', 0.85))
 }
 
 /** How far up the on-screen keyboard reaches, so the dock sits on it (0 with none). */

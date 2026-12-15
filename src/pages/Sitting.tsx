@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { api, ApiError } from '../lib/api'
+import { api, ApiError, errorText } from '../lib/api'
 import { Link, query } from '../lib/router'
-import type { SittingStart, TopicData } from '../lib/types'
+import type { SittingStart, StartBody, TopicData } from '../lib/types'
 import { MilkyWay } from '../components/stars/MilkyWay'
 import { StarIcon } from '../components/stars/Star'
 import { HealMoment } from '../components/stars/HealMoment'
@@ -25,13 +25,9 @@ import './sitting.css'
 // ./sitting, their state in useSitting.
 
 export function SittingPage({ topicId, path }: { topicId: number; path: string }) {
-  const q = query(path)
-  const target = Number(q.get('target'))
-  const asked: Asked = {
-    readFirst: q.get('read') !== '0',
-    paper: q.get('mode') === 'paper',
-    target: Number.isFinite(target) && target >= 1 ? Math.min(100, Math.round(target)) : null,
-  }
+  // What the address asked for. Its go until target is for arriving only: the sitting takes it as it opens, and then it
+  // leaves the address and this page's memory of it (dropTarget).
+  const [asked, setAsked] = useState<Asked>(() => askedIn(path))
   const [setup, setSetup] = useState<Setup | null>(null)
   const [problem, setProblem] = useState<{ error: string; gone: boolean } | null>(null)
   const [notice, setNotice] = useState('')
@@ -45,15 +41,22 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
     if (opened.current === generation) return
     opened.current = generation
     open(topicId, asked.target)
-      .then(s => { setSetup(s); setProblem(null) })
-      .catch(e => setProblem({ error: e instanceof Error ? e.message : 'Something went wrong', gone: e instanceof ApiError && e.status === 404 }))
+      .then(s => {
+        setSetup(s)
+        setProblem(null)
+        if (asked.target != null) {
+          dropTarget()
+          setAsked(a => ({ ...a, target: null }))
+        }
+      })
+      .catch(e => setProblem({ error: errorText(e), gone: e instanceof ApiError && e.status === 404 }))
   }, [topicId, generation, asked.target])
 
   // The sitting finished while this round was under way: the round goes in a new sitting, which the page carries on. The
   // round doesn't carry the clock: that was the finished sitting's.
   const onGone = useCallback(async (round: RoundBody, target: number | null) => {
     if (moved.current == null) {
-      const start = await api.post<SittingStart>('/api/sittings', { topicId, target })
+      const start = await api.post<SittingStart>('/api/sittings', { topicId, target: target ?? 0 } satisfies StartBody)
       forgetSitting(start.id)
       moved.current = start.id
     }
@@ -69,13 +72,36 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
   return <Room key={setup.id} setup={setup} asked={asked} onGone={onGone} notice={notice} />
 }
 
-/** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number). */
+/** What the address asks of a sitting: `read=0` goes straight to writing, `mode=paper` writes on paper, and `target` is
+ * a go until target. */
+function askedIn(path: string): Asked {
+  const q = query(path)
+  const target = Number(q.get('target'))
+  return {
+    readFirst: q.get('read') !== '0',
+    paper: q.get('mode') === 'paper',
+    target: Number.isFinite(target) && target >= 1 ? Math.min(100, Math.round(target)) : null,
+  }
+}
+
+/** Takes the go until target out of the address once the sitting has it, keeping the rest, so only arriving applies it:
+ * a reload, or the new sitting after a 409, carries on with the target set in the page. Not a navigation: the page
+ * stays as it is. */
+function dropTarget() {
+  const url = new URL(location.href)
+  if (!url.searchParams.has('target')) return
+  url.searchParams.delete('target')
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+}
+
+/** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number). A go
+ * until target asked for stands over the one an open sitting had. */
 async function open(topicId: number, target: number | null): Promise<Setup> {
   const data = await api.get<TopicData>(`/api/topics/${topicId}`)
-  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open }
-  const start = await api.post<SittingStart>('/api/sittings', { topicId, target })
+  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: target ?? data.open.target }
+  const start = await api.post<SittingStart>('/api/sittings', { topicId, target: target ?? 0 } satisfies StartBody)
   forgetSitting(start.id)
-  return { data, id: start.id, tidal: start.tidal, resumed: null }
+  return { data, id: start.id, tidal: start.tidal, resumed: null, target }
 }
 
 function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; onGone: (round: RoundBody, target: number | null) => Promise<void>; notice: string }) {
@@ -144,8 +170,8 @@ function Finishing({ s }: { s: Sitting }) {
   }, [failed])
   if (!e) return null
   if (!e.failed) return <div className="sit-finishing" role="status"><p>Finishing the sitting…</p></div>
-  // A star deleted meanwhile took its rounds with it.
-  const kept = e.status === 404 ? '' : e.final ? 'Your rounds are saved.' : 'Your rounds are saved. Check the connection and try again.'
+  // A star deleted meanwhile took its rounds with it. What to do next is in the error itself, or on the buttons.
+  const kept = e.status === 404 ? '' : 'Your rounds are saved.'
   return (
     <div className="sit-finishing" ref={box} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={kept ? `${errorId} ${keptId}` : errorId}>
       <p><b id={titleId}>The sitting couldn't be finished.</b> <span id={errorId}>{e.error}</span></p>

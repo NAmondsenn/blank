@@ -8,11 +8,14 @@ remember, tick what you got, go again. Design: vault `projects/blank/2026-12-13-
   on free ports with temporary data, against a small fake Tidal (`test/testing/fake-tidal.mjs`) that answers as the real
   one does for Blank's key, so they need nothing else checked out. It also runs the page's pure helpers straight from
   TypeScript with Node's type stripping: `src/lib/sky.ts` (constellation lines, label placement, the camera, a star's
-  words), `src/lib/tonight.ts` (Tonight's figures and lists) and `src/lib/sitting.ts` (a sitting's marking, rounds,
-  activity, the heal moment's words and the blank's plan). Those files keep to syntax that can simply be erased,
+  words), `src/lib/tonight.ts` (Tonight's figures and lists), `src/lib/sitting.ts` (a sitting's marking, rounds,
+  activity, the heal moment's words and the blank's plan) and `src/lib/api.ts` (how a failed call is worded). Those
+  files keep to syntax that can simply be erased,
   and import each other with the `.ts` ending so Node can follow them.
 - The API reads a request's body as JSON (`Content-Type: application/json`, otherwise 415), and it is always an object:
-  null, a list or a bare value is a 400.
+  null, a list or a bare value is a 400. An error answers `{ error }` in a sentence ending with a full stop, fit to show
+  as it is ("Something went wrong." for a 500). The page shows nothing of a browser's own words: a call that never
+  reached Blank says "Blank can't be reached. Check your connection and try again."
 - Development: `npm run dev` with the server running. Vite passes `/api` and `/auth` to `BLANK_SERVER` (default
   `http://localhost:8795`) keeping the page's own Host, so the server's same-origin check passes as it does live. To sign
   in through Tidal under the dev server, Tidal's `TIDAL_BLANK_URL` has to be the dev server's address.
@@ -110,7 +113,9 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   that can't be one) is left out with a line in the log saying how many and why, never naming them, and the rest are kept.
 - **The timer.** A sitting can count in Tidal when it is a Tidal account's and its topic's subject is Tidal's (not a
   sample's, not deleted in Tidal). What the API says of it, `tidal`, is what Tidal said last:
-  - `POST /api/sittings` answers at once with `{ id, tidal }`: `'pending'` while Blank, in the background, asks Tidal
+  - `POST /api/sittings` takes `{ topicId, target }`, `target` being the go until target as an activity takes it (1 to
+    100, or 0 or left out for none; null, true, "80", 2.5 or 101 is a 400 and starts nothing). It answers at once with
+    `{ id, tidal }`: `'pending'` while Blank, in the background, asks Tidal
     where the timer is and starts it on the topic's subject with the topic's name, unless it already runs live there (a
     paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A start Tidal answers with 404
     (it no longer has the subject) makes the sitting `'off'` for good, as does a read that finds the subject deleted in
@@ -131,7 +136,9 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     while `'pending'` it tries the start again. Each answer keeps `tidal` up to date: a timer paused by hand in Tidal
     reads `'off'` until it runs again, and one moved to another subject or app makes the sitting `'off'` and no longer
     its to stop.
-  - `POST /api/sittings/:id/end` adds `tidal: 'counted' | 'off'`: counted when the sitting was last counting, off while
+  - `POST /api/sittings/:id/end` takes `{ seconds }`, the page's clock at the finish, checked as an activity's (a bad or
+    missing one is a 400 and finishes nothing; the page takes a 400 as final and doesn't try again). Its answer adds
+    `tidal: 'counted' | 'off'`: counted when the sitting was last counting, off while
     Tidal had not answered. Its one call to Tidal is the stop, when the sitting owns the timer, within two seconds; it
     never waits for a start still settling, which starts nothing once the sitting has finished and stops a timer it
     started too late itself. Finishing again gives the same answer and changes nothing, but tries a stop that failed

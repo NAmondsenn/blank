@@ -317,6 +317,7 @@ test('every route that reads a body wants a JSON object: null, a list or a bare 
     for (const body of [null, [], 7, 'text']) {
       const res = await api(blank, cookie, method, route, body)
       assert.equal(res.status, 400, `${method} ${route} with ${JSON.stringify(body)}`)
+      assert.equal(res.json.error, 'Expected a JSON object.', 'said as a sentence, ending with a full stop')
     }
   }
   assert.equal((await stored(sitting)).ended, null, 'the sitting is still open')
@@ -348,6 +349,56 @@ test('a round saved carries the clock, kept as an activity keeps it; a bad clock
   assert.equal(await rounds(), saved)
   assert.equal((await stored(id)).elapsed, 12 * 3600)
   await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 1 })
+})
+
+test('a sitting starts with go until as an activity takes it: 1 to 100, or 0 or none given for none; anything else is a 400 that starts nothing', async () => {
+  const star = await starNamed('Master theorem')
+  const count = async () => (await blank.db()).prepare('select count(*) as n from sittings where topic_id = ?').get(star.id).n
+  const start = body => api(blank, cookie, 'POST', '/sittings', { topicId: star.id, ...body })
+  const before = await count()
+  for (const target of [null, '80', '0', true, false, -1, 101, 80.5, [], {}]) {
+    const res = await start({ target })
+    assert.equal(res.status, 400, JSON.stringify(target))
+    assert.equal(res.json.error, 'Expected a target from 1 to 100, or 0 for none.')
+  }
+  assert.equal(await count(), before, 'none of them started a sitting')
+  for (const [body, target] of [[{}, null], [{ target: 0 }, null], [{ target: 1 }, 1], [{ target: 100 }, 100]]) {
+    const res = await start(body)
+    assert.equal(res.status, 201, JSON.stringify(body))
+    assert.equal((await stored(res.json.id)).target, target, JSON.stringify(body))
+    await api(blank, cookie, 'POST', `/sittings/${res.json.id}/end`, { seconds: 1 })
+  }
+})
+
+test('a finish takes the clock in whole seconds, as an activity does: a bad or missing one is a 400 that finishes nothing', async () => {
+  const star = await starNamed('Network flow')
+  const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
+  const end = body => api(blank, cookie, 'POST', `/sittings/${id}/end`, body)
+  for (const body of [{}, { seconds: null }, { seconds: -1 }, { seconds: 2.5 }, { seconds: '60' }, { seconds: true }, { seconds: [] }, { seconds: {} }]) {
+    const res = await end(body)
+    assert.equal(res.status, 400, JSON.stringify(body))
+    assert.equal(res.json.error, 'Expected the clock in whole seconds.')
+  }
+  assert.equal((await stored(id)).ended, null, 'still open')
+  const done = await end({ seconds: 50 * 3600 })
+  assert.equal(done.status, 200)
+  assert.equal(done.json.seconds, 12 * 3600, 'kept to 12 hours')
+  assert.notEqual((await stored(id)).ended, null)
+})
+
+test('every error the server words is a sentence ending with a full stop, fit to show as it is', async () => {
+  const dir = new URL('../server/', import.meta.url)
+  const source = fs.readdirSync(dir).filter(f => f.endsWith('.mjs')).map(f => fs.readFileSync(new URL(f, dir), 'utf8')).join('\n')
+  const words = [...source.matchAll(/HttpError\(\d+, (['"`])(.*?)\1\)/g)].map(m => m[2])
+  assert.ok(words.length > 30, `${words.length} found`)
+  for (const said of words) assert.match(said, /[.?!]$/, said)
+  assert.match(source, /status === 500 \? 'Something went wrong\.'/, 'a 500 too')
+  // As they reach the page: a route that isn't there, a body that isn't JSON, a method a page can't use.
+  assert.deepEqual((await api(blank, cookie, 'GET', '/nothing-here')).json, { error: 'Not found.' })
+  const text = await fetch(`${blank.base}/api/sittings`, { method: 'POST', headers: { 'Content-Type': 'text/plain', Cookie: cookie }, body: 'x' })
+  assert.deepEqual([text.status, await text.json()], [415, { error: 'Expected JSON.' }])
+  const posted = await fetch(`${blank.base}/sky`, { method: 'POST', headers: { Cookie: cookie } })
+  assert.deepEqual([posted.status, await posted.json()], [405, { error: 'Method not allowed.' }])
 })
 
 test('a topic opened again carries on its open sitting: its rounds so far with their marks, the clock and the target as last sent', async () => {

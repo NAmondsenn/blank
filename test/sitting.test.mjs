@@ -1,6 +1,6 @@
 // A sitting's pure helpers (src/lib/sitting.ts): marking with stars, the rounds and go until, the activity the page
-// sends, the heal moment's words and the blank's plan. They run here with Node's type stripping, like
-// test/tonight.test.mjs.
+// sends, the heal moment's words and the blank's plan; and how the page's calls word a failure (src/lib/api.ts). They
+// run here with Node's type stripping, like test/tonight.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -8,6 +8,7 @@ import {
   gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, cardFront, resultLine, goalLine, shouldPing, owesPing,
   presentOnStep, countdown, scoreStage, wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress, sittingKeys,
 } from '../src/lib/sitting.ts'
+import { api, ApiError, UNREACHABLE, WENT_WRONG, errorText } from '../src/lib/api.ts'
 
 process.env.TZ = 'Europe/London'
 const DAY = 86_400_000
@@ -357,4 +358,25 @@ test('a round in progress comes back after a reload only if it is this round, on
   for (const photo of ['../../etc/passwd', 'x.pdf', 'https://evil.test/a.jpg', 42]) {
     assert.equal(roundInProgress(JSON.stringify({ ...paper, photo }), 1, ids).photo, null, String(photo))
   }
+})
+
+// ---------- the page's calls ----------
+
+test("a call that never reaches Blank says so as sentences, never in the browser's words; the server's own words stand", async t => {
+  const real = globalThis.fetch
+  t.after(() => { globalThis.fetch = real })
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch') }
+  await assert.rejects(api.post('/api/sittings/1/rounds', {}), e => e instanceof ApiError && e.status === 0 && e.message === UNREACHABLE)
+  await assert.rejects(api.postKept('/api/sittings/1/activity', {}), e => e.status === 0 && e.message === UNREACHABLE)
+  assert.equal(UNREACHABLE, "Blank can't be reached. Check your connection and try again.")
+  // A reply with no words of its own (a proxy's page, say) says what a 500 says.
+  globalThis.fetch = async () => new Response('<html>Bad gateway</html>', { status: 502 })
+  await assert.rejects(api.get('/api/home'), e => e.status === 502 && e.message === WENT_WRONG)
+  assert.equal(WENT_WRONG, 'Something went wrong.')
+  globalThis.fetch = async () => Response.json({ error: 'No points were marked.' }, { status: 400 })
+  await assert.rejects(api.get('/api/home'), e => e.status === 400 && e.message === 'No points were marked.')
+  // Anything that isn't a failed call is said plainly.
+  assert.equal(errorText(new TypeError('Failed to fetch')), WENT_WRONG)
+  assert.equal(errorText('x'), WENT_WRONG)
+  assert.equal(errorText(new ApiError(409, 'This sitting has already ended.')), 'This sitting has already ended.')
 })

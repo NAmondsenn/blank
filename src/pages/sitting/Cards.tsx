@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Check, Send } from 'lucide-react'
-import { api } from '../../lib/api'
+import { api, errorText } from '../../lib/api'
 import { cardFront, stillMissed } from '../../lib/sitting'
 import type { Sitting } from './useSitting'
 
@@ -24,7 +24,9 @@ export function CardsOffer({ s, sent, onSent }: { s: Sitting; sent: string | nul
     try {
       const r = await api.post<{ sent: number; deck: string }>('/api/cards', { subjectId: s.data.subject.id, cards: chosen.map(c => ({ front: c.front, back: c.back })) })
       onSent(`${r.sent} ${r.sent === 1 ? 'card' : 'cards'} sent to your ${r.deck} deck in GetFlashed.`)
-    } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong') } finally { setBusy(false) }
+    } catch (e) {
+      setError(`${chosen.length === 1 ? "The card wasn't sent." : "The cards weren't sent."} ${errorText(e)}`)
+    } finally { setBusy(false) }
   }
   const edit = (i: number, change: Partial<(typeof cards)[number]>) => setCards(cards.map((c, j) => (j === i ? { ...c, ...change } : c)))
 

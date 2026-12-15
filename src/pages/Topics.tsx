@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
 import { Link } from '../lib/router'
 import { NO_SUBJECTS, SKY_INTRO, skyCountText } from '../lib/sky'
 import type { SkyData } from '../lib/types'
@@ -19,7 +19,7 @@ export function TopicsPage({ tidalUrl }: { tidalUrl: string }) {
         setError('')
         setData(d)
       })
-      .catch(e => setError(e instanceof Error ? e.message : 'Something went wrong'))
+      .catch(e => setError(errorText(e)))
   }, [])
   useEffect(load, [load])
 

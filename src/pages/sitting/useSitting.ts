@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError } from '../../lib/api'
+import { api, ApiError, errorText } from '../../lib/api'
 import { useStudyClock } from '../../lib/clock'
 import { navigate } from '../../lib/router'
 import { missedIn, owesPing, presentOnStep, roundInProgress, shouldPing, sittingKeys } from '../../lib/sitting'
 import type { PingState, RoundInProgress } from '../../lib/sitting'
 import { useWakeLock } from '../../lib/wake-lock'
-import type { ActivityBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
+import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
 
 // A sitting's state: read, blank, write, mark, the round's result, and done once finished. The rounds so far (a sitting
 // carried on starts with its own, ruling R23), the round under way, the clock, what Tidal says, and every call to the
@@ -19,10 +19,10 @@ import type { ActivityBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, Sitti
 
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
-/** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, and the open sitting it
- * carries on, if it does. */
-export type Setup = { data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null }
-/** What the address asked for: read first (or straight to writing), on paper, a go until target. */
+/** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, the open sitting it carries
+ * on, if it does, and the go until target it starts the page with (the address's on arriving, else the sitting's). */
+export type Setup = { data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null }
+/** What the address asked for: read first (or straight to writing), on paper, a go until target (for arriving only). */
 export type Asked = { readFirst: boolean; paper: boolean; target: number | null }
 /** A round the server refused because the sitting has finished meanwhile: its body, to save in a new sitting. */
 export type RoundBody = { kind: RoundKind; mode: Mode; attempt: string; photo: string | null; results: Record<string, Mark> }
@@ -36,15 +36,18 @@ const store = {
   remove(key: string) { try { localStorage.removeItem(key) } catch { /* private mode */ } },
 }
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
-/** Why a finish can't go through, when trying again won't help. */
+/** Why a round or a finish can't go through, in his words, where trying again won't help. */
 const FINAL: Record<number, string> = {
   401: "You've been signed out.",
   403: 'Your account is waiting for approval.',
   404: 'This star was deleted on another screen.',
 }
 const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0)
-const unsaved = (e: unknown): Saving => ({ busy: false, error: statusOf(e) === 401 ? FINAL[401] : message(e), status: statusOf(e) })
+/** A finish that trying again won't help: one of the above, or a 400, which says in the server's words what was wrong. */
+const isFinal = (status: number) => status === 400 || status in FINAL
+/** Why it failed, as whole sentences: never a browser's own words (a call that never got there says so plainly). */
+const said = (e: unknown) => FINAL[statusOf(e)] ?? errorText(e)
+const unsaved = (e: unknown): Saving => ({ busy: false, error: said(e), status: statusOf(e) })
 
 /** Clears what this browser kept under sitting `id`, for a new sitting: its number can be one a deleted star's sitting
  * had, and nothing kept under it is this one's. */
@@ -86,8 +89,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const [mode, setMode] = useState<Mode>(kept?.mode ?? (asked.paper ? 'paper' : last?.mode ?? 'typed'))
   const [phase, setPhase] = useState<Phase>(kept?.phase ?? (last ? 'result' : asked.readFirst ? 'read' : 'write'))
   const [marks, setMarks] = useState<Record<string, Mark>>(kept?.marks ?? {})
-  // A go until target in the address stands over the one the sitting carried on had.
-  const [target, setTarget] = useState<number | null>(setup.resumed && asked.target == null ? setup.resumed.target : asked.target)
+  // A go until target in the address stands over the one the sitting carried on had (worked out as it opened).
+  const [target, setTarget] = useState<number | null>(setup.target)
   const [tidal, setTidal] = useState<TidalTimer>(setup.tidal)
   const [attempt, write] = useDraft(`blank:draft:${id}:${n}`)
   // A photo kept with the round comes back from the server's copy (the browser's own went with the reload).
@@ -235,7 +238,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     setEnding({ failed: false, error: '', final: false, status: 0 })
     for (let tries = 1; ; tries++) {
       try {
-        const r = await api.post<SittingEnd>(`/api/sittings/${id}/end`, { seconds })
+        const r = await api.post<SittingEnd>(`/api/sittings/${id}/end`, { seconds } satisfies EndBody)
         store.remove(roundKey)
         store.remove(`blank:draft:${id}:${n}`)
         finishing.current = false
@@ -247,10 +250,10 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
         return
       } catch (e) {
         const status = statusOf(e)
-        const final = status in FINAL
+        const final = isFinal(status)
         if (final || tries >= 3) {
           finishing.current = false
-          setEnding({ failed: true, error: FINAL[status] ?? message(e), final, status })
+          setEnding({ failed: true, error: said(e), final, status })
           return
         }
         await sleep(tries * 1500)

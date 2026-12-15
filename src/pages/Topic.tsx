@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, FileText, Merge, PenLine, Play, Target, Trash2, X } from 'lucide-react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
 import { navigate } from '../lib/router'
 import { ago, clock, dateShort, pct, scoreTone, SOURCE_LABEL } from '../lib/format'
 import type { Point, Subject, TopicFull } from '../lib/types'
@@ -20,7 +20,7 @@ export function TopicPage({ id }: { id: number }) {
   const [tidy, setTidy] = useState(false)
   const [renaming, setRenaming] = useState(false)
 
-  useEffect(() => { api.get<TopicData>(`/api/topics/${id}`).then(setData).catch(e => setError(e.message)) }, [id])
+  useEffect(() => { api.get<TopicData>(`/api/topics/${id}`).then(setData).catch(e => setError(errorText(e))) }, [id])
 
   if (error) return <div className="empty-state">{error}</div>
   if (!data) return <div className="skeleton hero-sk" />

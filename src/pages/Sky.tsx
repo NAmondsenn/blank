@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
 import { Link, navigate, query } from '../lib/router'
 import { useMedia } from '../lib/hooks'
 import { NO_SUBJECTS, SKY_INTRO, skyCountText, stageLabel, viewAnnouncement } from '../lib/sky'
@@ -51,7 +51,7 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
         setError('')
         setData(d)
       })
-      .catch(e => setError(e instanceof Error ? e.message : 'Something went wrong'))
+      .catch(e => setError(errorText(e)))
   }, [])
   useEffect(load, [load])
   // Back on the page after a while: stars change by the day, so look again.
