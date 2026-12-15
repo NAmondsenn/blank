@@ -16,7 +16,7 @@ export function GoUntil({ value, onChange }: { value: number | null; onChange: (
       <span className="sit-set-name">Go until</span>
       <span className="sit-set-value">{value == null ? 'Off' : `${value}%`}</span>
       <ChevronDown size={15} aria-hidden="true" />
-      <select id={id} value={value ?? ''} onChange={e => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <select id={id} aria-label="Go until" value={value ?? ''} onChange={e => onChange(e.target.value ? Number(e.target.value) : null)}>
         {choices.map(t => <option key={t ?? 'off'} value={t ?? ''}>{t == null ? 'Off' : `A full round at ${t}%`}</option>)}
       </select>
     </label>
@@ -66,7 +66,7 @@ export function ReadingTimer({ onRun }: { onRun: (until: number | null) => void 
       <span className="sit-set-name"><span className="sit-long">Reading timer</span><span className="sit-short">Timer</span></span>
       <span className="sit-set-value" aria-hidden={c.length != null && !c.over ? true : undefined}>{value}</span>
       <ChevronDown size={15} aria-hidden="true" />
-      <select id={id} value={c.length ?? ''} onChange={e => c.start(e.target.value ? Number(e.target.value) : null)}>
+      <select id={id} aria-label="Reading timer" value={c.length ?? ''} onChange={e => c.start(e.target.value ? Number(e.target.value) : null)}>
         {READING.map(m => <option key={m ?? 'off'} value={m ?? ''}>{m == null ? 'Off' : `${m} minutes`}</option>)}
       </select>
     </label>

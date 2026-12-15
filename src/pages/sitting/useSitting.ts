@@ -72,7 +72,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const [target, setTarget] = useState<number | null>(setup.resumed ? setup.resumed.target : asked.target)
   const [tidal, setTidal] = useState<TidalTimer>(setup.tidal)
   const [attempt, write] = useDraft(`blank:draft:${id}:${n}`)
-  const [photo, setPhoto] = useState<Photo | null>(null)
+  // A photo kept with the round comes back from the server's copy (the browser's own went with the reload).
+  const [photo, setPhoto] = useState<Photo | null>(() => (kept?.photo ? { name: kept.photo, url: `/api/files/${kept.photo}` } : null))
   const [saving, setSaving] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' })
   const [ending, setEnding] = useState<Ending>(null)
   const [end, setEnd] = useState<SittingEnd | null>(null)
@@ -91,8 +92,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // The round under way, kept as it goes; gone once it is scored or the sitting finished.
   useEffect(() => {
     if (phase === 'result' || phase === 'done') store.remove(roundKey)
-    else store.set(roundKey, JSON.stringify({ n, kind, ids, mode, phase: phase === 'blanking' ? 'write' : phase, marks }))
-  }, [roundKey, n, kind, ids, mode, phase, marks])
+    else store.set(roundKey, JSON.stringify({ n, kind, ids, mode, phase: phase === 'blanking' ? 'write' : phase, marks, photo: photo?.name ?? null }))
+  }, [roundKey, n, kind, ids, mode, phase, marks, photo])
 
   // ---------- activity ----------
   const live = useRef({ seconds: clock.seconds, target, countdownUntil, ended: false })

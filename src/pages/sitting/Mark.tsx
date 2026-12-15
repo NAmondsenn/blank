@@ -68,7 +68,6 @@ export function MarkStep({ s }: { s: Sitting }) {
         type="button"
         role="checkbox"
         aria-checked={mark === 1 ? true : mark === 0.5 ? 'mixed' : false}
-        aria-describedby={keysId}
         className={`sit-point${p.kind === 'whole' ? ' sit-point-whole' : ''}`}
         data-mark={mark}
         data-point={p.id}
@@ -93,7 +92,8 @@ export function MarkStep({ s }: { s: Sitting }) {
           {whole && ' A slide or picture can be half lit.'}
           {fine && <span className="sit-keys"> Keys: arrows move, Space or G lights, M dims{whole ? ', P half lights' : ''}.</span>}
         </p>
-        <div className="sit-groups" ref={list}>
+        {/* The help is said once, as focus comes into the list, not again at every point. */}
+        <div className="sit-groups" ref={list} role="group" aria-labelledby="sit-points-title" aria-describedby={keysId}>
           {groups.map(([heading, ps]) => {
             const slide = ps[0].slide
             return (

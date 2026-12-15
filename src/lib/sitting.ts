@@ -282,11 +282,13 @@ export function stripPlan(box: { x: number; y: number; w: number; h: number }, s
 // ---------- carrying on after a reload ----------
 
 /** The round under way, as the page keeps it in the browser so a reload carries on where it was (and never shows the
- * material again in the middle of a blank). */
-export type RoundInProgress = { kind: RoundKind; ids: string[]; mode: Mode; phase: 'read' | 'write' | 'mark'; marks: Record<string, Mark> }
+ * material again in the middle of a blank), with the name of the photo of his page if he sent one. */
+export type RoundInProgress = { kind: RoundKind; ids: string[]; mode: Mode; phase: 'read' | 'write' | 'mark'; marks: Record<string, Mark>; photo: string | null }
 
 const KINDS = new Set(['full', 'hints', 'missed'])
 const PHASES = new Set(['read', 'write', 'mark'])
+// A photo's name as the server makes it: the account's number, 24 hex characters, .jpg.
+const PHOTO = /^\d+-[0-9a-f]{24}\.jpg$/
 
 /** The round in progress kept as `raw`, if it is round `n` of this sitting, on points the topic still has. */
 export function roundInProgress(raw: string | null, n: number, pointIds: ReadonlySet<string>): RoundInProgress | null {
@@ -303,5 +305,6 @@ export function roundInProgress(raw: string | null, n: number, pointIds: Readonl
       if (ids.includes(id) && (m === 0 || m === 0.5 || m === 1)) marks[id] = m
     }
   }
-  return { kind: o.kind as RoundKind, ids, mode: o.mode, phase: o.phase as RoundInProgress['phase'], marks }
+  const photo = typeof o.photo === 'string' && PHOTO.test(o.photo) ? o.photo : null
+  return { kind: o.kind as RoundKind, ids, mode: o.mode, phase: o.phase as RoundInProgress['phase'], marks, photo }
 }
