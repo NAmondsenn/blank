@@ -15,6 +15,8 @@ const EASE_MS: Record<Exclude<Motion, 'live'>, number> = { ease: 700, quick: 280
 type Gesture = { pts: Map<number, Point>; start: Camera; a: Point; b: Point | null; moved: boolean }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const same = (a: Camera | null, b: Camera) => !!a && Math.abs(a.tx - b.tx) < 0.01 && Math.abs(a.ty - b.ty) < 0.01 && Math.abs(a.z - b.z) < 1e-6
+const sameInset = (a: Inset, b: Inset) => a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 const key = (pts: readonly Point[]) => pts.map(p => `${p.x},${p.y}`).join(' ')
@@ -74,19 +76,56 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
   }
 
   // Frame again when what is framed changes (easing there) or the map's size does (at once). With fit-all the focus is
-  // not part of it: bringing a constellation forward dims the others where they are.
-  const fitKey = `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}`
+  // not part of it: bringing a constellation forward dims the others where they are. A fixed map shows the plane,
+  // whatever the stars. Nothing moves when the camera is already there, so no ease runs for nothing.
+  const fitKey = mode === 'fixed' ? 'fixed' : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}`
   const fitted = useRef<{ key: string; w: number; h: number } | null>(null)
+  // The last fit, for a moment: the page's panels may change size because of the same change (a phone's sheet), and
+  // the fit is then done again for them. A gesture ends that moment.
+  const lastFit = useRef<{ at: number; inset: Inset } | null>(null)
+  const targetFor = (sz: Size, ins: Inset) => cameraTarget(mode, all, focus, sz, ins, {
+    margin: sz.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), focusZoom,
+  })
   useLayoutEffect(() => {
     if (!size) return
     const before = fitted.current
     fitted.current = { key: fitKey, w: size.w, h: size.h }
     if (before && before.key === fitKey && before.w === size.w && before.h === size.h) return
-    const target = cameraTarget(mode, all, focus, size, insetRef.current, {
-      margin: size.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), focusZoom,
-    })
+    const target = targetFor(size, insetRef.current)
+    lastFit.current = { at: performance.now(), inset: insetRef.current }
+    if (same(camRef.current, target)) return
     move(target, before && before.key !== fitKey ? 'ease' : 'live')
   }, [fitKey, size]) // all, focus and mode are in fitKey; a new inset alone doesn't frame again (reveal keeps the pick clear)
+  useLayoutEffect(() => {
+    const fit = lastFit.current
+    if (!fit || !size || sameInset(fit.inset, inset)) return
+    if (performance.now() - fit.at > 1000) {
+      lastFit.current = null
+      return
+    }
+    lastFit.current = { at: fit.at, inset }
+    const target = targetFor(size, inset)
+    if (!same(camRef.current, target)) move(target, 'ease')
+  }, [inset])
+
+  // With fit-all, bringing forward a constellation that a zoom or a pan has taken off the screen brings the whole sky
+  // back, so it can be seen. One already on screen leaves the camera where it is.
+  const focusKey = key(focus)
+  const focusSeen = useRef(focusKey)
+  useEffect(() => {
+    if (focusSeen.current === focusKey) return
+    focusSeen.current = focusKey
+    const c = camRef.current
+    if (mode !== 'fit-all' || !focus.length || !c || !size) return
+    const ins = insetRef.current
+    const xs = focus.map(p => p.x)
+    const ys = focus.map(p => p.y)
+    const sx = c.tx + ((Math.min(...xs) + Math.max(...xs)) / 2) * c.z
+    const sy = c.ty + ((Math.min(...ys) + Math.max(...ys)) / 2) * c.z
+    if (sx >= ins.left && sx <= size.w - ins.right && sy >= ins.top && sy <= size.h - ins.bottom) return
+    const target = targetFor(size, ins)
+    if (!same(c, target)) move(target, 'ease')
+  }, [focusKey])
 
   /** Moves the camera as little as needed to bring a point of the plane clear of the page's panels, and `room` pixels
    * round it clear of the zoom control. */
@@ -121,6 +160,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
     const c = camRef.current
     const sz = sizeRef.current
     if (!c || !sz) return
+    lastFit.current = null // his own move: a panel changing size next doesn't frame again over it
     const ins = insetRef.current
     const at = { x: ins.left + (sz.w - ins.left - ins.right) / 2, y: ins.top + (sz.h - ins.top - ins.bottom) / 2 }
     const z = clamp(c.z * factor, limitsRef.current.min, limitsRef.current.max)
@@ -140,6 +180,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
     dragged.current = false
     if (!movable || !camRef.current || (e.pointerType === 'mouse' && e.button !== 0)) return
     if ((e.target as Element).closest('.sm-zoom')) return
+    lastFit.current = null
     const p = local(e)
     const pts = gesture.current?.pts ?? new Map<number, Point>()
     pts.set(e.pointerId, p)
@@ -225,6 +266,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
       const sz = sizeRef.current
       if (!c || !sz) return
       e.preventDefault()
+      lastFit.current = null
       const r = el.getBoundingClientRect()
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sz.h : e.deltaY
       const { min, max } = limitsRef.current
@@ -241,6 +283,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
     return () => {
       el.removeEventListener('wheel', wheel)
       window.clearTimeout(rest)
+      stopMoving()
     }
   }, [movable, rootRef]) // move, startMoving and stopMoving only set state and read refs
 

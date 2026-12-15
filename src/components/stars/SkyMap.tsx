@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
-import { CORE_R, LABEL_R, PLANE, constellationLines, nearestInDirection, ringPx, skyLabels, starAriaLabel } from '../../lib/sky'
-import type { Box, CameraMode, Direction, Inset, LabelMode, LabelType, Point } from '../../lib/sky'
+import { CORE_R, LABEL_R, PLANE, constellationLines, mapKeyTarget, readingOrder, ringPx, skyLabels, starAriaLabel } from '../../lib/sky'
+import type { Box, CameraMode, Inset, LabelMode, LabelType, Point } from '../../lib/sky'
 import { useSize } from '../../lib/hooks'
 import { StarMark } from './Star'
 import { useSkyCamera } from './useSkyCamera'
@@ -11,7 +11,8 @@ import './skymap.css'
 
 // The sky as a map: one SVG of the 1600 x 1000 plane (each constellation's lines and its stars) under a camera
 // (useSkyCamera), and over it a layer of real buttons, one per star, carrying the labels, which keep their size at any
-// zoom and never collide (skyLabels). Tab reaches the map once; the arrow keys go from star to star.
+// zoom and never collide (skyLabels). Tab reaches the map once; the arrow keys go from star to star, and Page Up and
+// Page Down, Home and End through all of them in reading order.
 //
 // Used by the expanded sky, the home window, the phone's hero and the visitors' anonymous sky (no labels, no buttons).
 
@@ -48,7 +49,6 @@ const NO_INSET: Inset = { top: 0, right: 0, bottom: 0, left: 0 }
 const FONT = '"Hanken Grotesk Variable", system-ui, sans-serif'
 const DRAW_ORDER: Stage[] = ['remnant', 'new', 'nova', 'giant', 'dying', 'cooling', 'shining']
 const UNKNOWN_COLOUR = '#a3a8cf'
-const ARROWS: Record<string, Direction> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
 // Label type on a wide map and a narrow one (a phone), in pixels. skymap.css sets the same from these.
 const WIDE: LabelType = { name: 14, nameLine: 17, sub: 12, subLine: 15, maxW: 190, code: 15, codeLine: 19, full: 12.5, fullLine: 16, tagW: 260 }
@@ -192,13 +192,13 @@ export function SkyMap({
     return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid })
   }, [settled, size, labels, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid])
 
-  // Buttons in reading order, constellation by constellation (the focused one first); Tab reaches one of them, the
-  // arrow keys the rest.
+  // Buttons in reading order, constellation by constellation (the focused one first): the order a screen reader reads
+  // them in. Tab reaches one of those in front (`reachable`), the map's keys the rest.
   const order = useMemo(() => {
     const rank = new Map(groups.map((id, i) => [id, id === focusId ? -1 : i]))
     return [...stars].sort((a, b) => (rank.get(a.subjectId) ?? 0) - (rank.get(b.subjectId) ?? 0) || a.y - b.y || a.x - b.x)
   }, [stars, groups, focusId])
-  const reachable = useMemo(() => order.filter(s => focusId == null || s.subjectId === focusId), [order, focusId])
+  const reachable = useMemo(() => readingOrder(stars, groups, focusId), [stars, groups, focusId])
   const [roving, setRoving] = useState<number | null>(null)
   useEffect(() => { if (selected != null) setRoving(selected) }, [selected])
   const inReach = (id: number | null) => id != null && reachable.some(s => s.id === id)
@@ -264,16 +264,17 @@ export function SkyMap({
   // ---------- keys and taps ----------
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const dir = ARROWS[e.key]
     const target = e.target as HTMLElement
-    if (dir && target.classList.contains('sm-star') && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      e.preventDefault()
-      const next = nearestInDirection(reachable, Number(target.dataset.id), dir)
-      if (next != null) {
-        setRoving(next)
-        buttonRefs.current.get(next)?.focus()
+    if (target.classList.contains('sm-star') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const next = mapKeyTarget(reachable, Number(target.dataset.id), e.key)
+      if (next !== undefined) {
+        e.preventDefault()
+        if (next != null) {
+          setRoving(next)
+          buttonRefs.current.get(next)?.focus({ preventScroll: true })
+        }
+        return
       }
-      return
     }
     view.handlers.onKeyDown(e)
   }
@@ -319,7 +320,7 @@ export function SkyMap({
       </div>
       {interactive && (
         <span id={`${uid}-keys`} className="sr-only">
-          {movable ? 'Arrow keys move between stars. Plus and minus zoom.' : 'Arrow keys move between stars.'}
+          {`Arrow keys move between stars. Page Up and Page Down go through them in order, Home and End to the first and last.${movable ? ' Plus and minus zoom.' : ''}`}
         </span>
       )}
       {movable && cam && (

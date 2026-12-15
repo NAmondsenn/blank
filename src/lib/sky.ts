@@ -195,48 +195,76 @@ export function skyLabels(input: {
   const free = { left: inset.left, top: inset.top, right: view.w - inset.right, bottom: view.h - inset.bottom }
   const obstacles: (Box & { stage?: Stage })[] = avoid.map(b => ({ x: (b.x - cam.tx) / z, y: (b.y - cam.ty) / z, w: b.w / z, h: b.h / z }))
 
+  // Every shown star's bright middle, which names keep clear of, and labels as urgency allows (below).
+  const cores: (Box & { stage?: Stage })[] = []
+  for (const s of stars) {
+    if (!shown(s.subjectId)) continue
+    const stage = s.star.stage
+    // The picked star's ring is kept clear by every label; any other star's middle by labels as urgent or less.
+    if (s.id === selected) {
+      const c = ringPx(stage, z) / z
+      cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c })
+    } else {
+      const c = Math.max(CORE_R[stage], 6 / z)
+      cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c, stage })
+    }
+  }
+
   const nameBoxes: Box[] = []
   for (const sub of subjects) {
     if (!shown(sub.id)) continue
     const own = stars.filter(s => s.subjectId === sub.id)
     let left: number
     let top: number
+    let right: number
+    let bottom: number
     if (own.length) {
       left = Math.min(...own.map(s => s.x - LABEL_R[s.star.stage]))
       top = Math.min(...own.map(s => s.y - LABEL_R[s.star.stage]))
+      right = Math.max(...own.map(s => s.x + LABEL_R[s.star.stage]))
+      bottom = Math.max(...own.map(s => s.y + LABEL_R[s.star.stage]))
     } else if (sub.sky && sub.sky.r) {
       left = sub.sky.cx - sub.sky.r * 0.6
       top = sub.sky.cy - sub.sky.r * 0.6
+      right = sub.sky.cx + sub.sky.r * 0.6
+      bottom = sub.sky.cy + sub.sky.r * 0.6
     } else continue
     const h = type.codeLine + (sub.name ? type.fullLine : 0)
-    const y = top - 6 / z
-    const sx = cam.tx + left * z
-    const sy = cam.ty + y * z
-    if (sx < free.left - 4 || sy - h < free.top || sy > free.bottom) continue
-    const natural = Math.ceil(Math.max(measure(sub.code, 700, type.code), sub.name ? measure(sub.name, 500, type.full) : 0)) + 4
-    const room = free.right - sx - 4
-    if (room < Math.min(NAME_MIN_W, natural)) continue // too little room to read even the start of it
-    const w = Math.min(type.tagW, room, natural)
-    const box = { x: left, y: y - h / z, w: w / z, h: h / z }
-    if (nameBoxes.some(o => hits(o, box)) || obstacles.some(o => hits(o, box))) continue
-    nameBoxes.push(box)
-    names.push({ id: sub.id, x: left, y, w, code: sub.code, name: sub.name, colour: readableColour(sub.colour) })
+    const codeW = measure(sub.code, 700, type.code)
+    const natural = Math.ceil(Math.max(codeW, sub.name ? measure(sub.name, 500, type.full) : 0)) + 4
+    // Above and left of its stars; else above and right, below and left, below and right: the first clear of other
+    // names, of every star's middle and of the avoid boxes, inside the open sky, with room to read it.
+    const corners: [number, number, boolean][] = [[left, top - 6 / z, false], [right, top - 6 / z, true], [left, bottom + 6 / z + h / z, false], [right, bottom + 6 / z + h / z, true]]
+    for (const [cornerX, y, alignRight] of corners) {
+      const sy = cam.ty + y * z
+      if (sy - h < free.top || sy > free.bottom) continue
+      let x: number
+      let w: number
+      if (alignRight) {
+        const ex = cam.tx + cornerX * z
+        w = Math.min(type.tagW, natural, ex - free.left)
+        if (ex > free.right || w < Math.min(natural, codeW)) continue
+        x = cornerX - w / z
+      } else {
+        const sx = cam.tx + cornerX * z
+        const room = free.right - sx - 4
+        // A module code with its own name waits until the code fits whole; a name that is all code is cut short.
+        if (sx < free.left - 4 || room < (sub.name ? codeW : Math.min(NAME_MIN_W, natural))) continue
+        w = Math.min(type.tagW, room, natural)
+        x = cornerX
+      }
+      const box = { x, y: y - h / z, w: w / z, h: h / z }
+      if (nameBoxes.some(o => hits(o, box)) || obstacles.some(o => hits(o, box)) || cores.some(o => hits(o, box))) continue
+      nameBoxes.push(box)
+      names.push({ id: sub.id, x, y, w, code: sub.code, name: sub.name, colour: readableColour(sub.colour) })
+      break
+    }
   }
-  obstacles.push(...nameBoxes)
+  obstacles.push(...nameBoxes, ...cores)
 
   const items: (LabelItem & { lines: number; sub: string })[] = []
   for (const s of stars) {
     const stage = s.star.stage
-    if (shown(s.subjectId)) {
-      // The picked star's ring is kept clear by every label; any other star's middle by labels as urgent or less.
-      if (s.id === selected) {
-        const c = ringPx(stage, z) / z
-        obstacles.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c })
-      } else {
-        const c = Math.max(CORE_R[stage], 6 / z)
-        obstacles.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c, stage })
-      }
-    }
     const named = s.id === selected || (shown(s.subjectId) && (mode === 'urgent' ? stage === 'dying' || stage === 'nova' : mode === 'all' || focus != null))
     if (!named) continue
     const sub = stage === 'dying' || stage === 'nova' ? countdownText(s.star, now, { short: true }) : ''
@@ -317,12 +345,13 @@ export function cameraTarget(mode: CameraMode, all: readonly Point[], focus: rea
   if (mode === 'fit-all' || !focus.length) return whole
   const cap = opts.focusZoom ? opts.focusZoom * whole.z : Infinity
   const cam = frame(focus, view, inset, { margin: opts.margin, maxZ: Math.min(opts.maxZ ?? Infinity, cap) })
-  return keepInSky(cam, all, view, inset ?? NO_INSET, opts.margin ?? 0)
+  // What is framed counts as sky too: an empty constellation's region can lie past every star.
+  return keepInSky(cam, [...all, ...focus], view, inset ?? NO_INSET, opts.margin ?? 0)
 }
 
-/** The camera slid, along each side, as little as needed for the screen (less the inset) to show the sky's stars (and
- * the margin round them) rather than the empty space past them; where the whole sky fits that way, it sits in the
- * middle. What was framed stays in view, as it lies within the sky. */
+/** The camera slid, along each side, as little as needed for the screen (less the inset) to show the sky (these points
+ * and the margin round them) rather than the empty space past it; where all of it fits that way, it sits in the middle.
+ * Points the camera framed stay in view, as they lie within it. */
 function keepInSky(cam: Camera, all: readonly Point[], view: Size, inset: Inset, margin: number): Camera {
   if (!all.length) return cam
   const m = margin / cam.z
@@ -344,25 +373,55 @@ function keepInSky(cam: Camera, all: readonly Point[], view: Size, inset: Inset,
   }
 }
 
+/** The order the map's stars are read in: the constellation in front alone, top to bottom and left to right; with
+ * none in front, constellation by constellation (in `subjects` order), each top to bottom. Tab lands on the first. */
+export function readingOrder<T extends { id: number; subjectId: number; x: number; y: number }>(stars: readonly T[], subjects: readonly number[], focus: number | null): T[] {
+  const rank = new Map(subjects.map((id, i) => [id, i]))
+  const last = subjects.length
+  const pool = focus == null ? stars : stars.filter(s => s.subjectId === focus)
+  return [...pool].sort((a, b) => (rank.get(a.subjectId) ?? last) - (rank.get(b.subjectId) ?? last) || a.y - b.y || a.x - b.x)
+}
+
 export type Direction = 'up' | 'down' | 'left' | 'right'
 const AHEAD: Record<Direction, Point> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }
 
-/** The star an arrow key moves to from star `from`: of those that way, the one nearest along the arrow with any
- * sideways distance counting double, so the straightest wins a tie. null when there is none that way. */
+/** The star an arrow key moves to from star `from`: the nearest that way, counting distance along the arrow plus twice
+ * the distance across it, from those within 45 degrees of the arrow if there are any, else from all that way. null when
+ * there is none that way. Arrows can't promise to reach every star of every sky: mapKeyTarget adds a way that does. */
 export function nearestInDirection(stars: readonly { id: number; x: number; y: number }[], from: number, dir: Direction): number | null {
   const start = stars.find(s => s.id === from)
   if (!start) return null
   const d = AHEAD[dir]
-  let best: { id: number; score: number } | null = null
+  let cone: { id: number; score: number } | null = null
+  let wide: { id: number; score: number } | null = null
   for (const s of stars) {
     const vx = s.x - start.x
     const vy = s.y - start.y
     const along = vx * d.x + vy * d.y
     if (s.id === from || along <= 0) continue
-    const score = along + 2 * Math.abs(vx * d.y - vy * d.x)
-    if (!best || score < best.score) best = { id: s.id, score }
+    const across = Math.abs(vx * d.y - vy * d.x)
+    const score = along + 2 * across
+    if (across <= along && (!cone || score < cone.score)) cone = { id: s.id, score }
+    if (!wide || score < wide.score) wide = { id: s.id, score }
   }
-  return best ? best.id : null
+  return (cone ?? wide)?.id ?? null
+}
+
+const KEY_DIRECTION = new Map<string, Direction>([['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'left'], ['ArrowRight', 'right']])
+
+/** Where a key moves the map's focus from star `from`, `order` being the stars it can reach in reading order: an arrow
+ * to the nearest star that way; Page Down and Page Up to the next and previous in the order, and Home and End to its
+ * first and last, which between them reach every star. null for one of these keys with nowhere to go; undefined for any
+ * other key, which isn't the map's. */
+export function mapKeyTarget(order: readonly { id: number; x: number; y: number }[], from: number, key: string): number | null | undefined {
+  const dir = KEY_DIRECTION.get(key)
+  if (dir) return nearestInDirection(order, from, dir)
+  const i = order.findIndex(s => s.id === from)
+  if (key === 'Home') return order.length ? order[0].id : null
+  if (key === 'End') return order.length ? order[order.length - 1].id : null
+  if (key === 'PageDown') return i >= 0 && i < order.length - 1 ? order[i + 1].id : null
+  if (key === 'PageUp') return i > 0 ? order[i - 1].id : null
+  return undefined
 }
 
 // ---------- words ----------
@@ -466,6 +525,24 @@ export function skyCountText(topics: number, constellations: number): string {
 /** A star button's name for a screen reader: "Bellman-Ford, dying, goes supernova in 2 days". */
 export function starAriaLabel(name: string, star: StarState, now: number): string {
   return [name, stageLabel(star.stage).toLowerCase(), countdownText(star, now, { short: true })].filter(Boolean).join(', ')
+}
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+/** What a screen reader hears when the map's view changes: the picked star (its stage, said once, and its countdown),
+ * the constellation in front with its counts, or the whole sky. Each sentence ends with one full stop. */
+export function viewAnnouncement(picked: { name: string; star: StarState } | null, subject: { id: number; code: string; name: string } | null,
+  stars: readonly { subjectId: number; star: StarState }[], now: number): string {
+  if (picked) {
+    const stage = stageLabel(picked.star.stage)
+    const said = sentence(countdownText(picked.star, now))
+    return said.startsWith(stage) ? `${picked.name}: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : `${picked.name}: ${stage.toLowerCase()}. ${said}`
+  }
+  if (subject) {
+    const counts = countsText(skyCounts(stars.filter(s => s.subjectId === subject.id)))
+    return `Showing ${subject.name ? `${subject.code} ${subject.name}` : subject.code}. ${sentence(counts || 'No stars here yet')}`
+  }
+  return 'Showing all constellations.'
 }
 
 // ---------- a constellation's health ----------

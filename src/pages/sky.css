@@ -2,7 +2,7 @@
    left, the constellations top middle, the card on the right, the key bottom left. On a phone the chips run across
    the top and the card is a sheet over the bottom of the map. */
 
-.sky { position: fixed; inset: 0; z-index: 1; overflow: hidden; }
+.sky { position: fixed; inset: 0; z-index: 1; overflow: hidden; overflow: clip; }
 
 .sky-top { position: absolute; left: 28px; top: 24px; z-index: 3; display: flex; align-items: center; gap: 16px; }
 .sky-back { padding: 0 16px 0 12px; }

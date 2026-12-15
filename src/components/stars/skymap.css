@@ -14,6 +14,7 @@
   inset: 0;
   isolation: isolate;
   overflow: hidden;
+  overflow: clip; /* not a box that scrolls: focusing a star off screen mustn't shift the map */
   outline: none;
   user-select: none;
   -webkit-user-select: none;
@@ -79,7 +80,21 @@
 }
 div.sm-star { pointer-events: none; }
 .sm-star[aria-current] { z-index: 2; }
-.sm-star:focus-visible { outline: 2px solid #fff; outline-offset: 2px; z-index: 3; }
+/* Keyboard focus: a white ring round the star's middle, inside its label's clearance, so it never cuts the label. */
+.sm-star:focus-visible { outline: none; z-index: 3; }
+.sm-star:focus-visible::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(2 * max(6px, var(--r) * var(--cam-z) * 1px + 1px));
+  height: calc(2 * max(6px, var(--r) * var(--cam-z) * 1px + 1px));
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(5, 6, 26, 0.75);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
 .sm-star[data-stage='cooling'] { --ink: #ffe7b5; }
 .sm-star[data-stage='giant'] { --ink: #ffb48a; }
 .sm-star[data-stage='dying'] { --ink: #ff8f6b; }

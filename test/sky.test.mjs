@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
-  cameraTarget, nearestInDirection, skyLabels,
+  cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement,
 } from '../src/lib/sky.ts'
+import { placeStar, subjectSlot } from '../server/sky.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 
 process.env.TZ = 'Europe/London'
@@ -226,10 +227,14 @@ test('while one constellation is in focus only its name shows, and only its star
   assert.deepEqual([...labels.keys()], [21])
 })
 
-test('a name that would sit under the page\'s panels is left out', () => {
+test("a name that would sit under the page's panels goes below its stars instead, or waits when there is no room", () => {
   const args = { subjects: [subject(1, 'CSC2032', 'Algorithms')], stars: [placed(11, 1, 300, 330, 'shining')] }
-  assert.equal(layoutOf(args).names.length, 1)
-  assert.equal(layoutOf({ ...args, inset: { top: 320, right: 0, bottom: 0, left: 0 } }).names.length, 0)
+  assert.equal(layoutOf(args).names[0].y, 298)
+  // Under a panel 320 deep, above is taken: below and left of its star, 6 clear (330 + 26 + 6, then its 35 high).
+  const below = layoutOf({ ...args, inset: { top: 320, right: 0, bottom: 0, left: 0 } }).names
+  assert.deepEqual([below[0].x, below[0].y], [274, 397])
+  // With panels above and below leaving 60 px between them, there is no room for it anywhere.
+  assert.equal(layoutOf({ ...args, inset: { top: 320, right: 0, bottom: 620, left: 0 } }).names.length, 0)
 })
 
 test('a long name is cut short to the room it has, never dropped; with almost no room it waits', () => {
@@ -243,10 +248,58 @@ test('a long name is cut short to the room it has, never dropped; with almost no
   assert.equal(none.names.length, 0)
 })
 
-test('two constellation names never overlap: the later waits', () => {
+test('a module code with its own name waits for room; a name with no module code is cut short instead', () => {
+  const coded = [subject(1, 'CSC2032', 'Algorithms')]
+  // Room for the code (52.5 at 15 px) but not all of the name: shown, the name cut.
+  const near = layoutOf({ subjects: coded, stars: [placed(11, 1, 1560, 400, 'shining')] })
+  assert.equal(near.names[0].w, 1600 - (1560 - 26) - 4)
+  // Less room than the code: it waits, never "CS..." on its own.
+  assert.equal(layoutOf({ subjects: coded, stars: [placed(11, 1, 1575, 400, 'shining')] }).names.length, 0)
+  // The same room for a name that is all code: cut short.
+  const plain = layoutOf({ subjects: [subject(1, 'Philosophy of Mind', '')], stars: [placed(11, 1, 1575, 400, 'shining')] })
+  assert.equal(plain.names[0].w, 1600 - (1575 - 26) - 4)
+})
+
+test("a constellation's name keeps clear of stars, moving to another corner of its stars when one is in the way", () => {
+  const subjects = [subject(1, 'CSC2032', ''), subject(2, 'CSC2031', '', { sky: { cx: 300, cy: 200, r: 100 } })]
+  const own = [placed(11, 1, 300, 330, 'shining'), placed(12, 1, 500, 330, 'shining')]
+  // Alone, the name sits above and left of its stars.
+  assert.equal(layoutOf({ subjects: subjects.slice(0, 1), stars: own }).names[0].x, 274)
+  // A star of the other constellation right where it would go: it moves above and right (526 less its 57).
+  const { names } = layoutOf({ subjects, stars: [...own, placed(21, 2, 300, 288, 'shining')] })
+  const name = names.find(n => n.id === 1)
+  assert.equal(name.x, 526 - 57)
+  assert.equal(name.y, 298)
+})
+
+test("across random skies no constellation name covers a star's bright middle", () => {
+  const rnd = seeded(31)
+  const stages = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
+  for (let trial = 0; trial < 200; trial++) {
+    const subjects = Array.from({ length: 1 + Math.floor(rnd() * 6) }, (_, i) => subject(i + 1, `CSC20${i}${i}`, rnd() < 0.5 ? 'Some module name' : ''))
+    const stars = Array.from({ length: 5 + Math.floor(rnd() * 50) }, (_, i) => placed(100 + i, 1 + Math.floor(rnd() * subjects.length),
+      80 + rnd() * 1440, 80 + rnd() * 840, stages[Math.floor(rnd() * stages.length)], { daysLeft: 3, life: 0.1, novaAt: NOW - HOUR }))
+    const z = 0.4 + rnd() * 1.2
+    const { names } = layoutOf({ subjects, stars, cam: { tx: 0, ty: 0, z }, view: { w: 1600 * z, h: 1000 * z } })
+    for (const n of names) {
+      const h = TYPE.codeLine + (subjects.find(s => s.id === n.id).name ? TYPE.fullLine : 0)
+      const box = { x: n.x, y: n.y - h / z, w: n.w / z, h: h / z }
+      for (const s of stars) {
+        const c = Math.max(CORE_R[s.star.stage], 6 / z)
+        assert.ok(!overlaps(box, { x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c }), `trial ${trial}: name ${n.id} covers star ${s.id}`)
+      }
+    }
+  }
+})
+
+test('two constellation names never overlap: the later moves to another corner of its stars', () => {
   const stars = [placed(11, 1, 300, 330, 'shining'), placed(21, 2, 320, 340, 'shining')]
   const { names } = layoutOf({ subjects: [subject(1, 'CSC2032', 'Algorithms'), subject(2, 'CSC2031', 'Security')], stars })
-  assert.deepEqual(names.map(n => n.id), [1])
+  assert.deepEqual(names.map(n => n.id), [1, 2])
+  // Above it on either side is the first name: below and left, 6 clear of its star (340 + 26 + 6, then 35 high).
+  assert.deepEqual([names[1].x, names[1].y], [294, 407])
+  const box = n => ({ x: n.x, y: n.y - 35, w: n.w, h: 35 })
+  assert.ok(!overlaps(box(names[0]), box(names[1])))
 })
 
 test("stars' labels keep clear of constellation names and of the boxes they are told to avoid", () => {
@@ -388,6 +441,44 @@ test('fit-focus shows the sky round the focus rather than empty space past its e
   near(mid.tx + 800 * mid.z, 195, 1e-9)
 })
 
+test("on a phone an empty constellation's region stays in view, though it lies past every star", () => {
+  // The review's case: stars only in the first region; in front, the second subject's region, with no stars yet.
+  const view = { w: 390, h: 780 }
+  const inset = { top: 126, right: 8, bottom: 218, left: 8 }
+  const all = [[250, 420], [330, 330], [420, 470], [560, 600], [700, 520], [380, 700], [520, 760], [640, 380]].map(([x, y]) => ({ x, y }))
+  for (const region of [{ cx: 1180, cy: 300, r: 280 }, { cx: 1510, cy: 100, r: 120 }]) {
+    const focus = [{ x: region.cx - region.r * 0.6, y: region.cy - region.r * 0.6 }, { x: region.cx + region.r * 0.6, y: region.cy + region.r * 0.6 }]
+    const cam = cameraTarget('fit-focus', all, focus, view, inset, { margin: 28, maxZ: 1.1, focusZoom: 1.5 })
+    for (const p of [...focus, { x: region.cx, y: region.cy }]) {
+      const sx = cam.tx + p.x * cam.z
+      const sy = cam.ty + p.y * cam.z
+      assert.ok(sx >= inset.left - 1e-6 && sx <= view.w - inset.right + 1e-6 && sy >= inset.top - 1e-6 && sy <= view.h - inset.bottom + 1e-6,
+        `region at ${region.cx},${region.cy}: ${p.x},${p.y} lands at ${sx.toFixed(0)},${sy.toFixed(0)}`)
+    }
+  }
+})
+
+test('fit-focus keeps what it frames in view, whatever the sky, the focus and the screen', () => {
+  const rnd = seeded(77)
+  for (let trial = 0; trial < 1500; trial++) {
+    const all = Array.from({ length: 1 + Math.floor(rnd() * 40) }, () => ({ x: 60 + rnd() * 1480, y: 60 + rnd() * 880 }))
+    // Either some of the sky's stars, or a region anywhere on the plane (a constellation with none yet).
+    const focus = rnd() < 0.5
+      ? all.filter(() => rnd() < 0.3).slice(0, 12)
+      : (() => { const cx = rnd() * 1600, cy = rnd() * 1000, r = 80 + rnd() * 250; return [{ x: cx - r * 0.6, y: cy - r * 0.6 }, { x: cx + r * 0.6, y: cy + r * 0.6 }] })()
+    if (!focus.length) continue
+    const view = { w: 320 + rnd() * 1200, h: 480 + rnd() * 500 }
+    const inset = { top: rnd() * view.h * 0.2, right: rnd() * view.w * 0.25, bottom: rnd() * view.h * 0.3, left: rnd() * 30 }
+    const cam = cameraTarget('fit-focus', all, focus, view, inset, { margin: rnd() * 60, maxZ: 1.1, focusZoom: 1 + rnd() * 2 })
+    for (const p of focus) {
+      const sx = cam.tx + p.x * cam.z
+      const sy = cam.ty + p.y * cam.z
+      assert.ok(sx >= inset.left - 1e-6 && sx <= view.w - inset.right + 1e-6 && sy >= inset.top - 1e-6 && sy <= view.h - inset.bottom + 1e-6,
+        `trial ${trial}: ${p.x.toFixed(0)},${p.y.toFixed(0)} lands at ${sx.toFixed(1)},${sy.toFixed(1)}`)
+    }
+  }
+})
+
 test('arrow keys go to the nearest star that way, the straightest first', () => {
   const stars = [[1, 500, 500], [2, 600, 500], [3, 560, 420], [4, 400, 520], [5, 520, 640], [6, 900, 510]].map(([id, x, y]) => ({ id, x, y }))
   // 2 and 3 are both 100 away from 1, but 2 is straight to the right.
@@ -397,6 +488,63 @@ test('arrow keys go to the nearest star that way, the straightest first', () => 
   assert.equal(nearestInDirection(stars, 1, 'down'), 5)
   assert.equal(nearestInDirection(stars, 6, 'right'), null)
   assert.equal(nearestInDirection(stars, 99, 'right'), null)
+})
+
+test('a star barely ahead but far to the side is not that way: the nearest in a 45-degree cone wins', () => {
+  // 2 is 10 ahead and 20 to the side: outside the cone, though nearer. 3 is straight ahead.
+  const stars = [[1, 500, 500], [2, 510, 520], [3, 700, 500]].map(([id, x, y]) => ({ id, x, y }))
+  assert.equal(nearestInDirection(stars, 1, 'right'), 3)
+  // With nothing in the cone, the nearest anywhere that way.
+  assert.equal(nearestInDirection(stars.slice(0, 2), 1, 'right'), 2)
+})
+
+test('the reading order: the constellation in front alone, top to bottom; else constellation by constellation', () => {
+  const stars = [[1, 1, 500, 400], [2, 2, 100, 100], [3, 1, 200, 300], [4, 2, 50, 100], [5, 1, 900, 300]].map(([id, subjectId, x, y]) => ({ id, subjectId, x, y }))
+  assert.deepEqual(readingOrder(stars, [2, 1], null).map(s => s.id), [4, 2, 3, 5, 1])
+  assert.deepEqual(readingOrder(stars, [2, 1], 1).map(s => s.id), [3, 5, 1])
+})
+
+test("the map's keys: arrows by direction, Page Down and Page Up through the reading order, Home and End to its ends", () => {
+  const order = [{ id: 5, x: 100, y: 100 }, { id: 3, x: 300, y: 120 }, { id: 9, x: 200, y: 400 }]
+  assert.equal(mapKeyTarget(order, 3, 'PageDown'), 9)
+  assert.equal(mapKeyTarget(order, 3, 'PageUp'), 5)
+  assert.equal(mapKeyTarget(order, 9, 'PageDown'), null)
+  assert.equal(mapKeyTarget(order, 5, 'PageUp'), null)
+  assert.equal(mapKeyTarget(order, 3, 'Home'), 5)
+  assert.equal(mapKeyTarget(order, 3, 'End'), 9)
+  assert.equal(mapKeyTarget(order, 5, 'ArrowRight'), 3)
+  assert.equal(mapKeyTarget(order, 9, 'ArrowUp'), 3)
+  assert.equal(mapKeyTarget(order, 5, 'Enter'), undefined) // not the map's to handle
+})
+
+test("every star is reachable from the map's one Tab stop, on skies placed as the server places them", () => {
+  const KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']
+  const unreached = order => {
+    const seen = new Set([order[0].id])
+    const queue = [order[0].id]
+    while (queue.length) {
+      const id = queue.shift()
+      for (const key of KEYS) {
+        const next = mapKeyTarget(order, id, key)
+        if (next != null && !seen.has(next)) { seen.add(next); queue.push(next) }
+      }
+    }
+    return order.filter(s => !seen.has(s.id)).length
+  }
+  for (const [subjects, per] of [[3, 10], [3, 20], [9, 10], [1, 60]]) {
+    for (let seed = 1; seed <= 8; seed++) {
+      const stars = []
+      for (let i = 0; i < subjects; i++) {
+        for (let k = 0; k < per; k++) {
+          const p = placeStar(subjectSlot(i), stars, seed * 7919 + stars.length + 1)
+          stars.push({ id: stars.length + 1, subjectId: i, x: p.x, y: p.y })
+        }
+      }
+      const ids = Array.from({ length: subjects }, (_, i) => i)
+      assert.equal(unreached(readingOrder(stars, ids, null)), 0, `${subjects} x ${per}, seed ${seed}: the whole sky`)
+      for (const focus of ids) assert.equal(unreached(readingOrder(stars, ids, focus)), 0, `${subjects} x ${per}, seed ${seed}: constellation ${focus}`)
+    }
+  }
 })
 
 // ---------- words ----------
@@ -473,6 +621,20 @@ test("the sky's size in words, as the mockup counts it", () => {
   assert.equal(skyCountText(28, 3), '28 topics in 3 constellations')
   assert.equal(skyCountText(1, 1), '1 topic in 1 constellation')
   assert.equal(skyCountText(0, 0), 'No topics yet')
+})
+
+test('what a screen reader hears as the view changes, one full stop to each sentence', () => {
+  const heaps = { ...skyStar(1, 'new'), name: 'Heaps' }
+  // Its countdown already says its stage: said once.
+  assert.equal(viewAnnouncement(heaps, null, [heaps], NOW), 'Heaps: not lit yet. Test it once to light it.')
+  const flow = { ...skyStar(2, 'remnant', { novaAt: NOW - 9 * DAY }), name: 'Network flow' }
+  assert.equal(viewAnnouncement(flow, null, [flow], NOW), 'Network flow: remnant. Went supernova 9 days ago. Fading.')
+  const bf = { ...skyStar(3, 'dying', { daysLeft: 2, life: 0.1 }), name: 'Bellman-Ford' }
+  assert.equal(viewAnnouncement(bf, null, [bf], NOW), 'Bellman-Ford: dying. Goes supernova in about 2 days.')
+  const sub = { id: 1, code: 'CSC2032', name: 'Algorithms', colour: '#45e6cf', examDate: null, gone: false, sky: { cx: 0, cy: 0, r: 1 } }
+  assert.equal(viewAnnouncement(null, sub, [bf, heaps], NOW), 'Showing CSC2032 Algorithms. 1 in trouble, 1 not lit.')
+  assert.equal(viewAnnouncement(null, { ...sub, name: '' }, [], NOW), 'Showing CSC2032. No stars here yet.')
+  assert.equal(viewAnnouncement(null, null, [bf], NOW), 'Showing all constellations.')
 })
 
 test('a constellation counted as bright, in trouble, lost and not lit, in words without the empty parts', () => {

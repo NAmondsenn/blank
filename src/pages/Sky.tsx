@@ -4,7 +4,7 @@ import { ChevronLeft } from 'lucide-react'
 import { api } from '../lib/api'
 import { Link, navigate, query } from '../lib/router'
 import { useMedia } from '../lib/hooks'
-import { countdownText, countsText, skyCountText, skyCounts, stageLabel } from '../lib/sky'
+import { skyCountText, stageLabel, viewAnnouncement } from '../lib/sky'
 import type { Inset } from '../lib/sky'
 import type { SkyData, Stage } from '../lib/types'
 import { MilkyWay } from '../components/stars/MilkyWay'
@@ -15,14 +15,14 @@ import './sky.css'
 
 // The whole sky (stars-sky): every topic a star, a constellation for each subject, the Milky Way behind them. The address
 // holds what is shown (?subject= brings one constellation forward, ?star= picks a star), so Tonight's lists can open the
-// sky on either. Bringing a constellation forward shadows the others out where they are (his note 3, ruling R20): on a
-// wide screen the camera stays; on a phone it centres the constellation but stays far enough out for its neighbours to
-// show. Beside the map a card says what the picked star, the constellation or the whole sky needs; on a phone the card is
-// a sheet over the bottom of the map.
+// sky on either. Bringing a constellation forward shadows the others out where they are (his note 3, rulings R20 and
+// R20b): from 1100 px wide the camera stays; narrower, it frames the constellation but stays far enough out for its
+// neighbours to show. Beside the map a card says what the picked star, the constellation or the whole sky needs; on a
+// phone the card is a sheet over the bottom of the map.
 
 const KEY: Stage[] = ['shining', 'cooling', 'giant', 'dying', 'nova', 'remnant', 'new']
-/** On a phone, how much closer than the whole sky the camera may go to frame a constellation. */
-const PHONE_FOCUS_ZOOM = 1.5
+/** Below 1100 px, how much closer than the whole sky the camera may go to frame a constellation. */
+const FOCUS_ZOOM = 1.5
 const sameInset = (a: Inset | null, b: Inset) => !!a && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
 
 type FocusAfter = { to: 'card' } | { to: 'star'; id: number } | null
@@ -35,6 +35,7 @@ export function SkyPage({ path }: { path: string }) {
   const [error, setError] = useState('')
   const loadedAt = useRef(0)
   const phone = useMedia('(max-width: 760px)')
+  const wide = useMedia('(min-width: 1100px)')
   const [sheetOpen, setSheetOpen] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
   const pageRef = useRef<HTMLElement>(null)
@@ -100,8 +101,11 @@ export function SkyPage({ path }: { path: string }) {
     const next = focusAfter.current
     if (!next) return
     focusAfter.current = null
-    if (next.to === 'card') headingRef.current?.focus()
-    else pageRef.current?.querySelector<HTMLElement>(`.sm-star[data-id="${next.id}"]`)?.focus()
+    // Focus never scrolls the map or the page; the card shows its top, where the heading is.
+    if (next.to === 'card') {
+      if (cardRef.current) cardRef.current.scrollTop = 0
+      headingRef.current?.focus({ preventScroll: true })
+    } else pageRef.current?.querySelector<HTMLElement>(`.sm-star[data-id="${next.id}"]`)?.focus({ preventScroll: true })
   }, [starParam, focus])
 
   useEffect(() => { setSheetOpen(false) }, [starParam, focus])
@@ -187,11 +191,7 @@ export function SkyPage({ path }: { path: string }) {
   } else card = <SkyCard stars={stars} now={now} onPick={pickFromCard} headingRef={headingRef} />
 
   // What a screen reader hears when the view changes (the map's buttons and the card say the rest).
-  const announce = picked
-    ? `${picked.name}: ${stageLabel(picked.star.stage).toLowerCase()}. ${countdownText(picked.star, now)}.`
-    : focusSubject
-      ? `Showing ${focusSubject.name ? `${focusSubject.code} ${focusSubject.name}` : focusSubject.code}. ${countsText(skyCounts(stars.filter(s => s.subjectId === focusSubject.id))) || 'No stars here yet'}.`
-      : data ? 'Showing all constellations.' : ''
+  const announce = data ? viewAnnouncement(picked, focusSubject ?? null, stars, now) : ''
 
   const zoomAt = phone && inset ? ({ '--sm-zoom-bottom': `${inset.bottom + 4}px`, '--sm-zoom-right': '12px' } as CSSProperties) : undefined
 
@@ -225,8 +225,8 @@ export function SkyPage({ path }: { path: string }) {
           focus={focus}
           selected={picked?.id ?? null}
           labels="all"
-          camera={phone ? 'fit-focus' : 'fit-all'}
-          focusZoom={PHONE_FOCUS_ZOOM}
+          camera={wide ? 'fit-all' : 'fit-focus'}
+          focusZoom={FOCUS_ZOOM}
           onPick={pick}
           onBackground={() => close(false)}
           inset={inset}
