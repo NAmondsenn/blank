@@ -64,6 +64,14 @@ test('the code is swapped with the key, the code and the verifier, and comes bac
   assert.deepEqual(again.body, { error: 'invalid_code' })
 })
 
+test('an address given with trailing slashes is called without doubling them', async () => {
+  const rig = await setup()
+  const grant = await grantFor(rig)
+  const slashed = tidalClient({ url: `${rig.fake.url}///`, appKey: APP_KEY })
+  assert.equal((await slashed.account(grant)).status, 200)
+  assert.equal(rig.fake.seen.at(-1).path, '/internal/account')
+})
+
 test('the account check sends the key and the grant', async () => {
   const rig = await setup({ status: 'pending' })
   const grant = await grantFor(rig)

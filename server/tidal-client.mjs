@@ -4,6 +4,8 @@
 // "Tidal said no" from "Tidal is down" and act on the first only. What comes back is checked by the caller, like
 // anything a browser sends.
 
+import { trimSlashes } from './config.mjs'
+
 const REASONS = ['revoked', 'declined', 'deleted']
 // The largest reply read; anything bigger is not a reply Blank can use, and its body is left out.
 const MAX_REPLY = 2_000_000
@@ -30,7 +32,7 @@ async function textOf(res, limit) {
  *   carrying on without the timer is better than a slow page.
  */
 export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 2_000 }) {
-  const base = String(url).replace(/\/+$/, '')
+  const base = trimSlashes(url)
 
   async function call(method, path, { grant, body, key = true, timeout = timeoutMs } = {}) {
     const headers = {}

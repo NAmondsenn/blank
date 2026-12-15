@@ -76,6 +76,34 @@ test('sameOrigin refuses a sibling subdomain, a longer name and another port', (
   assert.equal(sameOrigin(req({ ...secure, origin: '' })), false)
 })
 
+/** The quickest of five runs of `fn`, in milliseconds: one run's time can be stretched by a busy machine, five can't all be. */
+function quickest(fn) {
+  let best = Infinity
+  for (let i = 0; i < 5; i++) {
+    const began = process.hrtime.bigint()
+    fn()
+    best = Math.min(best, Number(process.hrtime.bigint() - began) / 1e6)
+  }
+  return best
+}
+
+test('cookiesOf takes time in step with the header: long runs of spaces, tabs or name characters parse at once', () => {
+  // A strip that retried a run of spaces from every position took about 0.24 s on the first of these, holding the server.
+  for (const cookie of [
+    `x${' '.repeat(16_000)}x`,
+    `x${'\t'.repeat(16_000)}x`,
+    `a=1; x${' \t'.repeat(8_000)}=y; b=2`,
+    `${'a'.repeat(16_000)} `,
+    `${'a'.repeat(16_000)}\u00a0=1`,
+    `${'; '.repeat(8_000)}a=1`,
+  ]) {
+    const took = quickest(() => cookiesOf(req({ cookie })))
+    assert.ok(took < 50, `${JSON.stringify(cookie.slice(0, 12))}... took ${took.toFixed(1)} ms`)
+  }
+  // And the strip is still the exact one: the spaces inside are kept, so that name is not a token and is skipped.
+  assert.deepEqual([...cookiesOf(req({ cookie: `a=1; x${' '.repeat(10)}x=2; b=3` }))], [['a', '1'], ['b', '3']])
+})
+
 test('rateLimit allows max takes per key in a window, then again after it', () => {
   const limit = rateLimit({ windowMs: 1000, max: 2 })
   assert.equal(limit.take('a', 0), true)
@@ -84,6 +112,16 @@ test('rateLimit allows max takes per key in a window, then again after it', () =
   assert.equal(limit.take('b', 20), true)
   assert.equal(limit.take('a', 1005), true)
   assert.equal(limit.take('a', 1006), false)
+})
+
+test('rateLimit can say whether there is room without using any', () => {
+  const limit = rateLimit({ windowMs: 1000, max: 2 })
+  for (let i = 0; i < 5; i++) assert.equal(limit.room('a', 0), true)
+  assert.equal(limit.take('a', 0), true)
+  assert.equal(limit.take('a', 1), true, 'asking used nothing')
+  assert.equal(limit.room('a', 2), false)
+  assert.equal(limit.room('b', 2), true)
+  assert.equal(limit.room('a', 1001), true, 'the first take has left the window')
 })
 
 /** A request as addressOf sees it: the peer, this server's own address on that connection, and the headers. */

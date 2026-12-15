@@ -52,6 +52,16 @@ test('given, each setting is used, and addresses lose their trailing slashes', (
   assert.equal(readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_PREVIEW: '0' }).preview, false)
 })
 
+test('an address with a long run of slashes inside it is read at once, keeping them; only the trailing ones go', () => {
+  const inside = `http://127.0.0.1:8790${'/'.repeat(16_000)}x`
+  const began = process.hrtime.bigint()
+  const config = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, TIDAL_URL: inside, TIDAL_PUBLIC_URL: `https://tidal.example${'/'.repeat(16_000)}` })
+  const took = Number(process.hrtime.bigint() - began) / 1e6
+  assert.ok(took < 50, `took ${took.toFixed(1)} ms`)
+  assert.equal(config.tidalUrl, inside)
+  assert.equal(config.tidalPublicUrl, 'https://tidal.example')
+})
+
 test('a wrong setting is refused with one line that names it', () => {
   const cases = [
     [{}, 'TIDAL_ADMIN_ACCOUNT_ID'],

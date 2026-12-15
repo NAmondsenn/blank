@@ -51,9 +51,12 @@ try {
 const client = tidalClient({ url: config.tidalUrl, appKey: config.appKey })
 const accounts = openAccounts(db, { adminId: config.adminId, client, filesDir: FILES, preview: PREVIEW })
 // In 15 minutes, each visitor may start 30 sign-ins (an IPv6 visitor counted by their /64) and make 5 sample accounts (an
-// IPv6 visitor counted by their /56, a home line's usual size, so one line can't fill the sample's room). See rateKey.
+// IPv6 visitor counted by their /56, a home line's usual size). See rateKey. Across everyone, at most 60 sample accounts
+// are made in an hour, so however many addresses are used, filling the sample's 500 takes over eight hours. That bounds
+// the harm, not stops it: someone who keeps at it can still keep the sample busy for others.
 const startLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
 const sampleLimit = rateLimit({ windowMs: 15 * 60_000, max: 5 })
+const samplesAll = rateLimit({ windowMs: 60 * 60_000, max: 60 })
 const authContext = { config, flow, limit: startLimit, client, accounts }
 const googleOffered = googleOffer({ client, enabled: Boolean(config.tidalUrl) })
 
@@ -186,7 +189,13 @@ route('POST', '/api/logout', (req, res) => {
 route('POST', '/api/preview/sample', (req, res) => {
   if (!PREVIEW) throw new HttpError(404, 'Not found')
   if (accounts.sampleCount() >= SAMPLE_MAX) throw new HttpError(503, 'The sample is full right now. Try again later.')
-  if (!sampleLimit.take(rateKey(addressOf(req), 56), now())) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
+  // Both limits are asked before either is used, so a press refused by one uses nothing of the other.
+  const visitor = rateKey(addressOf(req), 56)
+  const at = now()
+  if (!sampleLimit.room(visitor, at)) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
+  if (!samplesAll.room('everyone', at)) throw new HttpError(503, 'The sample is busy right now. Try again later.')
+  sampleLimit.take(visitor, at)
+  samplesAll.take('everyone', at)
   accounts.endSession(sessionToken(req))
   const token = accounts.startSample((id, at) => seedSample(db, id, at))
   res.setHeader('Set-Cookie', sessionCookie(req, token))

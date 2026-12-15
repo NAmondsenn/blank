@@ -54,10 +54,12 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
   this host sets it so, and Blank reads a cookie only under exactly the name it set, made of the characters a cookie name
   may have (around it only spaces and tabs are dropped). Over HTTPS the plain names are never read. So a cookie set from
   another `amondsen.uk` subdomain, under a plain name or under a lookalike one such as `__Host-blank_session` behind an
-  invisible character, is not taken for Blank's session or sign-in. Over plain HTTP (the LAN preview, development) the
-  names are `blank_session` (`Path=/`) and `blank_flow` (`Path=/auth`), and that protection does not apply: anything
-  served from the same host name, on any port, can set cookies under those names. Changing between the two means
-  signing in again.
+  invisible character, is not taken for Blank's session or sign-in. One case rests on the browser alone: a cookie with no
+  name whose value starts with `__Host-` (say `__Host-blank_session=...`) would reach Blank looking exactly like the real
+  one, so it relies on browsers refusing such cookies, as RFC 6265bis has them do (checked in Chromium only). Over plain
+  HTTP (the LAN preview, development) the names are `blank_session` (`Path=/`) and `blank_flow` (`Path=/auth`), and that
+  protection does not apply: anything served from the same host name, on any port, can set cookies under those names.
+  Changing between the two means signing in again.
 - Accounts are Tidal's. A new Tidal account waits for the admin's approval: until then `/api/me` names it (status
   `pending`) and every other route answers 403. Blank asks Tidal about an account at most once a minute while it is used
   (`/api/me` waits up to 5 seconds for that answer). Only Tidal saying the account's access has ended (revoked, declined or
@@ -75,8 +77,8 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
   is skipped, and logged once while the server runs if the account has signed in here.
 - **The sample** (preview only): *Look around with sample data* (`POST /api/preview/sample`) makes a new sample account
   each time, with a made-up sky, and signs the browser in to it. It never calls Tidal. A sample account and its files are
-  removed a day after it was made; at most 500 exist at once, and each visitor can make 5 in 15 minutes (an IPv6 visitor
-  counted by their /56, the usual size of a home line). Its id on `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without
+  removed a day after it was made. At most 500 exist at once, at most 60 are made in an hour across everyone, and each
+  visitor can make 5 in 15 minutes (an IPv6 visitor counted by their /56, the usual size of a home line). Its id on `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without
   `BLANK_PREVIEW=1` the route is 404 and sample sessions do not work.
 - The first preview's accounts (by username, from before Sign in with Tidal) are kept as they were but have no way in, and
   their sessions were dropped when the database was first opened by this version.

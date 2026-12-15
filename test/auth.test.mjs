@@ -913,6 +913,21 @@ test('the sample sign-in allows 5 for each visitor in 15 minutes, an IPv6 visito
   assert.equal(db.prepare('select count(*) as n from accounts where sample = 1').get().n, 12)
 })
 
+test("across everyone, at most 60 samples are made in an hour, and a press refused as one visitor's uses none of everyone's", async t => {
+  const blank = await withBlank(t, { BLANK_PREVIEW: '1' })
+  const press = as => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })
+  // One visitor uses their 5, and their sixth press is refused as theirs: it does not count against everyone's 60.
+  for (let i = 1; i <= 5; i++) assert.equal((await press('198.51.100.30')).status, 200)
+  assert.equal((await press('198.51.100.30')).status, 429)
+  for (let i = 1; i <= 55; i++) assert.equal((await press(`203.0.113.${i}`)).status, 200, `visitor ${i}`)
+  const busy = await press('203.0.113.200')
+  assert.equal(busy.status, 503)
+  assert.deepEqual(busy.json, { error: 'The sample is busy right now. Try again later.' })
+  assert.equal(cookiesSet(busy).blank_session, undefined)
+  const db = await blank.db()
+  assert.equal(db.prepare('select count(*) as n from accounts where sample = 1').get().n, 60)
+})
+
 test('while 500 sample accounts are live there is no room for more', async t => {
   const blank = await withBlank(t, { BLANK_PREVIEW: '1' })
   const press = as => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })

@@ -11,6 +11,14 @@ export const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const MIN_KEY = 32
 const given = (env, name) => env[name] ?? ''
 
+/** `url` without its trailing slashes, in one walk back from the end (a pattern such as `/+$` takes the square of a long run). */
+export function trimSlashes(url) {
+  const text = String(url)
+  let end = text.length
+  while (end > 0 && text[end - 1] === '/') end--
+  return text.slice(0, end)
+}
+
 /** A key that is set must be long enough to be a key; an unset one is the feature being off. */
 function keyFrom(env, name) {
   const value = given(env, name)
@@ -27,7 +35,7 @@ function addressFrom(env, name) {
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || /[?#]/.test(value)) {
     throw new Error(`${name} must be an http or https address with no name, password, query or #, like https://tidal.example.`)
   }
-  return value.replace(/\/+$/, '')
+  return trimSlashes(value)
 }
 
 function portFrom(env) {

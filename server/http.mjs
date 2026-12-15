@@ -55,16 +55,31 @@ export function isHttps(req) {
 // A cookie name as RFC 6265 allows it: a token, so no spaces, controls, separators or bytes beyond ASCII.
 const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 
+const isBlank = char => char === ' ' || char === '\t'
+
+/**
+ * `text` without the spaces and tabs at either end, and nothing else. A JavaScript trim would also drop bytes such as
+ * 0xA0 (Node reads header bytes as latin1, so that is U+00A0); a regular expression ending in `[ \t]+$` is tried again
+ * from every space of a long run and takes time in the square of its length. Two walks over the ends take neither.
+ */
+function stripBlanks(text) {
+  let from = 0
+  let to = text.length
+  while (from < to && isBlank(text[from])) from++
+  while (to > from && isBlank(text[to - 1])) to--
+  return text.slice(from, to)
+}
+
 /**
  * The cookies that came with the request, by name (the first of two with one name). A name is read only exactly as it
- * came: only spaces and tabs around a cookie are dropped (a JavaScript trim would also drop bytes such as 0xA0, which
- * Node reads as U+00A0), and a name that is not a token is skipped. So a cookie another site could plant under a
- * lookalike name, which the browser does not treat as one of ours, can never be read as one of ours.
+ * came: only spaces and tabs around a cookie are dropped, and a name that is not a token is skipped. So a cookie another
+ * site could plant under a lookalike name, which the browser does not treat as one of ours, can never be read as one of
+ * ours. The time taken is in step with the header's length, whatever it holds.
  */
 export function cookiesOf(req) {
   const found = new Map()
   for (const part of String(req.headers.cookie ?? '').split(';')) {
-    const [name, ...rest] = part.replace(/^[ \t]+|[ \t]+$/g, '').split('=')
+    const [name, ...rest] = stripBlanks(part).split('=')
     if (COOKIE_NAME.test(name) && !found.has(name)) found.set(name, rest.join('='))
   }
   return found
@@ -95,12 +110,14 @@ export function sameOrigin(req) {
 
 /**
  * At most `max` takes per key in any `windowMs`. Times are passed in as `now` (milliseconds), so nothing here reads the
- * clock. A refused take is not counted. The counts live in memory only, so a restart starts them again.
+ * clock. A refused take is not counted, and `room` says whether a take would be allowed without making one (so two limits
+ * can both be asked before either is used). The counts live in memory only, so a restart starts them again.
  */
 export function rateLimit({ windowMs, max }) {
   const byKey = new Map()
   let sweptAt = null
   return {
+    room: (key, now) => (byKey.get(key) ?? []).filter(t => t > now - windowMs).length < max,
     take(key, now) {
       // Once a window has gone by, forget the keys that have gone quiet, so one that never comes back does not stay for ever.
       if (sweptAt === null) sweptAt = now
