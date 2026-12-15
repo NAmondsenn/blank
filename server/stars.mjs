@@ -30,9 +30,10 @@ export function sittingScore(sitting, rounds) {
 
 const NOT_LIT = { stage: 'new', life: 0, lifeDays: null, daysLeft: null, novaAt: null, fade: 0, lastTested: null, lastScore: null, brightFor: null }
 
-// The star at `now` from its sittings ({ ended, cold, best, got, total }, any order; ones without a full round are ignored).
+// The star at `now` from its sittings ({ ended, cold, best, got, total }, any order). Sittings without a full round, and
+// any that ended after `now`, are ignored, so this gives the state at any moment.
 export function starState(sittings, now) {
-  const counting = sittings.filter(counts).sort((a, b) => a.ended - b.ended)
+  const counting = sittings.filter(s => counts(s) && s.ended <= now).sort((a, b) => a.ended - b.ended)
   if (!counting.length) return { ...NOT_LIT }
   let S = FIRST_S
   for (let i = 1; i < counting.length; i++) {
@@ -56,10 +57,8 @@ export function starState(sittings, now) {
   }
 }
 
-// The star as it was at any moment: only sittings that had ended by then.
-export function replay(sittings, at) {
-  return starState(sittings.filter(s => s.ended != null && s.ended <= at), at)
-}
+// The star as it was at any moment (the same as starState, by the name the before-and-after code reads best with).
+export const replay = starState
 
 // A sitting heals its star when the star was in trouble just before and is shining or cooling just after.
 export function heals(before, after) {

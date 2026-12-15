@@ -1,0 +1,96 @@
+// An account's sky as the pages read it from the database: its subjects with their regions and next exam dates, its
+// exams, and every topic with its sittings and the star they make. Places in the sky are given on first read and never
+// move after. Every function takes the handle from db.mjs and an account or topic id; nothing here knows about HTTP.
+import { subjectSlot, placeStar, lowestFreeSlot } from './sky.mjs'
+import { starState, sittingScore } from './stars.mjs'
+import { topicStats, dayStart, localDate } from './stats.mjs'
+
+const group = (rows, key) => {
+  const m = new Map()
+  for (const r of rows) {
+    if (!m.has(key(r))) m.set(key(r), [])
+    m.get(key(r)).push(r)
+  }
+  return m
+}
+
+// Every subject without a region takes its slot's region (the lowest free slot when it has none), and every topic
+// without a place gets one in its subject's region. A topic whose subject row is missing is left where it is, so one
+// bad row can't stop the account's reads.
+export function ensureSky(db, accountId) {
+  const unslotted = db.all('select id, slot from subjects where account_id = ? and (slot is null or sky_r is null) order by id', accountId)
+  const unplaced = db.all('select id, subject_id from topics where account_id = ? and sky_x is null order by id', accountId)
+  if (!unslotted.length && !unplaced.length) return
+  db.tx(() => {
+    const used = new Set(db.all('select slot from subjects where account_id = ? and slot is not null', accountId).map(s => s.slot))
+    for (const s of unslotted) {
+      const slot = s.slot ?? lowestFreeSlot(used)
+      used.add(slot)
+      const { cx, cy, r } = subjectSlot(slot)
+      db.run('update subjects set slot = ?, sky_cx = ?, sky_cy = ?, sky_r = ? where id = ?', slot, cx, cy, r, s.id)
+    }
+    const taken = db.all('select sky_x as x, sky_y as y from topics where account_id = ? and sky_x is not null', accountId)
+    for (const t of unplaced) {
+      const region = db.get('select sky_cx as cx, sky_cy as cy, sky_r as r from subjects where id = ? and account_id = ?', t.subject_id, accountId)
+      if (!region) continue
+      const at = placeStar(region, taken, t.id)
+      taken.push(at)
+      db.run('update topics set sky_x = ?, sky_y = ? where id = ?', at.x, at.y, t.id)
+    }
+  })
+}
+
+// The account's subjects (type Subject). examDate is the day of the subject's next exam, coursework aside.
+export function subjectsOf(db, accountId, at) {
+  ensureSky(db, accountId)
+  const next = new Map(db.all(`select subject_id, min(at) as at from exams where account_id = ? and kind = 'exam' and at >= ?
+    group by subject_id`, accountId, dayStart(at)).map(e => [e.subject_id, e.at]))
+  return db.all('select * from subjects where account_id = ? order by code', accountId).map(s => ({
+    id: s.id, code: s.code, name: s.name, colour: s.colour, examDate: next.has(s.id) ? localDate(next.get(s.id)) : null,
+    gone: Boolean(s.gone), sky: { cx: s.sky_cx, cy: s.sky_cy, r: s.sky_r },
+  }))
+}
+
+// The account's copy of its exams and coursework from Tidal (type Exam).
+export function examsOf(db, accountId) {
+  return db.all('select * from exams where account_id = ? order by at', accountId).map(e => ({
+    id: e.id, subjectId: e.subject_id, kind: e.kind, name: e.name, at: e.at, location: e.location, notes: e.notes, durationMin: e.duration_min,
+  }))
+}
+
+// One topic's sittings (oldest first) and rounds in full, grouped by sitting, and each sitting as the star model reads it.
+export function topicHistory(db, topicId) {
+  const sittings = db.all('select * from sittings where topic_id = ? order by started', topicId)
+  const rounds = db.all(`select r.* from rounds r join sittings s on s.id = r.sitting_id where s.topic_id = ? order by r.sitting_id, r.n`, topicId)
+  const bySitting = group(rounds, r => r.sitting_id)
+  return { sittings, rounds, bySitting, scores: sittings.map(s => sittingScore(s, bySitting.get(s.id) || [])) }
+}
+
+// Every topic of the account whose subject is there, with its sittings and the star they make at `at`, in three
+// queries and without the heavy columns (points, attempts, marks, photos). Each topic:
+// { id, subjectId, name, x, y, pointCount, novaSeenAt, sittings: [{ id, started, seconds, rounds, score }], star, stats }
+export function accountTopics(db, accountId, at) {
+  ensureSky(db, accountId)
+  const sittings = group(db.all('select id, topic_id, started, ended, seconds from sittings where account_id = ? order by started', accountId), s => s.topic_id)
+  const bySitting = group(db.all(`select r.sitting_id, r.n, r.kind, r.got, r.total, r.created from rounds r join sittings s on s.id = r.sitting_id
+    where s.account_id = ? order by r.sitting_id, r.n`, accountId), r => r.sitting_id)
+  const topics = db.all(`select t.id, t.subject_id, t.name, t.sky_x, t.sky_y, t.nova_seen_at, json_array_length(t.points) as point_count
+    from topics t join subjects s on s.id = t.subject_id and s.account_id = t.account_id where t.account_id = ? order by t.id`, accountId)
+  return topics.map(t => {
+    const rows = sittings.get(t.id) || []
+    const timeline = rows.map(s => {
+      const rounds = bySitting.get(s.id) || []
+      return { id: s.id, started: s.started, seconds: s.seconds, rounds, score: sittingScore(s, rounds) }
+    })
+    return {
+      id: t.id, subjectId: t.subject_id, name: t.name, x: t.sky_x, y: t.sky_y, pointCount: t.point_count, novaSeenAt: t.nova_seen_at,
+      sittings: timeline, star: starState(timeline.map(s => s.score), at), stats: topicStats(t, rows, bySitting, at),
+    }
+  })
+}
+
+// A topic from accountTopics as the sky draws it (type SkyStar); rounds counts every round of every kind.
+export const skyStar = t => ({
+  id: t.id, subjectId: t.subjectId, name: t.name, x: t.x, y: t.y, star: t.star, pointCount: t.pointCount,
+  rounds: t.sittings.reduce((n, s) => n + s.rounds.length, 0),
+})

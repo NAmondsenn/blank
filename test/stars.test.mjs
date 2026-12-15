@@ -82,6 +82,13 @@ test('life starts at the best full round; a sitting with no full round changes n
   for (const k of ['stage', 'life', 'lifeDays', 'daysLeft', 'lastTested', 'brightFor']) assert.equal(after[k], before[k], k)
 })
 
+test('a sitting that ended after the moment asked about is ignored', () => {
+  const s = starState([sitting(T0), sitting(T0 + 5 * DAY, { cold: 0.5, best: 0.5 })], T0 + DAY)
+  assert.equal(s.lastTested, T0)
+  assert.equal(s.lifeDays, 8)
+  near(s.life, 1 - 1 / 8)
+})
+
 test('replay gives the state at any moment, ignoring later sittings', () => {
   const two = [sitting(T0), sitting(T0 + 7 * DAY)]
   const s = replay(two, T0 + 6 * DAY)

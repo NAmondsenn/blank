@@ -7,10 +7,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
+import './testing/warnings.mjs'
 
 process.env.TZ = 'Europe/London'
-// node:sqlite prints an experimental warning when it loads; keep the test output clean.
-process.removeAllListeners('warning')
 const { DatabaseSync } = await import('node:sqlite')
 
 const PORT = 18795 + Math.floor(Math.random() * 1000)
@@ -20,6 +19,7 @@ const data = mkdtempSync(join(tmpdir(), 'blank-test-'))
 let server
 let cookie = ''
 let other = '' // a second account's session cookie
+let healedSitting // the sitting that heals Bellman-Ford
 let sqlite // the server's database, opened alongside it to make the second account and old-style rows
 
 async function call(method, path, body, headers = {}, as = cookie) {
@@ -151,6 +151,7 @@ test('a full sitting with every point got heals Bellman-Ford', async () => {
   const points = (await call('GET', `/api/topics/${bf.id}`)).body.topic.points
   const sitting = await call('POST', '/api/sittings', { topicId: bf.id })
   assert.equal(sitting.status, 201)
+  healedSitting = sitting.body.id
   const results = Object.fromEntries(points.map(p => [p.id, 1]))
   assert.equal((await call('POST', `/api/sittings/${sitting.body.id}/rounds`, { kind: 'full', mode: 'typed', attempt: 'x', results })).status, 201)
   const end = await call('POST', `/api/sittings/${sitting.body.id}/end`, { seconds: 660 })
@@ -167,6 +168,30 @@ test('a full sitting with every point got heals Bellman-Ford', async () => {
   assert.equal(starNamed(home.stars, 'Bellman-Ford').star.stage, 'shining')
   assert.equal(home.healed.count, 4)
   assert.equal(home.healed.last.name, 'Bellman-Ford')
+})
+
+test('finishing a sitting again changes nothing, and a finished sitting takes no more rounds', async () => {
+  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'Bellman-Ford')
+  const stored = sqlite.prepare('select ended, seconds from sittings where id = ?').get(healedSitting)
+  const again = await call('POST', `/api/sittings/${healedSitting}/end`, { seconds: 0 })
+  assert.equal(again.status, 200)
+  assert.equal(again.body.before.stage, 'dying')
+  assert.equal(again.body.after.stage, 'shining')
+  assert.equal(again.body.healed, true)
+  assert.equal(again.body.seconds, 660)
+  assert.equal(again.body.after.lastTested, stored.ended)
+  assert.equal(again.body.rounds.length, 1)
+  const after = sqlite.prepare('select ended, seconds from sittings where id = ?').get(healedSitting)
+  assert.equal(after.ended, stored.ended)
+  assert.equal(after.seconds, 660)
+  const topic = (await call('GET', `/api/topics/${bf.id}`)).body
+  assert.equal(topic.star.lastTested, stored.ended)
+
+  const results = Object.fromEntries(topic.topic.points.map(p => [p.id, 1]))
+  const late = await call('POST', `/api/sittings/${healedSitting}/rounds`, { kind: 'full', mode: 'typed', results })
+  assert.equal(late.status, 409)
+  assert.equal(late.body.error, 'This sitting has already ended.')
+  assert.equal(sqlite.prepare('select count(*) as n from rounds where sitting_id = ?').get(healedSitting).n, 1)
 })
 
 test('a first full sitting lights a new star; hint rounds alone change nothing', async () => {
@@ -250,6 +275,21 @@ test('topics and subjects from before the sky get a place the first time they ar
   // Positions never move once given.
   const again = (await call('GET', '/api/sky')).body.stars.find(s => s.id === topicId)
   assert.deepEqual([again.x, again.y], [star.x, star.y])
+})
+
+test("a topic whose subject is missing does not break the account's reads", async () => {
+  sqlite.exec('pragma foreign_keys = off')
+  const id = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)
+    values (1, 999999, 'keyfacts', 'Orphan', 'null', '[{"id":"a","text":"x","heading":"","kind":"text"}]', 1, 1)`).run().lastInsertRowid)
+  sqlite.exec('pragma foreign_keys = on')
+  try {
+    for (const path of ['/api/home', '/api/sky', `/api/topics/${id}`]) assert.equal((await call('GET', path)).status, 200, path)
+    const sky = (await call('GET', '/api/sky')).body
+    assert.ok(!sky.stars.some(s => s.id === id))
+    assert.ok(sky.stars.length >= 28)
+  } finally {
+    sqlite.prepare('delete from topics where id = ?').run(id)
+  }
 })
 
 test('another account can neither read nor change your stars, and its own empty sky reads as nothing yet', async () => {

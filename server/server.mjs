@@ -5,9 +5,9 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync, u
 import { join, extname, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { openDb } from './db.mjs'
-import { topicStats, mostMissed, suggestions, sittingSummary, dayStart, localDate, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
-import { starState, sittingScore, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
-import { subjectSlot, placeStar, lowestFreeSlot } from './sky.mjs'
+import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
+import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
+import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample } from './seed.mjs'
 
 // Days and weeks are London's (Tonight's date, "this week", how far off an exam is).
@@ -113,45 +113,6 @@ function own(table, id, accountId) {
   return row
 }
 
-// Every subject gets the lowest free sky slot, and every topic a place in its subject's region, the first time they are
-// read; neither moves after. Rows from before the sky get theirs this way too.
-function ensureSky(accountId) {
-  const unslotted = db.all('select id, slot from subjects where account_id = ? and (slot is null or sky_r is null) order by id', accountId)
-  const unplaced = db.all('select id, subject_id from topics where account_id = ? and sky_x is null order by id', accountId)
-  if (!unslotted.length && !unplaced.length) return
-  db.tx(() => {
-    const used = new Set(db.all('select slot from subjects where account_id = ? and slot is not null', accountId).map(s => s.slot))
-    for (const s of unslotted) {
-      const slot = s.slot ?? lowestFreeSlot(used)
-      used.add(slot)
-      const { cx, cy, r } = subjectSlot(slot)
-      db.run('update subjects set slot = ?, sky_cx = ?, sky_cy = ?, sky_r = ? where id = ?', slot, cx, cy, r, s.id)
-    }
-    const taken = db.all('select sky_x as x, sky_y as y from topics where account_id = ? and sky_x is not null', accountId)
-    for (const t of unplaced) {
-      const region = db.get('select sky_cx as cx, sky_cy as cy, sky_r as r from subjects where id = ?', t.subject_id)
-      const at = placeStar(region, taken, t.id)
-      taken.push(at)
-      db.run('update topics set sky_x = ?, sky_y = ? where id = ?', at.x, at.y, t.id)
-    }
-  })
-}
-
-// A subject's exam date is the day of its next exam (not coursework) in the account's copy of Tidal's exams.
-function subjectsOf(accountId, at = now()) {
-  ensureSky(accountId)
-  const next = new Map(db.all(`select subject_id, min(at) as at from exams where account_id = ? and kind = 'exam' and at >= ?
-    group by subject_id`, accountId, dayStart(at)).map(e => [e.subject_id, e.at]))
-  return db.all('select * from subjects where account_id = ? order by code', accountId).map(s => ({
-    id: s.id, code: s.code, name: s.name, colour: s.colour, examDate: next.has(s.id) ? localDate(next.get(s.id)) : null,
-    gone: Boolean(s.gone), sky: { cx: s.sky_cx, cy: s.sky_cy, r: s.sky_r },
-  }))
-}
-
-const examOut = e => ({
-  id: e.id, subjectId: e.subject_id, kind: e.kind, name: e.name, at: e.at, location: e.location, notes: e.notes, durationMin: e.duration_min,
-})
-
 function sourceOut(s, full = true) {
   const content = JSON.parse(s.content)
   const meta = s.kind === 'pdf' ? { slides: content.slides?.length || 0 }
@@ -160,18 +121,7 @@ function sourceOut(s, full = true) {
   return { id: s.id, subjectId: s.subject_id, kind: s.kind, title: s.title, updated: s.updated, meta, ...(full ? { content } : {}) }
 }
 
-function loadTopicHistory(topicId) {
-  const sittings = db.all('select * from sittings where topic_id = ? order by started', topicId)
-  const rounds = db.all(`select r.* from rounds r join sittings s on s.id = r.sitting_id where s.topic_id = ? order by r.sitting_id, r.n`, topicId)
-  const bySitting = new Map()
-  for (const r of rounds) {
-    if (!bySitting.has(r.sitting_id)) bySitting.set(r.sitting_id, [])
-    bySitting.get(r.sitting_id).push(r)
-  }
-  return { sittings, rounds, bySitting }
-}
-
-function topicOut(t, withHistory = false, h = loadTopicHistory(t.id)) {
+function topicOut(t, withHistory = false, h = topicHistory(db, t.id)) {
   const points = JSON.parse(t.points)
   const base = {
     id: t.id, subjectId: t.subject_id, sourceId: t.source_id, sourceKind: t.source_kind, name: t.name,
@@ -192,39 +142,6 @@ function topicOut(t, withHistory = false, h = loadTopicHistory(t.id)) {
     }),
   }
 }
-
-const group = (rows, key) => {
-  const m = new Map()
-  for (const r of rows) {
-    if (!m.has(key(r))) m.set(key(r), [])
-    m.get(key(r)).push(r)
-  }
-  return m
-}
-
-// Every topic of an account with its sittings, their rounds and the star they make at `at`, in three queries.
-function accountTopics(accountId, at) {
-  const sittings = group(db.all('select * from sittings where account_id = ? order by started', accountId), s => s.topic_id)
-  const bySitting = group(db.all(`select r.* from rounds r join sittings s on s.id = r.sitting_id where s.account_id = ?
-    order by r.sitting_id, r.n`, accountId), r => r.sitting_id)
-  return db.all('select * from topics where account_id = ? order by id', accountId).map(t => {
-    const rows = sittings.get(t.id) || []
-    const timeline = rows.map(s => {
-      const rounds = bySitting.get(s.id) || []
-      return { seconds: s.seconds, rounds, score: sittingScore(s, rounds) }
-    })
-    // Shaped for stats.mjs (week, supernovas) and stars.mjs (most urgent), with the rows for the rest.
-    return {
-      id: t.id, name: t.name, subjectId: t.subject_id, novaSeenAt: t.nova_seen_at, sittings: timeline,
-      star: starState(timeline.map(x => x.score), at), t, rows, bySitting,
-    }
-  })
-}
-
-const skyStar = x => ({
-  id: x.id, subjectId: x.subjectId, name: x.name, x: x.t.sky_x, y: x.t.sky_y, star: x.star,
-  pointCount: JSON.parse(x.t.points).length, rounds: x.sittings.reduce((n, s) => n + s.rounds.length, 0),
-})
 
 // Key facts are marked inside notes; a subject's key facts are every marked block in its notes.
 function keyFacts(accountId, subjectId) {
@@ -273,26 +190,24 @@ route('POST', '/api/signout', (req, res) => {
 
 route('GET', '/api/sky', (req, res, { account }) => {
   const at = now()
-  const subjects = subjectsOf(account.id, at)
-  send(res, 200, { subjects, stars: accountTopics(account.id, at).map(skyStar) })
+  const subjects = subjectsOf(db, account.id, at)
+  send(res, 200, { subjects, stars: accountTopics(db, account.id, at).map(skyStar) })
 })
 
 route('GET', '/api/home', (req, res, { account }) => {
   const at = now()
-  const subjects = subjectsOf(account.id, at)
-  const topics = accountTopics(account.id, at)
+  const subjects = subjectsOf(db, account.id, at)
+  const topics = accountTopics(db, account.id, at)
   const stars = topics.map(skyStar)
-  const exams = db.all('select * from exams where account_id = ?', account.id).map(examOut)
-  const forSuggestions = topics.map(x => ({ id: x.id, subjectId: x.subjectId, name: x.name, stats: topicStats(x.t, x.rows, x.bySitting, at) }))
   send(res, 200, {
-    subjects, stars, today: todayLabel(at), nextExam: nextExam(exams, at), bright: brightFigures(stars), ...weekFigures(topics, at),
-    novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, forSuggestions),
+    subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
+    ...weekFigures(topics, at), novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics),
   })
 })
 
 route('GET', '/api/sources', (req, res, { account }) => {
   const rows = db.all('select * from sources where account_id = ? order by updated desc', account.id)
-  send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(account.id) })
+  send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(db, account.id, now()) })
 })
 
 route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 200, sourceOut(own('sources', params.id, account.id))))
@@ -393,7 +308,7 @@ route('POST', '/api/topics', async (req, res, { account }) => {
   const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, created, updated)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, sourceKind, str(b.name, 120),
   JSON.stringify(b.selection ?? null), JSON.stringify(checkPoints(b.points)), now(), now())
-  ensureSky(account.id)
+  ensureSky(db, account.id)
   send(res, 201, topicOut(db.get('select * from topics where id = ?', r.lastInsertRowid), true))
 })
 
@@ -402,16 +317,15 @@ route('GET', '/api/topics/:id', (req, res, { account, params }) => {
   const at = now()
   const t = own('topics', params.id, account.id)
   const source = t.source_id ? db.get('select * from sources where id = ?', t.source_id) : null
-  const subject = subjectsOf(account.id, at).find(s => s.id === t.subject_id)
-  const h = loadTopicHistory(t.id)
-  const scores = h.sittings.map(s => sittingScore(s, h.bySitting.get(s.id) || []))
+  const subject = subjectsOf(db, account.id, at).find(s => s.id === t.subject_id)
+  const h = topicHistory(db, t.id)
   send(res, 200, {
     topic: topicOut(t, true, h),
     subject,
     source: source ? sourceOut(source) : null,
     keyFacts: t.source_kind === 'keyfacts' ? keyFacts(account.id, t.subject_id) : null,
-    star: starState(scores, at),
-    life: lifeLine(scores, at),
+    star: starState(h.scores, at),
+    life: lifeLine(h.scores, at),
   })
 })
 
@@ -450,6 +364,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   const t = db.get('select points from topics where id = ?', s.topic_id)
   const pointIds = new Set(JSON.parse(t.points).map(p => p.id))
   const b = await readJson(req)
+  if (db.get('select ended from sittings where id = ?', s.id).ended != null) throw new HttpError(409, 'This sitting has already ended.')
   const kind = ['full', 'missed', 'hints'].includes(b.kind) ? b.kind : null
   const mode = ['typed', 'paper'].includes(b.mode) ? b.mode : null
   if (!kind || !mode) throw new HttpError(400, 'Bad round')
@@ -475,19 +390,19 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
 })
 
 // Finishing a sitting says what it did to the star (before and after, healed, first light) and which star needs him next.
+// The first finish stands: finishing again (a double tap, a retry) changes nothing and gets the same answer.
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)
   const seconds = Math.min(int(b.seconds ?? 0), 12 * 3600)
-  const ended = now()
-  db.run('update sittings set ended = ?, seconds = ? where id = ?', ended, seconds, s.id)
-  const h = loadTopicHistory(s.topic_id)
-  const scores = new Map(h.sittings.map(x => [x.id, sittingScore(x, h.bySitting.get(x.id) || [])]))
-  const { before, after, healed, firstLight } = sittingEffect([...scores.values()], scores.get(s.id))
+  db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id)
+  const done = db.get('select ended, seconds from sittings where id = ?', s.id)
+  const h = topicHistory(db, s.topic_id)
+  const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
+  const { before, after, healed, firstLight } = sittingEffect(h.scores, score)
   const rounds = (h.bySitting.get(s.id) || []).map(r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total }))
-  const others = accountTopics(account.id, ended).filter(x => x.id !== s.topic_id)
-  const next = mostUrgent(others)[0]
-  send(res, 200, { before, after, healed, firstLight, seconds, rounds, next: next ? skyStar(next) : null })
+  const next = mostUrgent(accountTopics(db, account.id, now()).filter(x => x.id !== s.topic_id))[0]
+  send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: next ? skyStar(next) : null })
 })
 
 // Missed points become GetFlashed cards. In the preview they are kept here; live, they go to GetFlashed's internal endpoint.

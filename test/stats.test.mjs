@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { topicStats, suggestions, mostMissed } from '../server/stats.mjs'
+import { topicStats, suggestions, mostMissed, sittingSummary } from '../server/stats.mjs'
 
 const DAY = 86_400_000
 const round = (kind, got, total, created) => ({ kind, got, total, created, results: '{}' })
@@ -18,6 +18,13 @@ test('only full rounds feed scores; the first full round of a sitting is its col
   assert.deepEqual(s.history.map(h => h.cold), [0.4, 0.6])
   assert.equal(s.history[0].best, 0.7)
   assert.equal(s.daysSince, 2)
+})
+
+test("a sitting is scored by the star model's rule: a full round with no points is ignored", () => {
+  const s = sittingSummary({ ended: 10 }, [round('full', 0, 0, 1), round('full', 2, 4, 2), round('hints', 4, 4, 3), round('full', 3, 4, 4)])
+  assert.equal(s.cold, 0.5)
+  assert.equal(s.best, 0.75)
+  assert.equal(s.rounds, 4)
 })
 
 test('a topic never tested has no scores', () => {

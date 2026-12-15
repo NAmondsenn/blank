@@ -1,18 +1,13 @@
 // Scores, suggestions and the home page's figures. Only full rounds without hints feed a topic's scores; the first full
 // round of a sitting is the "cold" score, the honest measure of what was remembered, and is what latest, the chart and
 // the suggestions use.
-import { LIVING, STAGES, sittingEffect } from './stars.mjs'
+import { LIVING, STAGES, sittingEffect, sittingScore } from './stars.mjs'
 
 const DAY = 86_400_000
 
-export function roundScore(r) {
-  return r.total ? r.got / r.total : 0
-}
-
+// Cold and best by the star model's one rule (stars.mjs sittingScore), with how many rounds the sitting had.
 export function sittingSummary(sitting, rounds) {
-  const full = rounds.filter(r => r.kind === 'full')
-  const cold = full[0] ? roundScore(full[0]) : null
-  const best = full.length ? Math.max(...full.map(roundScore)) : null
+  const { cold, best } = sittingScore(sitting, rounds)
   return { cold, best, rounds: rounds.length }
 }
 

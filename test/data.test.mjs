@@ -5,14 +5,13 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { starState, sittingScore } from '../server/stars.mjs'
 import { weekFigures, brightFigures, nextExam, novaUnseen } from '../server/stats.mjs'
 import { subjectSlot } from '../server/sky.mjs'
+import { accountTopics, examsOf, skyStar } from '../server/sky-data.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
+import './testing/warnings.mjs'
 
 process.env.TZ = 'Europe/London'
-// node:sqlite prints an experimental warning when it loads; keep the test output clean.
-process.removeAllListeners('warning')
 const { DatabaseSync } = await import('node:sqlite')
 const { openDb } = await import('../server/db.mjs')
 const { seedSample } = await import('../server/seed.mjs')
@@ -62,20 +61,6 @@ const MOMENTS = [
   ['the Sunday the clocks go forward', new Date(2027, 2, 28, 18, 0)],
 ]
 
-// The account's topics as the server reads them: the sittings, their rounds and the star they make at `now`.
-function readSky(db, accountId, now) {
-  return db.all('select * from topics where account_id = ? order by id', accountId).map(t => {
-    const sittings = db.all('select * from sittings where topic_id = ? order by started', t.id).map(s => {
-      const rounds = db.all('select * from rounds where sitting_id = ? order by n', s.id)
-      return { row: s, rounds, seconds: s.seconds, score: sittingScore(s, rounds) }
-    })
-    return {
-      id: t.id, name: t.name, subjectId: t.subject_id, x: t.sky_x, y: t.sky_y, novaSeenAt: t.nova_seen_at,
-      points: JSON.parse(t.points), sittings, star: starState(sittings.map(s => s.score), now),
-    }
-  })
-}
-
 test('the sample sky matches the mockup and reads the same on any day of the week', () => {
   const db = openDb(freshDir())
   for (const [when, date] of MOMENTS) {
@@ -92,7 +77,7 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
     for (const s of subjects) assert.equal(s.sky_r, subjectSlot(s.slot).r)
     const codeOf = new Map(subjects.map(s => [s.id, s.code]))
 
-    const sky = readSky(db, accountId, now)
+    const sky = accountTopics(db, accountId, now)
     assert.equal(sky.length, 28, when)
     for (const want of MOCKUP_STARS) {
       const star = sky.find(t => t.name === want.name)
@@ -101,7 +86,7 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
       assert.equal(codeOf.get(star.subjectId), want.code, want.name)
       assert.equal(star.x, want.x, want.name)
       assert.equal(star.y, want.y, want.name)
-      assert.ok(star.points.length >= 4 && star.points.length <= 8, `${want.name} has ${star.points.length} points`)
+      assert.ok(star.pointCount >= 4 && star.pointCount <= 8, `${want.name} has ${star.pointCount} points`)
     }
     const byName = name => sky.find(t => t.name === name)
     assert.equal(byName('Bellman-Ford').star.daysLeft, 2, when)
@@ -109,20 +94,17 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
     assert.ok(Math.abs(byName('Cross-site scripting').star.novaAt - (now - 3 * HOUR)) < 60_000, when)
     assert.deepEqual(novaUnseen(sky, now), [byName('Cross-site scripting').id], when)
 
-    // Every round's marks add up to its score and cover what it should.
-    for (const t of sky) {
-      for (const s of t.sittings) {
-        for (const r of s.rounds) {
-          const marks = Object.values(JSON.parse(r.results))
-          assert.equal(marks.reduce((a, b) => a + b, 0), r.got, t.name)
-          assert.equal(marks.length, r.total, t.name)
-          if (r.kind !== 'missed') assert.equal(r.total, t.points.length, t.name)
-        }
-        assert.ok(s.row.started < s.row.ended && s.row.ended <= now, t.name)
-      }
+    // Every round's marks add up to its score and cover what it should; every sitting ended before now.
+    for (const r of db.all(`select r.kind, r.results, r.got, r.total, t.name, json_array_length(t.points) as points from rounds r
+      join sittings s on s.id = r.sitting_id join topics t on t.id = s.topic_id where t.account_id = ?`, accountId)) {
+      const marks = Object.values(JSON.parse(r.results))
+      assert.equal(marks.reduce((a, b) => a + b, 0), r.got, r.name)
+      assert.equal(marks.length, r.total, r.name)
+      if (r.kind !== 'missed') assert.equal(r.total, r.points, r.name)
     }
+    for (const s of db.all('select started, ended from sittings where account_id = ?', accountId)) assert.ok(s.started < s.ended && s.ended <= now, when)
 
-    const bright = brightFigures(sky)
+    const bright = brightFigures(sky.map(skyStar))
     assert.deepEqual([bright.bright, bright.total, bright.trouble, bright.lost, bright.notLit], [12, 28, 6, 3, 7], when)
     assert.equal(bright.first.name, 'Bellman-Ford')
     assert.equal(bright.first.daysLeft, 2)
@@ -138,8 +120,7 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
     assert.equal(`${healed.last.got} of ${healed.last.total}`, '6 of 7')
     assert.deepEqual(healed.biggest, { name: 'SQL injection', from: 'remnant', to: 'shining' }, when)
 
-    const exams = db.all('select * from exams where account_id = ?', accountId)
-      .map(e => ({ id: e.id, subjectId: e.subject_id, kind: e.kind, name: e.name, at: e.at, location: e.location, notes: e.notes, durationMin: e.duration_min }))
+    const exams = examsOf(db, accountId)
     assert.equal(exams.length, 3)
     const next = nextExam(exams, now)
     assert.equal(next.days, 30, when)
