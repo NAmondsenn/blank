@@ -1,7 +1,7 @@
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { X } from 'lucide-react'
 import { Link } from '../../lib/router'
-import { agoText, countdownText, countsText, examText, needYou, nextStar, readableColour, skyCounts, stageLabel, verbFor } from '../../lib/sky'
+import { agoText, countdownText, countsText, examText, needYou, needYouText, nextStar, readableColour, skyCounts, stageLabel, verbFor } from '../../lib/sky'
 import type { SkyCounts } from '../../lib/sky'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
 import { StarIcon } from './Star'
@@ -115,7 +115,7 @@ export function NeedYou({ stars, now, onPick, calm, className }: {
   if (!stars.length) return <p className={`sky-calm${extra}`}>{calm}</p>
   return (
     <div className={`sky-need${extra}`}>
-      <h3>{stars.length === 1 ? '1 star needs you' : `${stars.length} stars need you`}</h3>
+      <h3>{needYouText(stars.length)}</h3>
       <ul>
         {stars.slice(0, SHOWN_NEEDS).map(s => (
           <li key={s.id}>
@@ -131,7 +131,7 @@ export function NeedYou({ stars, now, onPick, calm, className }: {
 /** One star as a row of a list: its icon, its name with a line under it, and on the right a word or two (a countdown,
  * its stage). A link when it has somewhere to go (Tonight's lists open the sky on it), else a button that picks it. */
 export function StarRow({ star, to, onPick, line, aside, size = 26 }: {
-  star: SkyStar; to?: string; onPick?: (id: number) => void; line?: string; aside?: string; size?: number
+  star: SkyStar; to?: string; onPick?: (id: number) => void; line?: string; aside?: ReactNode; size?: number
 }) {
   const body = (
     <>

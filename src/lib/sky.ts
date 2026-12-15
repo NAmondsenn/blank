@@ -157,6 +157,19 @@ export type LabelType = {
 /** A text's width in pixels at a weight and size. */
 export type Measure = (text: string, weight: number, size: number) => number
 export type LabelMode = 'all' | 'urgent' | 'focus' | 'none'
+/** How constellations are named on a map: code and name, the code alone, or not at all (the page names it itself). */
+export type TagMode = 'full' | 'code' | 'none'
+
+/** The label type grown for a map whose few labels should read larger (Tonight's window, as stars-home draws it): a
+ * star's name and its line height by `scale`, the line under it and the constellations' names by half as much. */
+export function scaleLabels(type: LabelType, scale: number): LabelType {
+  const half = 1 + (scale - 1) / 2
+  return {
+    name: type.name * scale, nameLine: type.nameLine * scale, maxW: type.maxW * scale,
+    sub: type.sub * half, subLine: type.subLine * half,
+    code: type.code * half, codeLine: type.codeLine * half, full: type.full * half, fullLine: type.fullLine * half, tagW: type.tagW * half,
+  }
+}
 /** A star's label: its side, its box in the plane, its width in pixels, how many lines its name takes, its countdown. */
 export type StarLabel = { side: LabelSide; box: Box; w: number; lines: number; sub: string }
 /** A constellation's name: its bottom left in the plane, its width in pixels, and the colour it is written in. */
@@ -171,7 +184,8 @@ type LabelSubject = { id: number; code: string; name: string; colour: string; sk
  * none), cut short to the room on screen rather than left out, and never two overlapping; then the stars' labels (the
  * mode says which, the picked star's always), clear of the names, of every star's bright middle as urgency allows, of
  * the ring round the picked star and of the `avoid` boxes (screen pixels, such as a zoom control), inside the open sky
- * (the screen less the inset). With a focus, only that constellation is named. */
+ * (the screen less the inset). With a focus, only that constellation is named. `tags`: 'code' names each by its code
+ * alone, whole or not at all; 'none' names none. */
 export function skyLabels(input: {
   stars: readonly LabelStar[]
   subjects: readonly LabelSubject[]
@@ -185,8 +199,9 @@ export function skyLabels(input: {
   measure: Measure
   now: number
   avoid?: readonly Box[]
+  tags?: TagMode
 }): { labels: Map<number, StarLabel>; names: SkyName[] } {
-  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [] } = input
+  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [], tags = 'full' } = input
   const labels = new Map<number, StarLabel>()
   const names: SkyName[] = []
   if (mode === 'none') return { labels, names }
@@ -212,7 +227,8 @@ export function skyLabels(input: {
 
   const nameBoxes: Box[] = []
   for (const sub of subjects) {
-    if (!shown(sub.id)) continue
+    if (tags === 'none' || !shown(sub.id)) continue
+    const name = tags === 'code' ? '' : sub.name
     const own = stars.filter(s => s.subjectId === sub.id)
     let left: number
     let top: number
@@ -229,9 +245,12 @@ export function skyLabels(input: {
       right = sub.sky.cx + sub.sky.r * 0.6
       bottom = sub.sky.cy + sub.sky.r * 0.6
     } else continue
-    const h = type.codeLine + (sub.name ? type.fullLine : 0)
+    const h = type.codeLine + (name ? type.fullLine : 0)
     const codeW = measure(sub.code, 700, type.code)
-    const natural = Math.ceil(Math.max(codeW, sub.name ? measure(sub.name, 500, type.full) : 0)) + 4
+    const natural = Math.ceil(Math.max(codeW, name ? measure(name, 500, type.full) : 0)) + 4
+    // The least room it needs: a module code with its own name, or a code written alone (tags 'code'), whole; a name
+    // that is all code may be cut short, down to a little.
+    const least = name || tags === 'code' ? codeW : Math.min(NAME_MIN_W, natural)
     // Above and left of its stars; else above and right, below and left, below and right: the first clear of other
     // names, of every star's middle and of the avoid boxes, inside the open sky, with room to read it.
     const corners: [number, number, boolean][] = [[left, top - 6 / z, false], [right, top - 6 / z, true], [left, bottom + 6 / z + h / z, false], [right, bottom + 6 / z + h / z, true]]
@@ -248,15 +267,14 @@ export function skyLabels(input: {
       } else {
         const sx = cam.tx + cornerX * z
         const room = free.right - sx - 4
-        // A module code with its own name waits until the code fits whole; a name that is all code is cut short.
-        if (sx < free.left - 4 || room < (sub.name ? codeW : Math.min(NAME_MIN_W, natural))) continue
+        if (sx < free.left - 4 || room < least) continue
         w = Math.min(type.tagW, room, natural)
         x = cornerX
       }
       const box = { x, y: y - h / z, w: w / z, h: h / z }
       if (nameBoxes.some(o => hits(o, box)) || obstacles.some(o => hits(o, box)) || cores.some(o => hits(o, box))) continue
       nameBoxes.push(box)
-      names.push({ id: sub.id, x, y, w, code: sub.code, name: sub.name, colour: readableColour(sub.colour) })
+      names.push({ id: sub.id, x, y, w, code: sub.code, name, colour: readableColour(sub.colour) })
       break
     }
   }
@@ -433,7 +451,15 @@ const VERB: Record<Stage, string> = {
   new: 'Light', shining: 'Test', cooling: 'Heal', giant: 'Heal', dying: 'Heal', nova: 'Reignite', remnant: 'Reignite',
 }
 
+/** What the sky is, as the pages say it where there is room. */
+export const SKY_INTRO = 'Every topic is a star. Test it and it shines. Leave it and it cools, swells and goes supernova.'
+/** Where constellations come from, for an account with no subjects yet (a topic needs one, ruling R17). */
+export const NO_SUBJECTS = 'Add a subject in Tidal and it becomes a constellation here.'
+
 export const stageLabel = (stage: Stage) => STAGE_NAME[stage]
+
+/** "1 star needs you", "7 stars need you". */
+export const needYouText = (n: number) => (n === 1 ? '1 star needs you' : `${n} stars need you`)
 
 /** What a star's button says: "Heal it", or with a name, "Heal Bellman-Ford". */
 export const verbFor = (stage: Stage, name?: string) => `${VERB[stage]} ${name ?? 'it'}`

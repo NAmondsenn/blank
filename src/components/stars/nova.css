@@ -84,7 +84,16 @@
 
 /* ---------- the words ---------- */
 
-.nv-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 24px max(26px, env(safe-area-inset-bottom)); }
+.nv-text { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 0 24px max(26px, env(safe-area-inset-bottom)); }
+/* A soft dark behind the words, as behind Tonight's: a long name pushes the headline up over the bright cloud. */
+.nv-text::before {
+  content: '';
+  position: absolute;
+  inset: -64px -40px -24px;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(5, 6, 26, 0.88), rgba(5, 6, 26, 0.7) 55%, rgba(5, 6, 26, 0));
+  pointer-events: none;
+}
 .nv:focus { outline: none; }
 .nv-when { font-size: 14px; color: var(--dim); }
 .nv h2 { margin-top: 6px; font-size: 36px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }

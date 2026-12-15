@@ -21,7 +21,7 @@ export function useSize(ref: RefObject<Element | null>): Size | null {
 }
 
 /** For a row that scrolls sideways: which of its edges have more past them, to fade ('left', 'right', 'both' or none),
- * kept up to date as it scrolls and as it changes size. */
+ * kept up to date as it scrolls, as it changes size and as what is in it changes (a chip added, its words longer). */
 export function useScrollFade(ref: RefObject<HTMLElement | null>): 'left' | 'right' | 'both' | undefined {
   const [fade, setFade] = useState<'left' | 'right' | 'both' | undefined>()
   useLayoutEffect(() => {
@@ -34,11 +34,14 @@ export function useScrollFade(ref: RefObject<HTMLElement | null>): 'left' | 'rig
     }
     read()
     el.addEventListener('scroll', read, { passive: true })
-    const watch = new ResizeObserver(read)
-    watch.observe(el)
+    const resized = new ResizeObserver(read)
+    resized.observe(el)
+    const changed = new MutationObserver(read)
+    changed.observe(el, { childList: true, subtree: true, characterData: true })
     return () => {
       el.removeEventListener('scroll', read)
-      watch.disconnect()
+      resized.disconnect()
+      changed.disconnect()
     }
   }, [ref])
   return fade

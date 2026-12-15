@@ -4,7 +4,7 @@ import { ChevronLeft } from 'lucide-react'
 import { api } from '../lib/api'
 import { Link, navigate, query } from '../lib/router'
 import { useMedia } from '../lib/hooks'
-import { skyCountText, stageLabel, viewAnnouncement } from '../lib/sky'
+import { NO_SUBJECTS, SKY_INTRO, skyCountText, stageLabel, viewAnnouncement } from '../lib/sky'
 import type { Inset } from '../lib/sky'
 import type { SkyData, Stage } from '../lib/types'
 import { MilkyWay } from '../components/stars/MilkyWay'
@@ -27,7 +27,7 @@ const sameInset = (a: Inset | null, b: Inset) => !!a && a.top === b.top && a.rig
 
 type FocusAfter = { to: 'card' } | { to: 'star'; id: number } | null
 
-export function SkyPage({ path }: { path: string }) {
+export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) {
   const q = query(path)
   const subjectParam = Number(q.get('subject')) || null
   const starParam = Number(q.get('star')) || null
@@ -264,8 +264,10 @@ export function SkyPage({ path }: { path: string }) {
       {data && !hasStars && (
         <div className="sky-empty">
           <h2>Nothing in your sky yet</h2>
-          <p>Every topic is a star. Test it and it shines. Leave it and it cools, swells and goes supernova.</p>
-          <Link className="pill" to="/new">Light your first star</Link>
+          {/* A topic needs a subject (ruling R17): with none yet, the way on is Tidal. */}
+          <p>{subjects.length ? SKY_INTRO : NO_SUBJECTS}</p>
+          {subjects.length > 0 && <Link className="pill" to="/new">Light your first star</Link>}
+          {!subjects.length && tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}
         </div>
       )}
       {!data && error && (

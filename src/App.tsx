@@ -65,11 +65,11 @@ function Shell({ me, path, onMe }: { me: Me | null; path: string; onMe: (me: Me)
   const section = sectionOf(path)
   const name = me.account.displayName || me.account.username
   let page
-  if (section === 'sky') page = <SkyPage path={path} />
+  if (section === 'sky') page = <SkyPage path={path} tidalUrl={me.tidalUrl} />
   else if ((m = match(path, '/topic/:id'))) page = <main className="page"><TopicPage key={m.id} id={Number(m.id)} /></main>
   else if (section === 'new') page = <main className="page"><NewTopic path={path} /></main>
-  else if (section === 'topics') page = <TopicsPage />
-  else page = <TonightPage />
+  else if (section === 'topics') page = <TopicsPage tidalUrl={me.tidalUrl} />
+  else page = <TonightPage tidalUrl={me.tidalUrl} />
 
   return (
     <div className="app" data-section={section ?? undefined}>

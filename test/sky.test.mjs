@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
-  cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement,
+  cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement, needYouText, scaleLabels,
 } from '../src/lib/sky.ts'
 import { placeStar, subjectSlot } from '../server/sky.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
@@ -697,4 +697,62 @@ test("a subject's colour is kept for text when it reads on the night, and lighte
     assert.ok(contrast(text, '#05061a') < 6.5, `${colour} became ${text}, lightened further than it needed`)
   }
   assert.equal(readableColour('red'), '#a3a8cf') // not a colour Tidal sends: the dim text colour
+})
+
+// ---------- Tonight's window: larger labels and codes alone ----------
+
+test('labels made larger: names by the scale, the lines under them and the codes by half as much', () => {
+  const big = scaleLabels(TYPE, 1.3)
+  near(big.name, 18.2, 1e-9)
+  near(big.nameLine, 22.1, 1e-9)
+  near(big.maxW, 247, 1e-9)
+  near(big.sub, 13.8, 1e-9)
+  near(big.subLine, 17.25, 1e-9)
+  near(big.code, 17.25, 1e-9)
+  near(big.codeLine, 21.85, 1e-9)
+  assert.deepEqual(scaleLabels(TYPE, 1), TYPE)
+})
+
+test('tags of codes alone: a constellation is named by its code, whole, or waits for room; none names nothing', () => {
+  const args = { subjects: [subject(1, 'CSC2032', 'Algorithm Design and Analysis')], stars: [placed(11, 1, 300, 330, 'shining')] }
+  const code = layoutOf({ ...args, tags: 'code' }).names
+  // 'CSC2032' at 15 px is 52.5 wide: 53, then 4 to spare.
+  assert.deepEqual(code.map(n => [n.code, n.name, n.w]), [['CSC2032', '', 57]])
+  // With room for less than its code (42 px), a code alone waits rather than being cut short.
+  const narrow = { ...args, inset: { top: 0, right: 1280, bottom: 0, left: 0 } }
+  assert.equal(layoutOf({ ...narrow, tags: 'code' }).names.length, 0)
+  const none = layoutOf({ ...args, tags: 'none' })
+  assert.deepEqual(none.names, [])
+  assert.equal(none.labels.get(11).side, 'below')
+})
+
+test('with larger labels and codes alone, across random skies no two labels overlap, none covers a name and all stay in bounds', () => {
+  const rnd = seeded(47)
+  const stages = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
+  const big = scaleLabels(TYPE, 1.3)
+  for (let trial = 0; trial < 300; trial++) {
+    const subjects = Array.from({ length: 1 + Math.floor(rnd() * 9) }, (_, i) => subject(i + 1, `CSC20${i}${i}`, 'Some module name'))
+    const stars = Array.from({ length: 3 + Math.floor(rnd() * 60) }, (_, i) => placed(100 + i, 1 + Math.floor(rnd() * subjects.length),
+      60 + rnd() * 1480, 60 + rnd() * 880, stages[Math.floor(rnd() * stages.length)], { daysLeft: 3, life: 0.1, novaAt: NOW - HOUR }))
+    const z = 0.45 + rnd() * 0.3
+    const view = { w: 1600 * z, h: 1000 * z }
+    const mode = rnd() < 0.5 ? 'urgent' : 'all'
+    const { labels, names } = layoutOf({ subjects, stars, mode, tags: 'code', type: big, cam: { tx: 0, ty: 0, z }, view })
+    const boxes = [...labels.values()].map(l => l.box)
+    const nameBoxes = names.map(n => ({ x: n.x, y: n.y - big.codeLine / z, w: n.w / z, h: big.codeLine / z }))
+    const bounds = { x: 0, y: 0, w: view.w / z, h: view.h / z }
+    for (let i = 0; i < boxes.length; i++) {
+      assert.ok(inside(boxes[i], bounds), `trial ${trial}: a label leaves the window`)
+      for (let j = i + 1; j < boxes.length; j++) assert.ok(!overlaps(boxes[i], boxes[j]), `trial ${trial}: two labels overlap`)
+      for (const n of nameBoxes) assert.ok(!overlaps(boxes[i], n), `trial ${trial}: a label covers a name`)
+    }
+    for (let i = 0; i < nameBoxes.length; i++) {
+      for (let j = i + 1; j < nameBoxes.length; j++) assert.ok(!overlaps(nameBoxes[i], nameBoxes[j]), `trial ${trial}: two names overlap`)
+    }
+  }
+})
+
+test('how many stars need him, as the sky card and Tonight say it', () => {
+  assert.equal(needYouText(1), '1 star needs you')
+  assert.equal(needYouText(7), '7 stars need you')
 })

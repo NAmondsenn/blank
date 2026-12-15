@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   durationText, minutesText, dayWord, examWhenText, examDaysText, listText, examFigure, brightFigure, weekFigure,
-  healedFigure, listOrder, leftText, needLine, novaText, urgentSubject, chipText,
+  healedFigure, listOrder, leftText, leftParts, needLine, novaText, urgentSubject, chipText,
 } from '../src/lib/tonight.ts'
 
 process.env.TZ = 'Europe/London'
@@ -124,16 +124,16 @@ test('the star that goes first: today, tomorrow, in days, and in weeks once it i
 
 test('still bright with nothing bright: words, never a zero', () => {
   const none = brightFigure({ bright: 0, total: 0, trouble: 0, lost: 0, notLit: 0, first: null }, 0)
-  assert.deepEqual(none, { label: 'Still bright', value: 'None yet', title: 'No stars yet', time: '', detail: 'Make a topic and test it once to light it.', empty: true })
+  assert.deepEqual(none, { label: 'Still bright', value: 'Empty sky', title: 'No stars yet', time: '', detail: 'Make a topic and test it once to light it.', empty: true })
   const unlit = brightFigure({ bright: 0, total: 3, trouble: 0, lost: 0, notLit: 3, first: null }, 0)
-  assert.deepEqual(unlit, { label: 'Still bright', value: 'None yet', title: '3 stars not lit yet', time: '', detail: 'Test one once to light it.', empty: true })
+  assert.deepEqual(unlit, { label: 'Still bright', value: 'None lit yet', title: '3 stars in your sky', time: '', detail: 'Test one to light it.', empty: true })
   const lost = brightFigure({ bright: 0, total: 5, trouble: 0, lost: 4, notLit: 1, first: null }, 0)
   assert.equal(lost.value, 'None of 5')
   assert.equal(lost.detail, '1 star not lit yet')
   assert.equal(brightFigure({ bright: 0, total: 2, trouble: 0, lost: 2, notLit: 0, first: null }, 0).detail, 'Reignite one to bring it back.')
 })
 
-const WEEK = { seconds: 7800, sittings: 5, subjects: 3, longest: { seconds: 2880, at: NOW - 2 * DAY } }
+const WEEK = { seconds: 7800, sittings: 5, subjects: 3, longest: { seconds: 2880, at: NOW - 2 * DAY }, inTidal: 'all' }
 
 test('revising this week: the time, counted in Tidal, the sittings across subjects and the longest', () => {
   const f = weekFigure(WEEK, NOW)
@@ -147,12 +147,18 @@ test('revising this week: the time, counted in Tidal, the sittings across subjec
 
 test('revising this week, one subject, one sitting, and none', () => {
   assert.equal(weekFigure({ ...WEEK, subjects: 1 }, NOW).time, '5 sittings in 1 subject')
-  const one = weekFigure({ seconds: 2880, sittings: 1, subjects: 1, longest: { seconds: 2880, at: NOW - HOUR } }, NOW)
+  const one = weekFigure({ seconds: 2880, sittings: 1, subjects: 1, longest: { seconds: 2880, at: NOW - HOUR }, inTidal: 'all' }, NOW)
   assert.equal(one.time, '1 sitting')
   assert.equal(one.detail, '48 min, today')
-  assert.deepEqual(weekFigure({ seconds: 0, sittings: 0, subjects: 0, longest: null }, NOW), {
-    label: 'Revising this week', value: 'None yet', title: 'No sittings this week', time: '', detail: 'Test a star and the time shows here.', empty: true,
+  assert.deepEqual(weekFigure({ seconds: 0, sittings: 0, subjects: 0, longest: null, inTidal: 'none' }, NOW), {
+    label: 'Revising this week', value: 'No time yet', title: 'No sittings this week', time: '', detail: 'Test a star and the time shows here.', empty: true,
   })
+})
+
+test("revising this week says whether Tidal counted the time: all of it, some of it or none (ruling R22)", () => {
+  assert.equal(weekFigure({ ...WEEK, inTidal: 'all' }, NOW).title, 'Counted in Tidal')
+  assert.equal(weekFigure({ ...WEEK, inTidal: 'some' }, NOW).title, 'Partly counted in Tidal')
+  assert.equal(weekFigure({ ...WEEK, inTidal: 'none' }, NOW).title, 'Not counted in Tidal')
 })
 
 const HEALED = {
@@ -165,7 +171,7 @@ test('healed this week: how many, their names, the last and the biggest change',
   assert.equal(f.label, 'Healed this week')
   assert.equal(f.value, '3')
   assert.equal(f.title, 'Heaps, Hashing and Greedy algorithms')
-  assert.equal(f.time, 'Last today, 4 of 4')
+  assert.equal(f.time, 'Last healed today, 4 of 4')
   assert.equal(f.detail, 'Heaps went from red giant to shining')
   assert.equal(f.empty, false)
 })
@@ -174,11 +180,25 @@ test('healed this week: one, and none', () => {
   const one = healedFigure({ count: 1, names: ['SQL injection'], last: { name: 'SQL injection', at: NOW - DAY, got: 6, total: 7 }, biggest: { name: 'SQL injection', from: 'remnant', to: 'cooling' } }, NOW)
   assert.equal(one.value, '1')
   assert.equal(one.title, 'SQL injection')
-  assert.equal(one.time, 'Yesterday, 6 of 7')
+  assert.equal(one.time, 'Healed yesterday, 6 of 7')
   assert.equal(one.detail, 'SQL injection went from remnant to cooling')
   assert.deepEqual(healedFigure({ count: 0, names: [], last: null, biggest: null }, NOW), {
-    label: 'Healed this week', value: 'None yet', title: 'No stars healed this week', time: '', detail: 'Test a red giant or a dying star to heal it.', empty: true,
+    label: 'Healed this week', value: 'Nothing yet', title: 'No stars healed this week', time: '', detail: 'Test a red giant or a dying star to heal it.', empty: true,
   })
+})
+
+test('an empty account: each figure has its own quiet words, never the same four times, and none asks for what needs a subject', () => {
+  const figures = [
+    examFigure(null),
+    brightFigure({ bright: 0, total: 0, trouble: 0, lost: 0, notLit: 0, first: null }, 0, false),
+    weekFigure({ seconds: 0, sittings: 0, subjects: 0, longest: null, inTidal: 'none' }, NOW),
+    healedFigure({ count: 0, names: [], last: null, biggest: null }, NOW),
+  ]
+  assert.ok(figures.every(f => f.empty))
+  assert.equal(new Set(figures.map(f => f.value)).size, 4, figures.map(f => f.value).join(', '))
+  assert.equal(figures[0].value, 'None yet')
+  // With no subject in Tidal there is nothing to make a topic in yet: the way on is Tidal.
+  assert.equal(figures[1].detail, 'Add a subject in Tidal first.')
 })
 
 // ---------- the lists ----------
@@ -199,6 +219,13 @@ test('within a stage the list puts first the one that goes soonest, the newest s
     star(9, 'new'), star(8, 'new'),
   ]
   assert.deepEqual(listOrder(stars).map(s => s.id), [2, 1, 4, 3, 6, 5, 8, 9])
+})
+
+test("how long a star in trouble has left in two parts, for the row's two lines: '2 days' then 'left'", () => {
+  assert.deepEqual(leftParts(state('dying', { daysLeft: 2 })), ['2 days', 'left'])
+  assert.deepEqual(leftParts(state('dying', { daysLeft: 1 })), ['1 day', 'left'])
+  assert.deepEqual(leftParts(state('dying', { daysLeft: 0 })), ['Last day'])
+  assert.deepEqual(leftParts(state('nova', { novaAt: NOW })), ['Gone'])
 })
 
 test("how long a star in trouble has left, as Tonight's rows say it", () => {

@@ -69,7 +69,8 @@ export function listText(names: readonly string[], max = 3): string {
 
 // ---------- the figures ----------
 
-/** What a figure says. empty: there is nothing to count yet, so it says what to do instead. */
+/** What a figure says. empty: there is nothing to count yet, so its big text is quiet words of its own and the rest
+ * says what to do. */
 export type FigureText = { label: string; value: string; title: string; time: string; detail: string; empty: boolean }
 
 const ends = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
@@ -98,12 +99,16 @@ function goesText(daysLeft: number): string {
 }
 
 /** How the sky stands: bright of all, how many in trouble, dying and lost, and the star that goes first. `dying` is how
- * many are dying (the payload counts them in with the red giants as in trouble). Nothing bright is said in words. */
-export function brightFigure(bright: HomeData['bright'], dying: number): FigureText {
+ * many are dying (the payload counts them in with the red giants as in trouble). Nothing bright is said in words. With
+ * no subjects there is nothing to make a topic in yet (ruling R17), so an empty sky points to Tidal. */
+export function brightFigure(bright: HomeData['bright'], dying: number, hasSubjects = true): FigureText {
   const label = 'Still bright'
   const { total, trouble, lost, notLit, first } = bright
-  if (!total) return { label, value: 'None yet', title: 'No stars yet', time: '', detail: 'Make a topic and test it once to light it.', empty: true }
-  if (notLit === total) return { label, value: 'None yet', title: `${many(notLit, 'star', 'stars')} not lit yet`, time: '', detail: 'Test one once to light it.', empty: true }
+  if (!total) {
+    const detail = hasSubjects ? 'Make a topic and test it once to light it.' : 'Add a subject in Tidal first.'
+    return { label, value: 'Empty sky', title: 'No stars yet', time: '', detail, empty: true }
+  }
+  if (notLit === total) return { label, value: 'None lit yet', title: `${many(notLit, 'star', 'stars')} in your sky`, time: '', detail: 'Test one to light it.', empty: true }
   let time = `${dying ? `${dying} dying` : 'none dying'}, ${lost ? `${lost} lost` : 'none lost'}`
   if (!dying && !lost) time = 'none dying or lost'
   let detail = 'Reignite one to bring it back.'
@@ -119,10 +124,13 @@ export function brightFigure(bright: HomeData['bright'], dying: number): FigureT
   }
 }
 
-/** This week's revising: the time, that Tidal counted it, the sittings across subjects, and the longest sitting. */
+const IN_TIDAL: Record<HomeData['week']['inTidal'], string> = { all: 'Counted in Tidal', some: 'Partly counted in Tidal', none: 'Not counted in Tidal' }
+
+/** This week's revising: the time, whether Tidal counted it (ruling R22), the sittings across subjects, and the longest
+ * sitting. */
 export function weekFigure(week: HomeData['week'], now: number): FigureText {
   const label = 'Revising this week'
-  if (!week.sittings) return { label, value: 'None yet', title: 'No sittings this week', time: '', detail: 'Test a star and the time shows here.', empty: true }
+  if (!week.sittings) return { label, value: 'No time yet', title: 'No sittings this week', time: '', detail: 'Test a star and the time shows here.', empty: true }
   let time = many(week.sittings, 'sitting', 'sittings')
   if (week.sittings > 1) time += week.subjects > 1 ? ` across ${week.subjects} subjects` : ' in 1 subject'
   const longest = week.longest
@@ -131,7 +139,7 @@ export function weekFigure(week: HomeData['week'], now: number): FigureText {
     const when = dayWord(longest.at, now)
     detail = week.sittings > 1 ? `Longest ${minutesText(longest.seconds)}, ${when}` : `${minutesText(longest.seconds)}, ${when}`
   }
-  return { label, value: durationText(week.seconds), title: 'Counted in Tidal', time, detail, empty: false }
+  return { label, value: durationText(week.seconds), title: IN_TIDAL[week.inTidal], time, detail, empty: false }
 }
 
 const stageWords = (stage: Stage) => stageLabel(stage).toLowerCase()
@@ -139,12 +147,12 @@ const stageWords = (stage: Stage) => stageLabel(stage).toLowerCase()
 /** The stars healed this week: how many, their names, the last one healed and the biggest change. */
 export function healedFigure(healed: HomeData['healed'], now: number): FigureText {
   const label = 'Healed this week'
-  if (!healed.count) return { label, value: 'None yet', title: 'No stars healed this week', time: '', detail: 'Test a red giant or a dying star to heal it.', empty: true }
+  if (!healed.count) return { label, value: 'Nothing yet', title: 'No stars healed this week', time: '', detail: 'Test a red giant or a dying star to heal it.', empty: true }
   const last = healed.last
   let time = ''
   if (last) {
-    const when = dayWord(last.at, now)
-    time = healed.count > 1 ? `Last ${when}, ${last.got} of ${last.total}` : `${cap(when)}, ${last.got} of ${last.total}`
+    const when = `healed ${dayWord(last.at, now)}, ${last.got} of ${last.total}`
+    time = healed.count > 1 ? `Last ${when}` : cap(when)
   }
   const big = healed.biggest
   return {
@@ -176,14 +184,17 @@ export function listOrder<T extends { id: number; star: StarState }>(stars: read
   })
 }
 
-/** How long a star in trouble has left, as Tonight's rows say it: "2 days left", "1 day left", "Last day"; one that
- * has gone supernova, "Gone". */
-export function leftText(star: StarState): string {
-  if (star.stage === 'nova' || star.stage === 'remnant') return 'Gone'
+/** How long a star in trouble has left, in the two parts a wide row sets on two lines (stars-home): ['2 days', 'left'],
+ * ['1 day', 'left']; on its last day ['Last day']; one that has gone supernova ['Gone']. */
+export function leftParts(star: StarState): string[] {
+  if (star.stage === 'nova' || star.stage === 'remnant') return ['Gone']
   const days = star.daysLeft ?? 0
-  if (days <= 0) return 'Last day'
-  return `${many(days, 'day', 'days')} left`
+  if (days <= 0) return ['Last day']
+  return [many(days, 'day', 'days'), 'left']
 }
+
+/** The same on one line, as a phone's row says it: "2 days left", "Last day", "Gone". */
+export const leftText = (star: StarState) => leftParts(star).join(' ')
 
 /** A row's second line on Tonight: its constellation and when it was last tested ("last tested" said on the first row
  * only, as the mockup does), or when it went supernova. */

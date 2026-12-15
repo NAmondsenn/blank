@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
-import { CORE_R, LABEL_R, PLANE, constellationLines, mapKeyTarget, readingOrder, ringPx, skyLabels, starAriaLabel } from '../../lib/sky'
-import type { Box, CameraMode, Inset, LabelMode, LabelType, Point } from '../../lib/sky'
+import { CORE_R, LABEL_R, PLANE, constellationLines, mapKeyTarget, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
+import type { Box, CameraMode, Inset, LabelMode, LabelType, Point, TagMode } from '../../lib/sky'
 import { useSize } from '../../lib/hooks'
 import { StarMark } from './Star'
 import { useSkyCamera } from './useSkyCamera'
@@ -38,6 +38,10 @@ type Props = {
   /** For a map on a page that scrolls (Tonight's window and a phone's hero): the camera frames as asked but never
    * follows a drag, a pinch or the wheel, so a swipe over the map scrolls the page. */
   still?: boolean
+  /** How much larger than usual the labels are drawn (scaleLabels): Tonight's window, whose few labels lead the page. */
+  labelScale?: number
+  /** How constellations are named: code and name, the code alone, or not at all (the page names it itself). */
+  tags?: TagMode
   onPick?: (id: number) => void
   /** A tap on the sky away from any star. */
   onBackground?: () => void
@@ -95,7 +99,7 @@ function useFontLoaded(type: LabelType): number {
 
 export function SkyMap({
   stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, interactive = true, still = false,
-  onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
+  labelScale = 1, tags = 'full', onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
 }: Props) {
   // The same inset as a new object each render would place the labels again each render: keep it while it is equal.
   const insetKey = `${insetProp.top} ${insetProp.right} ${insetProp.bottom} ${insetProp.left}`
@@ -105,7 +109,8 @@ export function SkyMap({
   const size = useSize(rootRef)
   const uid = useId().replace(/[^\w-]/g, '')
   const movable = interactive && camera !== 'fixed' && !still
-  const type = size && size.w < 600 ? NARROW : WIDE
+  const base = size && size.w < 600 ? NARROW : WIDE
+  const type = useMemo(() => (labelScale === 1 ? base : scaleLabels(base, labelScale)), [base, labelScale])
   const fontLoaded = useFontLoaded(type)
   const now = useMemo(() => Date.now(), [stars])
 
@@ -192,8 +197,8 @@ export function SkyMap({
   const layout = useMemo(() => {
     void fontLoaded // measured again once the font is in
     if (!settled || !size) return { labels: new Map(), names: [] }
-    return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid })
-  }, [settled, size, labels, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid])
+    return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid, tags })
+  }, [settled, size, labels, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid, tags])
 
   // Buttons in reading order, constellation by constellation (the focused one first): the order a screen reader reads
   // them in. Tab reaches one of those in front (`reachable`), the map's keys the rest.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { Link } from '../../lib/router'
 import { novaText } from '../../lib/tonight'
@@ -10,21 +10,24 @@ import './nova.css'
 // swells, collapses and bursts: a flash, two shock rings, sparks and a cloud of gas that stays. It plays once and holds
 // its last frame; with reduced motion the last frame shows still. A modal dialog: focus moves onto it, Escape means
 // "Not now", and the page behind can't be reached until it closes. Each layer that animates is its own box, moved and
-// faded only, so the filters are drawn once and a phone keeps up.
+// faded only, so the filters are drawn once and a phone keeps up. The star is marked seen once, whichever way he
+// answers; closing always closes (after a Ctrl or Cmd click on "Reignite it" opened the sitting in another tab, too).
 
 const C = { x: 195, y: 230 } // the star, in the art's 390 x 520 box
 /** The sparks: the angle each flies out at, how far and how big. */
 const BITS: [number, number, number][] = [[10, 170, 2], [52, 150, 1.6], [96, 180, 2.2], [140, 140, 1.5], [188, 175, 2], [226, 155, 1.4], [270, 185, 2.2], [315, 150, 1.6]]
 
-export function NovaMoment({ star, now, onReignite, onLater }: {
-  star: SkyStar; now: number; onReignite: () => void; onLater: () => void
+export function NovaMoment({ star, now, onSeen, onClose }: {
+  star: SkyStar; now: number; onSeen: () => void; onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const answered = useRef(false)
+  const sent = useRef(false)
+  const closed = useRef(false)
   const titleId = useId()
   const textId = useId()
 
-  useEffect(() => {
+  // Open before the page is first drawn, so Tonight doesn't show for a frame under it.
+  useLayoutEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (!dialog.open) dialog.showModal()
@@ -33,11 +36,17 @@ export function NovaMoment({ star, now, onReignite, onLater }: {
     return () => { if (dialog.open) dialog.close() }
   }, [])
 
-  // Each answer counts once: a press, Escape, or the dialog closed some other way (which means "Not now").
-  const answer = (then: () => void) => {
-    if (answered.current) return
-    answered.current = true
-    then()
+  const seen = () => {
+    if (sent.current) return
+    sent.current = true
+    onSeen()
+  }
+  // "Not now", Escape, or the dialog closed some other way.
+  const close = () => {
+    seen()
+    if (closed.current) return
+    closed.current = true
+    onClose()
   }
   const when = new Date(star.star.novaAt ?? now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -50,11 +59,11 @@ export function NovaMoment({ star, now, onReignite, onLater }: {
       aria-describedby={textId}
       onCancel={e => {
         e.preventDefault()
-        answer(onLater)
+        close()
       }}
       onClose={() => {
         // A close that is followed by opening again (React trying the effect twice in development) is not an answer.
-        if (!ref.current?.open) answer(onLater)
+        if (!ref.current?.open) close()
       }}
     >
       <MilkyWay band={false} />
@@ -63,8 +72,8 @@ export function NovaMoment({ star, now, onReignite, onLater }: {
         <p className="nv-when">{when}</p>
         <h2 id={titleId}><b>{star.name}</b> went supernova</h2>
         <p id={textId} className="nv-line">{novaText(star.star, now)}</p>
-        <Link className="pill nv-go" to={`/sit/${star.id}`} onClick={() => answer(onReignite)}>Reignite it</Link>
-        <button type="button" className="nv-later" onClick={() => answer(onLater)}>Not now</button>
+        <Link className="pill nv-go" to={`/sit/${star.id}`} onClick={seen}>Reignite it</Link>
+        <button type="button" className="nv-later" onClick={close}>Not now</button>
       </div>
     </dialog>
   )
