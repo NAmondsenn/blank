@@ -1,7 +1,8 @@
 // The cookie, origin, address and rate-limit helpers, without a server.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isHttps, cookiesOf, setCookie, sameOrigin, rateLimit, addressOf, rateKey } from '../server/http.mjs'
+import { isHttps, cookiesOf, setCookie, sameOrigin, rateLimit, takeAll, addressOf, rateKey } from '../server/http.mjs'
+import { quickest } from './testing/timing.mjs'
 
 const req = (headers = {}) => ({ headers })
 
@@ -76,17 +77,6 @@ test('sameOrigin refuses a sibling subdomain, a longer name and another port', (
   assert.equal(sameOrigin(req({ ...secure, origin: '' })), false)
 })
 
-/** The quickest of five runs of `fn`, in milliseconds: one run's time can be stretched by a busy machine, five can't all be. */
-function quickest(fn) {
-  let best = Infinity
-  for (let i = 0; i < 5; i++) {
-    const began = process.hrtime.bigint()
-    fn()
-    best = Math.min(best, Number(process.hrtime.bigint() - began) / 1e6)
-  }
-  return best
-}
-
 test('cookiesOf takes time in step with the header: long runs of spaces, tabs or name characters parse at once', () => {
   // A strip that retried a run of spaces from every position took about 0.24 s on the first of these, holding the server.
   for (const cookie of [
@@ -122,6 +112,24 @@ test('rateLimit can say whether there is room without using any', () => {
   assert.equal(limit.room('a', 2), false)
   assert.equal(limit.room('b', 2), true)
   assert.equal(limit.room('a', 1001), true, 'the first take has left the window')
+})
+
+// The sample sign-in takes from two limits this way: each visitor's 5 in 15 minutes, and everyone's 60 in an hour.
+test("takeAll takes from every limit or from none: a sample press refused as busy uses none of the visitor's 5", () => {
+  const MINUTE = 60_000
+  const visitor = rateLimit({ windowMs: 15 * MINUTE, max: 5 })
+  const everyone = rateLimit({ windowMs: 60 * MINUTE, max: 60 })
+  const press = (who, at) => takeAll([[visitor, who], [everyone, 'everyone']], at)
+  for (let i = 0; i < 60; i++) assert.equal(press(`visitor ${i}`, 0), -1)
+  // Everyone's 60 are used: a new visitor's presses are refused by the second limit, the one for everyone...
+  for (let i = 0; i < 8; i++) assert.equal(press('late', 59 * MINUTE), 1)
+  // ...and took nothing from their own: once the hour is up, all 5 of theirs are there, though those 8 were a minute ago.
+  for (let i = 0; i < 5; i++) assert.equal(press('late', 60 * MINUTE), -1, `press ${i + 1}`)
+  assert.equal(press('late', 60 * MINUTE), 0, 'the sixth is refused as theirs')
+  // And the other way round: refused as theirs, a press takes nothing from everyone's.
+  for (let i = 0; i < 10; i++) press('late', 61 * MINUTE)
+  for (let i = 0; i < 55; i++) assert.equal(press(`more ${i}`, 61 * MINUTE), -1, `visitor ${i}`)
+  assert.equal(press('one more', 61 * MINUTE), 1)
 })
 
 /** A request as addressOf sees it: the peer, this server's own address on that connection, and the headers. */

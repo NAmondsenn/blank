@@ -36,6 +36,7 @@ function environment(env) {
 }
 
 // The settings every test server starts from. Old and preview settings never leak in from the machine running the tests.
+// The free-disk guard is off unless a test sets it, so how full this machine's disk is can't fail an upload.
 function defaults({ tidal, dataDir, distDir, port }) {
   return {
     TIDAL_URL: tidal?.url ?? '',
@@ -46,6 +47,9 @@ function defaults({ tidal, dataDir, distDir, port }) {
     BLANK_DIST: distDir,
     BLANK_PREVIEW: undefined,
     BLANK_INSECURE_COOKIE: undefined,
+    BLANK_FILES_LIMIT_BYTES: undefined,
+    BLANK_SAMPLE_FILES_LIMIT_BYTES: undefined,
+    BLANK_MIN_FREE_BYTES: '0',
     PORT: String(port),
     HOST: '127.0.0.1',
     TZ: 'Europe/London',

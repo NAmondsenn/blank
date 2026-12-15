@@ -9,6 +9,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const MIN_KEY = 32
+const MB = 1024 ** 2
+const GB = 1024 ** 3
 const given = (env, name) => env[name] ?? ''
 
 /** `url` without its trailing slashes, in one walk back from the end (a pattern such as `/+$` takes the square of a long run). */
@@ -52,6 +54,14 @@ function previewFrom(env) {
   return value === '1'
 }
 
+/** A number of bytes: digits only (0 included), at most 2^53 - 1. */
+function bytesFrom(env, name, fallback) {
+  const value = given(env, name)
+  if (!value) return fallback
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw new Error(`${name} must be a whole number of bytes, like 1073741824 for 1 GB.`)
+  return Number(value)
+}
+
 export function readConfig(env) {
   const adminId = given(env, 'TIDAL_ADMIN_ACCOUNT_ID')
   if (!adminId) throw new Error("Set TIDAL_ADMIN_ACCOUNT_ID to the admin's Tidal account id before starting the server.")
@@ -66,5 +76,10 @@ export function readConfig(env) {
     port: portFrom(env),
     host: given(env, 'HOST') || '127.0.0.1',
     preview: previewFrom(env),
+    // Room for uploaded files (storage.mjs): each account's, a sample account's, and the free space the data folder's disk
+    // keeps for everything else. Settings so that tests can use small numbers.
+    filesLimitBytes: bytesFrom(env, 'BLANK_FILES_LIMIT_BYTES', GB),
+    sampleFilesLimitBytes: bytesFrom(env, 'BLANK_SAMPLE_FILES_LIMIT_BYTES', 25 * MB),
+    minFreeBytes: bytesFrom(env, 'BLANK_MIN_FREE_BYTES', GB),
   }
 }

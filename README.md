@@ -28,6 +28,9 @@ status 78, which a service unit can be told not to retry (`RestartPreventExitSta
 | `BLANK_DIST` | The built page to serve. Default: `dist` in the repo. |
 | `PORT`, `HOST` | Where the server listens. Default `8795` on `127.0.0.1`. |
 | `BLANK_PREVIEW` | `1` for the preview: the front page offers *Look around with sample data*. Leave it out (or `0`) live. |
+| `BLANK_FILES_LIMIT_BYTES` | How much one account may keep in uploaded files (PDFs and photos), in bytes. Default `1073741824` (1 GB). The admin has no limit. |
+| `BLANK_SAMPLE_FILES_LIMIT_BYTES` | The same for each of the preview's sample accounts. Default `26214400` (25 MB). |
+| `BLANK_MIN_FREE_BYTES` | While the disk holding `BLANK_DATA` has less than this free, nobody but the admin can upload. Default `1073741824` (1 GB). |
 
 Without `TIDAL_URL`, `TIDAL_PUBLIC_URL` and `TIDAL_APP_KEY` the server still starts, says so in the log, and nobody can sign
 in. Tidal must know Blank too: its own `TIDAL_BLANK_URL` (Blank's public address) and `TIDAL_BLANK_KEY` are the other half.
@@ -83,6 +86,40 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
 - The first preview's accounts (by username, from before Sign in with Tidal) are kept as they were but have no way in, and
   their sessions were dropped when the database was first opened by this version.
 
-Not built yet (see the design's order): subjects, exams and the timer from Tidal (they come through the grant; today only
-the sample has subjects), reading notes from Notes, sending cards to GetFlashed. In the preview, notes and subjects are
+## Subjects, exams and the timer
+
+They are Tidal's, read and changed through the account's grant (`server/tidal-sync.mjs`; Tidal's side is
+`GET /internal/study/blank` and `/internal/timer` with `app=blank`). Sample accounts never call Tidal.
+
+- **Subjects and exams.** Blank keeps a read copy of each account's. It is read from Tidal on the account's first page after
+  signing in, and then at most every five minutes while the account uses Blank. A page waits for a read that is due, but
+  never more than about two seconds: when Tidal is slow or down, the stored copy answers. Subjects are matched by Tidal's
+  id. A new one takes the sky's lowest free region; a renamed or recoloured one changes in place; one deleted in Tidal is
+  marked gone and keeps its stars. A Tidal name that starts with a module code (`CSC2032 Algorithms`) is split here into
+  the code (`CSC2032`) and the rest (`Algorithms`); any other name is all code. Exams are replaced as a set; an exam on no
+  subject, or on one Tidal no longer lists, has none. What Tidal sends is checked like anything from a browser: a subject
+  or exam that isn't right (a name over 200 characters, a colour that isn't `#rrggbb`, an unknown kind, a time that can't
+  be one) is left out with a line in the log saying how many and why, never naming them, and the rest are kept.
+- **The timer.** Starting a sitting (`POST /api/sittings`) starts Tidal's timer on the topic's subject with the topic's name,
+  unless it already runs on that subject, in which case it carries on. While the page's clock counts it sends
+  `POST /api/sittings/:id/activity` at most once a minute, and Tidal hears of it at most once a minute, so a timer Blank
+  started does not pause for being idle. Finishing (`POST /api/sittings/:id/end`) stops the timer only if it is Blank's own
+  (started by Blank, and still running on that subject), and only at the first finish. Tidal being down, slow or odd never
+  stops a sitting: it goes on and saves, the failure is logged, and the sitting reports `tidal: 'off'` instead of
+  `'counting'` (at the start and on activity) or `'counted'` (at the finish). Only Tidal saying the grant has ended signs
+  the account out.
+
+## Visitors and files
+
+- **The front page's numbers** (`GET /api/preview`, no sign-in): the admin's sky as anonymous stars (where each is, its
+  stage, how far it has faded and its subject's colour) with how many stars are in each stage, the stars healed, the
+  minutes and the sittings this week. Never a name or any text: every value is a number, a stage or a `#rrggbb` colour. It
+  is worked out at most once a minute and may be cached by anyone for that minute (`Cache-Control: public, max-age=60`).
+  Before the admin has signed in to Blank it is all zeros.
+- **Room for files.** Each account's uploads add up to at most `BLANK_FILES_LIMIT_BYTES` (a sample's to
+  `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), uploads still arriving included; past that an upload is
+  refused (507) before any of it is written. While the data disk has less than `BLANK_MIN_FREE_BYTES` free, nobody but the
+  admin can upload. There is no way yet to remove a PDF or a photo, so the message says only that there isn't room.
+
+Not built yet (see the design's order): reading notes from Notes, sending cards to GetFlashed. In the preview, notes are
 seeded and cards are kept in Blank's own database.

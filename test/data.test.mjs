@@ -39,16 +39,34 @@ test('an older database file opens, gains the new columns and the exams table, a
   for (let i = 0; i < 2; i++) {
     const db = openDb(dir)
     const columns = table => db.all(`pragma table_info(${table})`).map(c => c.name)
-    for (const c of ['slot', 'sky_cx', 'sky_cy', 'sky_r', 'gone']) assert.ok(columns('subjects').includes(c), c)
+    for (const c of ['slot', 'sky_cx', 'sky_cy', 'sky_r', 'gone', 'tidal_id']) assert.ok(columns('subjects').includes(c), c)
     for (const c of ['sky_x', 'sky_y', 'nova_seen_at']) assert.ok(columns('topics').includes(c), c)
-    assert.ok(columns('exams').includes('duration_min'))
+    for (const c of ['duration_min', 'tidal_id']) assert.ok(columns('exams').includes(c), c)
+    for (const c of ['tidal', 'tidal_started', 'tidal_activity_at']) assert.ok(columns('sittings').includes(c), c)
     const subject = db.get('select * from subjects where id = 1')
     assert.equal(subject.code, 'CSC2031')
     assert.equal(subject.slot, null)
     assert.equal(subject.gone, 0)
+    assert.equal(subject.tidal_id, null)
     assert.equal(db.get('select name, sky_x from topics where id = 1').name, 'Hashing')
     db.raw.close()
   }
+})
+
+test("an account's subjects and exams are known by Tidal's id once each; other accounts and Blank's own rows don't clash", () => {
+  const db = openDb(freshDir())
+  const a = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
+  const b = Number(db.run(`insert into accounts (username, display_name, created) values ('b', 'B', 1)`).lastInsertRowid)
+  const subject = (account, tidalId) => db.run(`insert into subjects (account_id, tidal_id, code, name, colour) values (?, ?, 'X', '', '#ffffff')`, account, tidalId)
+  const exam = (account, tidalId) => db.run(`insert into exams (account_id, tidal_id, kind, name, at) values (?, ?, 'exam', 'X', 1)`, account, tidalId)
+  for (const add of [subject, exam]) {
+    add(a, 's1')
+    assert.throws(() => add(a, 's1'), /UNIQUE/)
+    add(b, 's1')
+    add(a, null)
+    add(a, null)
+  }
+  db.raw.close()
 })
 
 // The preview's database as the first preview left it: accounts by username, and sessions that hold the raw token.

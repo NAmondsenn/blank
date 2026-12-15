@@ -136,3 +136,14 @@ export function rateLimit({ windowMs, max }) {
     },
   }
 }
+
+/**
+ * Takes from every limit in `pairs` ([limit, key] each) at `now`, or from none: each is asked for room first, so a take
+ * refused by one uses nothing of the others. Returns -1 when all were taken, else the index of the first without room.
+ */
+export function takeAll(pairs, now) {
+  const full = pairs.findIndex(([limit, key]) => !limit.room(key, now))
+  if (full !== -1) return full
+  for (const [limit, key] of pairs) limit.take(key, now)
+  return -1
+}

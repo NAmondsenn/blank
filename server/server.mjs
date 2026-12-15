@@ -1,16 +1,20 @@
 // Blank's server: JSON API, uploads, signing in through Tidal and the built page. No packages, only Node's built-ins.
-// The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs.
+// The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs,
+// subjects, exams and the timer from Tidal tidal-sync.mjs, what visitors see preview.mjs, room for files storage.mjs.
 import { createServer } from 'node:http'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { join, extname, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { readConfig } from './config.mjs'
 import { openDb } from './db.mjs'
-import { addressOf, rateKey, rateLimit, sameOrigin } from './http.mjs'
+import { addressOf, rateKey, rateLimit, sameOrigin, takeAll } from './http.mjs'
 import { tidalClient } from './tidal-client.mjs'
 import { openAccounts, isOwnFile, newFileName } from './accounts.mjs'
 import { openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, clearSessionCookie, googleOffer, within } from './auth.mjs'
 import { startDeletedSweep, startSampleSweep } from './deleted.mjs'
+import { openStudySync, openSittingTimer } from './tidal-sync.mjs'
+import { previewData, previewCache } from './preview.mjs'
+import { openStorage } from './storage.mjs'
 import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
@@ -50,6 +54,15 @@ try {
 }
 const client = tidalClient({ url: config.tidalUrl, appKey: config.appKey })
 const accounts = openAccounts(db, { adminId: config.adminId, client, filesDir: FILES, preview: PREVIEW })
+const tidalOn = Boolean(config.tidalUrl && config.appKey)
+const study = openStudySync({ db, accounts, client, enabled: tidalOn })
+const timer = openSittingTimer({ db, accounts, client, enabled: tidalOn })
+const storage = openStorage({
+  filesDir: FILES, dataDir: DATA, adminId: config.adminId,
+  userLimit: config.filesLimitBytes, sampleLimit: config.sampleFilesLimitBytes, minFree: config.minFreeBytes,
+})
+// The admin's sky for visitors, worked out at most once a minute (Blank's admin is TIDAL_ADMIN_ACCOUNT_ID).
+const preview = previewCache({ compute: at => previewData(db, accounts.byTidalId(config.adminId)?.id ?? null, at) })
 // In 15 minutes, each visitor may start 30 sign-ins (an IPv6 visitor counted by their /64) and make 5 sample accounts (an
 // IPv6 visitor counted by their /56, a home line's usual size). See rateKey. Across everyone, at most 60 sample accounts
 // are made in an hour, so however many addresses are used, filling the sample's 500 takes over eight hours. That bounds
@@ -87,9 +100,10 @@ async function readJson(req) {
   }
 }
 
-function send(res, status, body) {
+/** A JSON reply, never kept by a browser or a cache unless `headers` says otherwise. */
+function send(res, status, body, headers = {}) {
   const json = JSON.stringify(body)
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers })
   res.end(json)
 }
 
@@ -190,25 +204,31 @@ route('POST', '/api/preview/sample', (req, res) => {
   if (!PREVIEW) throw new HttpError(404, 'Not found')
   if (accounts.sampleCount() >= SAMPLE_MAX) throw new HttpError(503, 'The sample is full right now. Try again later.')
   // Both limits are asked before either is used, so a press refused by one uses nothing of the other.
-  const visitor = rateKey(addressOf(req), 56)
-  const at = now()
-  if (!sampleLimit.room(visitor, at)) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
-  if (!samplesAll.room('everyone', at)) throw new HttpError(503, 'The sample is busy right now. Try again later.')
-  sampleLimit.take(visitor, at)
-  samplesAll.take('everyone', at)
+  const refused = takeAll([[sampleLimit, rateKey(addressOf(req), 56)], [samplesAll, 'everyone']], now())
+  if (refused === 0) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
+  if (refused === 1) throw new HttpError(503, 'The sample is busy right now. Try again later.')
   accounts.endSession(sessionToken(req))
   const token = accounts.startSample((id, at) => seedSample(db, id, at))
   res.setHeader('Set-Cookie', sessionCookie(req, token))
   send(res, 200, { ok: true })
 }, { auth: false })
 
-route('GET', '/api/sky', (req, res, { account }) => {
+// For visitors who have not signed in (type PreviewData): the admin's sky as anonymous stars and this week's numbers,
+// the same for everyone and worked out once a minute, so caches may keep it for that minute. No session is read, so the
+// reply never sets a cookie.
+route('GET', '/api/preview', (req, res) => send(res, 200, preview(), { 'Cache-Control': 'public, max-age=60' }), { auth: false })
+
+// The pages that show subjects or exams first read them from Tidal when a read is due (study.refresh, at most about two
+// seconds); otherwise, or when Tidal is slow or down, they answer from the stored copy.
+route('GET', '/api/sky', async (req, res, { account }) => {
+  await study.refresh(account.id)
   const at = now()
   const subjects = subjectsOf(db, account.id, at)
   send(res, 200, { subjects, stars: accountTopics(db, account.id, at).map(skyStar) })
 })
 
-route('GET', '/api/home', (req, res, { account }) => {
+route('GET', '/api/home', async (req, res, { account }) => {
+  await study.refresh(account.id)
   const at = now()
   const subjects = subjectsOf(db, account.id, at)
   const topics = accountTopics(db, account.id, at)
@@ -219,7 +239,8 @@ route('GET', '/api/home', (req, res, { account }) => {
   })
 })
 
-route('GET', '/api/sources', (req, res, { account }) => {
+route('GET', '/api/sources', async (req, res, { account }) => {
+  await study.refresh(account.id)
   const rows = db.all('select * from sources where account_id = ? order by updated desc', account.id)
   send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(db, account.id, now()) })
 })
@@ -265,6 +286,8 @@ route('GET', '/api/keyfacts/:subjectId', (req, res, { account, params }) => {
   send(res, 200, { facts: keyFacts(account.id, subject.id) })
 })
 
+// An upload is refused before any of it is written when the account has no room left for it, or the data disk is nearly
+// full (storage.mjs); its room is held while it arrives, so two at once can't both slip under the limit.
 route('POST', '/api/uploads', async (req, res, { account, url }) => {
   const kind = url.searchParams.get('kind')
   const type = req.headers['content-type'] || ''
@@ -272,20 +295,26 @@ route('POST', '/api/uploads', async (req, res, { account, url }) => {
   if (!ext) throw new HttpError(415, 'Only PDFs and JPEG photos')
   const size = Number(req.headers['content-length'] || 0)
   if (!size || size > MAX_UPLOAD) throw new HttpError(413, 'Too large')
-  const name = newFileName(account.id, ext)
-  const path = join(FILES, name)
-  let seen = 0
-  req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'Too large')) })
-  try { await pipeline(req, createWriteStream(path, { mode: 0o600 })) } catch (e) {
-    removeFile(path)
-    throw e instanceof HttpError ? e : new HttpError(400, 'Upload failed')
+  const room = storage.reserve(accounts.get(account.id), size)
+  if (room.refused) throw new HttpError(room.status, room.refused)
+  try {
+    const name = newFileName(account.id, ext)
+    const path = join(FILES, name)
+    let seen = 0
+    req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'Too large')) })
+    try { await pipeline(req, createWriteStream(path, { mode: 0o600 })) } catch (e) {
+      removeFile(path)
+      throw e instanceof HttpError ? e : new HttpError(400, 'Upload failed')
+    }
+    // The account may have been signed out, run out or removed while the file arrived: then the file goes with it.
+    if (!accounts.live(account.id)) {
+      removeFile(path)
+      throw new HttpError(401, 'Sign in first.')
+    }
+    send(res, 201, { file: name })
+  } finally {
+    room.release()
   }
-  // The account may have been signed out, run out or removed while the file arrived: then the file goes with it.
-  if (!accounts.live(account.id)) {
-    removeFile(path)
-    throw new HttpError(401, 'Sign in first.')
-  }
-  send(res, 201, { file: name })
 })
 
 function removeFile(path) {
@@ -339,9 +368,10 @@ route('POST', '/api/topics', async (req, res, { account }) => {
 })
 
 // The topic with its star now and its life over the last 60 days.
-route('GET', '/api/topics/:id', (req, res, { account, params }) => {
-  const at = now()
+route('GET', '/api/topics/:id', async (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
+  await study.refresh(account.id)
+  const at = now()
   const source = t.source_id ? db.get('select * from sources where id = ?', t.source_id) : null
   const subject = subjectsOf(db, account.id, at).find(s => s.id === t.subject_id)
   const h = topicHistory(db, account.id, t.id)
@@ -377,12 +407,21 @@ route('DELETE', '/api/topics/:id', (req, res, { account, params }) => {
   send(res, 200, { ok: true })
 })
 
+// A new sitting, which starts Tidal's timer on its topic's subject (tidal-sync.mjs). Tidal being down or slow never stops
+// it: `tidal` says whether it is counting in Tidal ('counting') or not ('off').
 route('POST', '/api/sittings', async (req, res, { account }) => {
   const b = await readJson(req)
   const t = own('topics', b.topicId, account.id)
   const target = b.target == null ? null : Math.min(100, Math.max(1, int(b.target)))
-  const r = db.run('insert into sittings (account_id, topic_id, started, target) values (?, ?, ?, ?)', account.id, t.id, now(), target)
-  send(res, 201, { id: Number(r.lastInsertRowid) })
+  const id = Number(db.run('insert into sittings (account_id, topic_id, started, target) values (?, ?, ?, ?)', account.id, t.id, now(), target).lastInsertRowid)
+  send(res, 201, { id, tidal: await timer.start(id, account.id) })
+})
+
+// The page says someone is at the sitting, at most once a minute while its clock counts; Tidal hears of it at most once
+// a minute. Always { ok: true }, with whether the sitting is still counting in Tidal.
+route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
+  const s = own('sittings', params.id, account.id)
+  send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id) })
 })
 
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
@@ -415,20 +454,24 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   send(res, 201, { n, got, total })
 })
 
-// Finishing a sitting says what it did to the star (before and after, healed, first light) and which star needs him next.
-// The first finish stands: finishing again (a double tap, a retry) changes nothing and gets the same answer.
+// Finishing a sitting says what it did to the star (before and after, healed, first light), which star needs him next,
+// and whether its time counted in Tidal. The first finish stands: it is saved before Tidal is asked anything, and stops
+// Tidal's timer if Blank started it; finishing again (a double tap, a retry) changes nothing and gets the same answer.
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)
   const seconds = Math.min(int(b.seconds ?? 0), 12 * 3600)
-  db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id)
+  const first = db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id).changes > 0
+  const tidal = await timer.end(s.id, account.id, first)
+  // Its topic may have been deleted (and the sitting with it) while Tidal was answering.
   const done = db.get('select ended, seconds from sittings where id = ?', s.id)
+  if (!done) throw new HttpError(404, 'Not found')
   const h = topicHistory(db, account.id, s.topic_id)
   const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
   const { before, after, healed, firstLight } = sittingEffect(h.scores, score)
   const rounds = (h.bySitting.get(s.id) || []).map(r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total }))
   const next = mostUrgent(accountTopics(db, account.id, now()).filter(x => x.id !== s.topic_id))[0]
-  send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: next ? skyStar(next) : null })
+  send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: next ? skyStar(next) : null, tidal })
 })
 
 // Missed points become GetFlashed cards. In the preview they are kept here; live, they go to GetFlashed's internal endpoint.

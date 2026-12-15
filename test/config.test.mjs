@@ -5,9 +5,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readConfig } from '../server/config.mjs'
 import { startBlankRaw } from './testing/rig.mjs'
+import { quickest } from './testing/timing.mjs'
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ADMIN = '3f2c9a10-7b1e-4d55-9c3a-0a1b2c3d4e5f'
+const GB = 1024 ** 3
+const LIMITS = ['BLANK_FILES_LIMIT_BYTES', 'BLANK_SAMPLE_FILES_LIMIT_BYTES', 'BLANK_MIN_FREE_BYTES']
 
 test('left out, the settings mean a local server on 8795 with Tidal off and no preview', () => {
   const config = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN })
@@ -20,13 +23,20 @@ test('left out, the settings mean a local server on 8795 with Tidal off and no p
   assert.equal(config.tidalPublicUrl, '')
   assert.equal(config.appKey, '')
   assert.equal(config.preview, false)
+  assert.deepEqual([config.filesLimitBytes, config.sampleFilesLimitBytes, config.minFreeBytes], [GB, 25 * 1024 ** 2, GB])
   // An empty value is the same as one left out.
-  const empty = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_DATA: '', BLANK_DIST: '', PORT: '', HOST: '', BLANK_PREVIEW: '' })
+  const empty = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_DATA: '', BLANK_DIST: '', PORT: '', HOST: '', BLANK_PREVIEW: '', ...Object.fromEntries(LIMITS.map(name => [name, ''])) })
   assert.equal(empty.dataDir, path.join(REPO, 'data'))
   assert.equal(empty.distDir, path.join(REPO, 'dist'))
   assert.equal(empty.port, 8795)
   assert.equal(empty.host, '127.0.0.1')
   assert.equal(empty.preview, false)
+  assert.deepEqual([empty.filesLimitBytes, empty.sampleFilesLimitBytes, empty.minFreeBytes], [GB, 25 * 1024 ** 2, GB])
+})
+
+test('the limits on files are whole numbers of bytes, 0 included', () => {
+  const config = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_FILES_LIMIT_BYTES: '20', BLANK_SAMPLE_FILES_LIMIT_BYTES: '0', BLANK_MIN_FREE_BYTES: '4096' })
+  assert.deepEqual([config.filesLimitBytes, config.sampleFilesLimitBytes, config.minFreeBytes], [20, 0, 4096])
 })
 
 test('given, each setting is used, and addresses lose their trailing slashes', () => {
@@ -54,10 +64,10 @@ test('given, each setting is used, and addresses lose their trailing slashes', (
 
 test('an address with a long run of slashes inside it is read at once, keeping them; only the trailing ones go', () => {
   const inside = `http://127.0.0.1:8790${'/'.repeat(16_000)}x`
-  const began = process.hrtime.bigint()
-  const config = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, TIDAL_URL: inside, TIDAL_PUBLIC_URL: `https://tidal.example${'/'.repeat(16_000)}` })
-  const took = Number(process.hrtime.bigint() - began) / 1e6
+  const settings = { TIDAL_ADMIN_ACCOUNT_ID: ADMIN, TIDAL_URL: inside, TIDAL_PUBLIC_URL: `https://tidal.example${'/'.repeat(16_000)}` }
+  const took = quickest(() => readConfig(settings))
   assert.ok(took < 50, `took ${took.toFixed(1)} ms`)
+  const config = readConfig(settings)
   assert.equal(config.tidalUrl, inside)
   assert.equal(config.tidalPublicUrl, 'https://tidal.example')
 })
@@ -80,6 +90,7 @@ test('a wrong setting is refused with one line that names it', () => {
     [{ TIDAL_PUBLIC_URL: 'https://tidal.example/?next=x' }, 'TIDAL_PUBLIC_URL'],
     [{ TIDAL_PUBLIC_URL: 'https://tidal.example/#top' }, 'TIDAL_PUBLIC_URL'],
     [{ BLANK_PREVIEW: 'yes' }, 'BLANK_PREVIEW'],
+    ...LIMITS.flatMap(name => ['lots', '-1', '1.5', '1e9', ' 20', '0x10', String(2 ** 53)].map(value => [{ [name]: value }, name])),
   ]
   for (const [env, name] of cases) {
     const settings = 'TIDAL_ADMIN_ACCOUNT_ID' in env || Object.keys(env).length === 0 ? env : { TIDAL_ADMIN_ACCOUNT_ID: ADMIN, ...env }

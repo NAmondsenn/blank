@@ -118,11 +118,22 @@ create index if not exists sessions_account on sessions(account_id);
 
 // Columns added since the first preview, added to an older file when it opens. Sky positions never move once given;
 // a subject's slot is its place in the sky's list of regions, and its region is kept as it was given. gone: the subject
-// was deleted in Tidal; it and its stars stay.
+// was deleted in Tidal; it and its stars stay. tidal_id: the subject's or exam's id in Tidal, which it is matched by
+// (null for the sample's made-up ones). A sitting's tidal: 'counting' while it counts in Tidal's timer, 'off' when it
+// doesn't (or a call to Tidal failed), 'counted' once it finished counting; tidal_started: Blank started that timer, so
+// finishing stops it; tidal_activity_at: when activity was last passed on to Tidal for it. See tidal-sync.mjs.
 const ADDED = {
-  subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0']],
+  subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0'], ['tidal_id', 'text']],
   topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer']],
+  exams: [['tidal_id', 'text']],
+  sittings: [['tidal', 'text'], ['tidal_started', 'integer not null default 0'], ['tidal_activity_at', 'integer']],
 }
+
+// Made once the columns they cover are there. One subject or exam of an account per Tidal id; null ids never clash.
+const ADDED_INDEXES = `
+create unique index if not exists subjects_tidal on subjects(account_id, tidal_id);
+create unique index if not exists exams_tidal on exams(account_id, tidal_id);
+`
 
 // The first preview's accounts had a unique username and no Tidal fields. SQLite can't drop a unique constraint, so the
 // table is built again in the new shape with the same ids, while foreign keys are off (so dropping the old table removes
@@ -156,6 +167,7 @@ function upgrade(db) {
     const have = columns(table)
     for (const [name, type] of added) if (!have.has(name)) db.exec(`alter table ${table} add column ${name} ${type}`)
   }
+  db.exec(ADDED_INDEXES)
 }
 
 /** Makes the database file (and the files SQLite keeps beside it) readable by this user only. */
