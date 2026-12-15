@@ -2,15 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { useStudyClock } from '../../lib/clock'
 import { navigate } from '../../lib/router'
-import { missedIn, roundInProgress, shouldPing } from '../../lib/sitting'
-import type { RoundInProgress } from '../../lib/sitting'
-import type { Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
+import { missedIn, owesPing, presentOnStep, roundInProgress, shouldPing, sittingKeys } from '../../lib/sitting'
+import type { PingState, RoundInProgress } from '../../lib/sitting'
+import { useWakeLock } from '../../lib/wake-lock'
+import type { ActivityBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
 
 // A sitting's state: read, blank, write, mark, the round's result, and done once finished. The rounds so far (a sitting
 // carried on starts with its own, ruling R23), the round under way, the clock, what Tidal says, and every call to the
 // server. The round under way is kept in the browser as it goes, with its draft, so a reload carries on where it was
-// and never shows the material again in the middle of a blank. While the clock counts as active (any input, or a
-// countdown running) the server hears of it at most once a minute, with the clock and the go until target.
+// and never shows the material again in the middle of a blank.
+//
+// The server hears that someone is at the sitting at most once a minute, with the clock and the go until target: after
+// any input, and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after
+// the step began or the last touch (ruling R26), with the screen kept on meanwhile (R27). As the page is hidden, the
+// one this minute owes goes at once (R25). Each round saved carries the clock as well.
 
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
@@ -22,6 +27,8 @@ export type Asked = { readFirst: boolean; paper: boolean; target: number | null 
 /** A round the server refused because the sitting has finished meanwhile: its body, to save in a new sitting. */
 export type RoundBody = { kind: RoundKind; mode: Mode; attempt: string; photo: string | null; results: Record<string, Mark> }
 export type Ending = { failed: boolean; error: string; final: boolean; status: number } | null
+/** Saving a round: under way, or why it wasn't saved (and its status, so a 401 can offer to sign in again). */
+export type Saving = { busy: boolean; error: string; status: number }
 
 const store = {
   get(key: string) { try { return localStorage.getItem(key) } catch { return null } },
@@ -35,6 +42,16 @@ const FINAL: Record<number, string> = {
   401: "You've been signed out.",
   403: 'Your account is waiting for approval.',
   404: 'This star was deleted on another screen.',
+}
+const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0)
+const unsaved = (e: unknown): Saving => ({ busy: false, error: statusOf(e) === 401 ? FINAL[401] : message(e), status: statusOf(e) })
+
+/** Clears what this browser kept under sitting `id`, for a new sitting: its number can be one a deleted star's sitting
+ * had, and nothing kept under it is this one's. */
+export function forgetSitting(id: number) {
+  let keys: string[] = []
+  try { keys = Object.keys(localStorage) } catch { return }
+  sittingKeys(id, keys).forEach(store.remove)
 }
 
 /** The attempt for round `key`, saved as he types; a new round starts empty. */
@@ -61,33 +78,36 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
 
   const [rounds, setRounds] = useState<RoundDone[]>(() => setup.resumed?.rounds ?? [])
   const n = (rounds[rounds.length - 1]?.n ?? 0) + 1
-  // The round under way when the page was last here, read once.
-  const [kept] = useState<RoundInProgress | null>(() => roundInProgress(store.get(roundKey), n, new Set(allIds)))
+  // The round under way when the page was last here, read once. A new sitting has none.
+  const [kept] = useState<RoundInProgress | null>(() => (setup.resumed ? roundInProgress(store.get(roundKey), n, new Set(allIds)) : null))
   const last = rounds[rounds.length - 1]
   const [kind, setKind] = useState<RoundKind>(kept?.kind ?? 'full')
   const [ids, setIds] = useState<string[]>(kept?.ids ?? allIds)
   const [mode, setMode] = useState<Mode>(kept?.mode ?? (asked.paper ? 'paper' : last?.mode ?? 'typed'))
   const [phase, setPhase] = useState<Phase>(kept?.phase ?? (last ? 'result' : asked.readFirst ? 'read' : 'write'))
   const [marks, setMarks] = useState<Record<string, Mark>>(kept?.marks ?? {})
-  const [target, setTarget] = useState<number | null>(setup.resumed ? setup.resumed.target : asked.target)
+  // A go until target in the address stands over the one the sitting carried on had.
+  const [target, setTarget] = useState<number | null>(setup.resumed && asked.target == null ? setup.resumed.target : asked.target)
   const [tidal, setTidal] = useState<TidalTimer>(setup.tidal)
   const [attempt, write] = useDraft(`blank:draft:${id}:${n}`)
   // A photo kept with the round comes back from the server's copy (the browser's own went with the reload).
   const [photo, setPhoto] = useState<Photo | null>(() => (kept?.photo ? { name: kept.photo, url: `/api/files/${kept.photo}` } : null))
-  const [saving, setSaving] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' })
+  const [saving, setSaving] = useState<Saving>({ busy: false, error: '', status: 0 })
   const [ending, setEnding] = useState<Ending>(null)
   const [end, setEnd] = useState<SittingEnd | null>(null)
-  const [countdownUntil, setCountdownUntil] = useState<number | null>(null)
   const clock = useStudyClock(setup.resumed?.elapsed ?? 0)
+  const ended = end != null || ending != null
 
   // Reading, the blank and writing on paper are revising away from the screen: no "Still revising?" then; nor once the
   // sitting is finished, or finishing.
   const away = phase === 'read' || phase === 'blanking' || (phase === 'write' && mode === 'paper') || phase === 'done' || ending != null
   useEffect(() => { clock.setAway(away) }, [away, clock.setAway])
-  // A countdown runs only where it is on screen.
+
+  // The photo shown from this browser's own copy is let go once it is replaced or removed.
   useEffect(() => {
-    if (phase !== 'read' && !(phase === 'write' && mode === 'paper')) setCountdownUntil(null)
-  }, [phase, mode])
+    const url = photo?.url
+    return () => { if (url?.startsWith('blob:')) URL.revokeObjectURL(url) }
+  }, [photo?.url])
 
   // The round under way, kept as it goes; gone once it is scored or the sitting finished.
   useEffect(() => {
@@ -96,30 +116,67 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   }, [roundKey, n, kind, ids, mode, phase, marks, photo])
 
   // ---------- activity ----------
-  const live = useRef({ seconds: clock.seconds, target, countdownUntil, ended: false })
-  live.current = { seconds: clock.seconds, target, countdownUntil, ended: end != null || ending != null }
+  // The read step and paper writing count as someone there (ruling R26): `present` while they do, for the wake lock.
+  const steady = !ended && (phase === 'read' || (phase === 'write' && mode === 'paper'))
+  const live = useRef({ target, ended })
+  live.current = { target, ended }
   const lastPing = useRef(0)
   const lastInput = useRef(Date.now())
-  const ping = useCallback(() => {
+  const steadySince = useRef<number | null>(steady ? Date.now() : null)
+  const [present, setPresent] = useState(steady)
+  const presentNow = useRef(steady)
+  const showPresent = useCallback((v: boolean) => {
+    if (presentNow.current === v) return
+    presentNow.current = v
+    setPresent(v)
+  }, [])
+  const stateAt = useCallback((now: number): PingState => (
+    { now, lastPing: lastPing.current, lastInput: lastInput.current, steadySince: steadySince.current }
+  ), [])
+  useEffect(() => {
+    steadySince.current = steady ? Date.now() : null
+    showPresent(steady)
+  }, [steady, showPresent])
+  useWakeLock(present)
+
+  const ping = useCallback((hidden: boolean) => {
     lastPing.current = Date.now()
-    api.post<SittingActivity>(`/api/sittings/${id}/activity`, { seconds: live.current.seconds, target: live.current.target })
+    const body: ActivityBody = { seconds: clock.seconds(), target: live.current.target ?? 0 }
+    const path = `/api/sittings/${id}/activity`
+    ;(hidden ? api.postKept<SittingActivity>(path, body) : api.post<SittingActivity>(path, body))
       .then(r => { if (!live.current.ended) setTidal(r.tidal) })
       .catch(() => { /* Tidal's word stays as it was; the next minute tries again */ })
-  }, [id])
+  }, [id, clock.seconds])
   useEffect(() => {
     const touch = () => { lastInput.current = Date.now() }
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'input'] as const
     events.forEach(e => window.addEventListener(e, touch, { passive: true, capture: true }))
-    ping() // at once, then at most once a minute
+    ping(false) // at once, then at most once a minute
     const every = setInterval(() => {
-      const { ended, countdownUntil: until } = live.current
-      if (!ended && shouldPing({ now: Date.now(), lastPing: lastPing.current, lastInput: lastInput.current, countdownUntil: until })) ping()
+      const state = stateAt(Date.now())
+      showPresent(presentOnStep(state))
+      if (!live.current.ended && shouldPing(state)) ping(false)
     }, 5_000)
+    // Hidden (another app, the phone locked, the tab closed), the page may not get to send the next one: it goes now, once.
+    let sentHidden = false
+    const hide = () => {
+      if (sentHidden || live.current.ended || !owesPing(stateAt(Date.now()))) return
+      sentHidden = true
+      ping(true)
+    }
+    const seen = () => {
+      if (document.visibilityState === 'hidden') hide()
+      else sentHidden = false
+    }
+    document.addEventListener('visibilitychange', seen)
+    window.addEventListener('pagehide', hide)
     return () => {
       events.forEach(e => window.removeEventListener(e, touch, { capture: true }))
       clearInterval(every)
+      document.removeEventListener('visibilitychange', seen)
+      window.removeEventListener('pagehide', hide)
     }
-  }, [ping])
+  }, [ping, stateAt, showPresent])
 
   // ---------- the steps ----------
   const go = (next: Phase) => {
@@ -133,7 +190,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     setIds(k === 'missed' && last ? missedIn(last) : allIds)
     setMarks({})
     setPhoto(null)
-    setSaving({ busy: false, error: '' })
+    setSaving({ busy: false, error: '', status: 0 })
     go(look ? 'read' : 'write')
   }
 
@@ -141,28 +198,29 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     if (saving.busy) return
     const results = Object.fromEntries(ids.map(i => [i, marks[i] ?? 0])) as Record<string, Mark>
     const body: RoundBody = { kind, mode, attempt, photo: photo?.name ?? null, results }
-    setSaving({ busy: true, error: '' })
+    setSaving({ busy: true, error: '', status: 0 })
     try {
-      const r = await api.post<{ n: number; got: number; total: number }>(`/api/sittings/${id}/rounds`, body)
+      // With the clock, so a sitting carried on resumes from this moment.
+      const r = await api.post<{ n: number; got: number; total: number }>(`/api/sittings/${id}/rounds`, { ...body, seconds: clock.seconds() })
       store.remove(`blank:draft:${id}:${n}`)
       setRounds(rs => [...rs, { n: r.n, kind, mode, got: r.got, total: r.total, results }])
-      setSaving({ busy: false, error: '' })
+      setSaving({ busy: false, error: '', status: 0 })
       go('result')
     } catch (e) {
-      // Finished meanwhile, on another screen or after 12 hours with nothing happening: this round starts a new sitting,
-      // and nothing of this one is kept in the browser.
-      if (e instanceof ApiError && e.status === 409) {
+      // Finished meanwhile, on another screen or after 12 hours with nothing happening: this round goes in a new sitting
+      // (made once, however many tries it takes), and nothing of this one is kept in the browser.
+      if (statusOf(e) === 409) {
         store.remove(`blank:draft:${id}:${n}`)
         store.remove(roundKey)
         try {
           await onGone(body, target)
           return
         } catch (again) {
-          setSaving({ busy: false, error: message(again) })
+          setSaving(unsaved(again))
           return
         }
       }
-      setSaving({ busy: false, error: message(e) })
+      setSaving(unsaved(e))
     }
   }
 
@@ -188,7 +246,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
         setPhase('done')
         return
       } catch (e) {
-        const status = e instanceof ApiError ? e.status : 0
+        const status = statusOf(e)
         const final = status in FINAL
         if (final || tries >= 3) {
           finishing.current = false
@@ -202,7 +260,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
 
   return {
     data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, saving, ending, end, clock, skyHref,
-    setKind, setMode, setMarks, setTarget, setPhoto, write, setCountdownUntil,
+    setKind, setMode, setMarks, setTarget, setPhoto, write,
     blank: () => setPhase('blanking'),
     written: () => go('write'),
     markIt: () => go('mark'),

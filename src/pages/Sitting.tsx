@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api, ApiError } from '../lib/api'
 import { Link, query } from '../lib/router'
@@ -15,7 +15,7 @@ import { MarkDock, MarkStep } from './sitting/Mark'
 import { ReadDock, ReadStep } from './sitting/Read'
 import { ResultStep } from './sitting/Result'
 import { Writing } from './sitting/Write'
-import { useSitting } from './sitting/useSitting'
+import { forgetSitting, useSitting } from './sitting/useSitting'
 import type { Asked, RoundBody, Setup, Sitting } from './sitting/useSitting'
 import './sitting.css'
 
@@ -38,6 +38,8 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
   // Bumped when the open sitting finished meanwhile and a round started a new one: the page opens that one.
   const [generation, setGeneration] = useState(0)
   const opened = useRef(-1)
+  // That new sitting, once made: a round that fails to go into it is tried there again, never in yet another.
+  const moved = useRef<number | null>(null)
 
   useEffect(() => {
     if (opened.current === generation) return
@@ -47,10 +49,16 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
       .catch(e => setProblem({ error: e instanceof Error ? e.message : 'Something went wrong', gone: e instanceof ApiError && e.status === 404 }))
   }, [topicId, generation, asked.target])
 
-  // The sitting finished while this round was under way: the round goes in a new sitting, which the page carries on.
+  // The sitting finished while this round was under way: the round goes in a new sitting, which the page carries on. The
+  // round doesn't carry the clock: that was the finished sitting's.
   const onGone = useCallback(async (round: RoundBody, target: number | null) => {
-    const start = await api.post<SittingStart>('/api/sittings', { topicId, target })
-    await api.post(`/api/sittings/${start.id}/rounds`, round)
+    if (moved.current == null) {
+      const start = await api.post<SittingStart>('/api/sittings', { topicId, target })
+      forgetSitting(start.id)
+      moved.current = start.id
+    }
+    await api.post(`/api/sittings/${moved.current}/rounds`, round)
+    moved.current = null
     setNotice('That sitting had finished, so this round started a new one.')
     setSetup(null)
     setGeneration(g => g + 1)
@@ -61,11 +69,12 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
   return <Room key={setup.id} setup={setup} asked={asked} onGone={onGone} notice={notice} />
 }
 
-/** The topic, and its open sitting to carry on, or a new one. */
+/** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number). */
 async function open(topicId: number, target: number | null): Promise<Setup> {
   const data = await api.get<TopicData>(`/api/topics/${topicId}`)
   if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open }
   const start = await api.post<SittingStart>('/api/sittings', { topicId, target })
+  forgetSitting(start.id)
   return { data, id: start.id, tidal: start.tidal, resumed: null }
 }
 
@@ -80,6 +89,8 @@ function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; on
   const [sent, setSent] = useState<string | null>(null)
   // The moment and the finished page say how the star stands as the finish answered.
   const endedAt = useMemo(() => (s.end ? Date.now() : 0), [s.end])
+  // The night behind it all never changes, so marking a point or a new step doesn't draw its stars again.
+  const night = useMemo(() => <div className="sit-night" aria-hidden="true"><MilkyWay band={false} /></div>, [])
 
   const blankIt = () => {
     const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -91,47 +102,59 @@ function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; on
     requestAnimationFrame(() => doneRef.current?.focus({ preventScroll: true }))
   }
 
+  // While it finishes, and if the finish fails, only the finishing card can be reached: nothing behind it starts a round
+  // on a stopped clock.
   return (
     <div className="sit" data-phase={phase} data-stage={data.star.stage} style={{ '--c': data.subject.colour } as CSSProperties}>
-      <div className="sit-night" aria-hidden="true"><MilkyWay band={false} /></div>
-      <Bar s={s} onClose={() => setConfirming(true)} />
-      {notice && phase === 'result' && s.rounds.length === 1 && <p className="sit-notice" role="status">{notice}</p>}
+      <div className="sit-page" inert={s.ending != null || undefined}>
+        {night}
+        <Bar s={s} onClose={() => setConfirming(true)} />
+        {notice && phase === 'result' && s.rounds.length === 1 && <p className="sit-notice" role="status">{notice}</p>}
 
-      {phase === 'read' && <ReadStep s={s} materialRef={materialRef} />}
-      {(phase === 'read' || phase === 'blanking') && <ReadDock s={s} onBlank={blankIt} leaving={phase === 'blanking'} />}
-      {phase === 'blanking' && plan && <Blanking plan={plan} onDone={s.written} />}
-      {phase === 'write' && <Writing s={s} />}
-      {phase === 'mark' && <><MarkStep s={s} /><MarkDock s={s} /></>}
-      {phase === 'result' && <ResultStep s={s} sent={sent} onSent={setSent} />}
-      {phase === 'done' && s.end && <Done s={s} now={endedAt} headingRef={doneRef} sent={sent} onSent={setSent} />}
+        {phase === 'read' && <ReadStep s={s} materialRef={materialRef} />}
+        {(phase === 'read' || phase === 'blanking') && <ReadDock s={s} onBlank={blankIt} leaving={phase === 'blanking'} />}
+        {phase === 'blanking' && plan && <Blanking plan={plan} onDone={s.written} />}
+        {phase === 'write' && <Writing s={s} />}
+        {phase === 'mark' && <><MarkStep s={s} /><MarkDock s={s} /></>}
+        {phase === 'result' && <ResultStep s={s} sent={sent} onSent={setSent} />}
+        {phase === 'done' && s.end && <Done s={s} now={endedAt} headingRef={doneRef} sent={sent} onSent={setSent} />}
 
+        {s.clock.asking != null && !confirming && <StillRevising onStopped={s.clock.stoppedEarlier} onStill={s.clock.stillHere} />}
+        {confirming && <EndDialog rounds={s.rounds.length} onKeep={() => setConfirming(false)} onEnd={() => { setConfirming(false); s.finish() }} />}
+        {phase === 'done' && s.end && moment && (
+          <HealMoment name={data.topic.name} end={s.end} skyHref={s.skyHref} now={endedAt} onClose={closeMoment} />
+        )}
+      </div>
       {s.ending && <Finishing s={s} />}
-      {s.clock.asking != null && !confirming && <StillRevising onStopped={s.clock.stoppedEarlier} onStill={s.clock.stillHere} />}
-      {confirming && <EndDialog rounds={s.rounds.length} onKeep={() => setConfirming(false)} onEnd={() => { setConfirming(false); s.finish() }} />}
-      {phase === 'done' && s.end && moment && (
-        <HealMoment name={data.topic.name} end={s.end} skyHref={s.skyHref} now={endedAt} onClose={closeMoment} />
-      )}
     </div>
   )
 }
 
-/** Finishing: under way, or failed and waiting to be tried again (a failed finish is never taken as done). */
+/** Finishing: under way, or failed and waiting to be tried again (a failed finish is never taken as done). Failed, it is
+ * modal: focus goes to "Try again" (or the way out, when trying again won't help) and the page behind is inert. */
 function Finishing({ s }: { s: Sitting }) {
   const e = s.ending
+  const box = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  const errorId = useId()
+  const keptId = useId()
+  const failed = e?.failed ?? false
+  useEffect(() => {
+    if (failed) box.current?.querySelector<HTMLElement>('.sit-finishing-go > *')?.focus()
+  }, [failed])
   if (!e) return null
+  if (!e.failed) return <div className="sit-finishing" role="status"><p>Finishing the sitting…</p></div>
+  // A star deleted meanwhile took its rounds with it.
+  const kept = e.status === 404 ? '' : e.final ? 'Your rounds are saved.' : 'Your rounds are saved. Check the connection and try again.'
   return (
-    <div className="sit-finishing" role={e.failed ? 'alert' : 'status'}>
-      {!e.failed ? <p>Finishing the sitting…</p> : (
-        <>
-          <p><b>The sitting couldn't be finished.</b> {e.error}</p>
-          <p className="sit-finishing-sub">{e.final ? 'Your rounds are saved.' : 'Your rounds are saved. Check the connection and try again.'}</p>
-          <div className="sit-finishing-go">
-            {!e.final && <button type="button" className="pill" onClick={s.finish}>Try again</button>}
-            {/* Signed out: a fresh page asks to sign in, and then carries the sitting on. */}
-            {e.status === 401 ? <a className="pill" href={`/sit/${s.data.topic.id}`}>Sign in again</a> : <Link className="pill-glass" to={s.skyHref} replace>Back to your sky</Link>}
-          </div>
-        </>
-      )}
+    <div className="sit-finishing" ref={box} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={kept ? `${errorId} ${keptId}` : errorId}>
+      <p><b id={titleId}>The sitting couldn't be finished.</b> <span id={errorId}>{e.error}</span></p>
+      {kept && <p className="sit-finishing-sub" id={keptId}>{kept}</p>}
+      <div className="sit-finishing-go">
+        {!e.final && <button type="button" className="pill" onClick={s.finish}>Try again</button>}
+        {/* Signed out: a fresh page asks to sign in, and then carries the sitting on. */}
+        {e.status === 401 ? <a className="pill" href={`/sit/${s.data.topic.id}`}>Sign in again</a> : <Link className="pill-glass" to={s.skyHref} replace>Back to your sky</Link>}
+      </div>
     </div>
   )
 }

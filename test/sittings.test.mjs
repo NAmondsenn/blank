@@ -189,6 +189,37 @@ test('the sweep runs a minute after the start and then every hour, never twice a
   assert.equal(runs, 2, 'stopped')
 })
 
+test('a ping that lands while the sweep waits on Tidal wins: that sitting stays open; a finish Tidal never heard of is said as it is', async t => {
+  const { db, clock, plainAccount, sitting, row, lines } = await unit(t)
+  const a = plainAccount('a')
+  const last = T0 - IDLE_MS
+  const first = sitting(a.id, a.topic, { started: last - 2 * HOUR, active: last - HOUR, elapsed: 600 })
+  const second = sitting(a.id, a.topic, { started: last - 2 * HOUR, active: last, elapsed: 900 })
+  // While Tidal is asked about the first, someone comes back to the second.
+  const timer = {
+    end: async id => {
+      if (id === first) db.run('update sittings set active_at = ?, elapsed = 960 where id = ?', clock.at, second)
+      return 'off'
+    },
+  }
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [first])
+  assert.deepEqual([row(first).ended, row(first).seconds], [last - HOUR, 600])
+  assert.equal(row(second).ended, null, 'the ping won')
+  assert.deepEqual(lines, ['Finished 1 sitting left with no activity for 12 hours.'])
+
+  // Tidal can't be told: the sitting is finished all the same, and the log says that, not that it will be tried again.
+  lines.length = 0
+  clock.at += IDLE_MS + MINUTE
+  const failing = { end: async () => { throw Object.assign(new Error('down'), { code: 'ECONNREFUSED' }) } }
+  assert.deepEqual(await sweepIdleSittings({ db, timer: failing, now: clock.at }), [second])
+  assert.deepEqual([row(second).ended, row(second).seconds], [T0, 960])
+  assert.deepEqual(lines, [
+    "A sitting left open was finished, but Tidal's timer could not be stopped (ECONNREFUSED).",
+    'Finished 1 sitting left with no activity for 12 hours.',
+  ])
+  assert.deepEqual(await sweepIdleSittings({ db, timer: failing, now: clock.at }), [], 'and not again')
+})
+
 /* ---------- The routes, on the real server ---------- */
 
 let tidal
@@ -228,15 +259,15 @@ test("activity stores the page's clock and target while the sitting is open; a f
   let now = await stored(id)
   assert.deepEqual([now.elapsed, now.target], [125, 90])
   assert.ok(Math.abs(now.active_at - Date.now()) < 60_000)
-  // Each is optional: left out, it stays; target null turns go until off.
+  // Each is optional: left out, it stays; target 0 turns go until off.
   await ping(id, { seconds: 130 })
   assert.deepEqual([(await stored(id)).elapsed, (await stored(id)).target], [130, 90])
-  await ping(id, { target: null })
+  await ping(id, { target: 0 })
   assert.deepEqual([(await stored(id)).elapsed, (await stored(id)).target], [130, null])
   await ping(id, {})
   assert.equal((await stored(id)).elapsed, 130)
-  // The clock is kept to the finish's 12 hours, and a target to 1 to 100.
-  await ping(id, { seconds: 50 * 3600, target: 400 })
+  // The clock is kept to the finish's 12 hours.
+  await ping(id, { seconds: 50 * 3600, target: 100 })
   assert.deepEqual([(await stored(id)).elapsed, (await stored(id)).target], [12 * 3600, 100])
   await ping(id, { seconds: 140, target: 75 })
 
@@ -246,19 +277,77 @@ test("activity stores the page's clock and target while the sitting is open; a f
   assert.deepEqual(await stored(id), ended, 'after the finish nothing changes')
 })
 
-test('activity checks what it is sent, and another account can neither ping nor carry on a sitting', async () => {
+test('activity takes whole seconds and a target from 1 to 100 (0 for none), each or neither: anything else is a 400 and changes nothing', async () => {
   const star = await starNamed('Hashing')
-  const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
-  for (const body of [{ seconds: -1 }, { seconds: 1.5 }, { seconds: 'ten' }, { target: 'x' }, { target: -5 }]) {
-    assert.equal((await ping(id, body)).status, 400, JSON.stringify(body))
-  }
-  assert.equal((await stored(id)).elapsed, 0)
+  const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id, target: 80 })).json.id
+  await age(id, MINUTE)
+  const before = await stored(id)
+  const junk = [
+    { seconds: -1 }, { seconds: 1.5 }, { seconds: 'ten' }, { seconds: '10' }, { seconds: null }, { seconds: true }, { seconds: false },
+    { seconds: [] }, { seconds: [5] }, { seconds: {} },
+    { target: 'x' }, { target: '80' }, { target: -5 }, { target: 101 }, { target: 80.5 }, { target: null }, { target: true },
+    { target: false }, { target: [] }, { target: {} },
+    // A good clock doesn't carry a bad target in with it, nor the other way round.
+    { seconds: 60, target: null }, { seconds: null, target: 90 },
+  ]
+  for (const body of junk) assert.equal((await ping(id, body)).status, 400, JSON.stringify(body))
+  const endless = await fetch(`${blank.base}/api/sittings/${id}/activity`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: '{"seconds":1e999}',
+  })
+  assert.equal(endless.status, 400, 'a clock past any number')
+  for (const body of [null, [], 5, 'x', true]) assert.equal((await ping(id, body)).status, 400, `a body of ${JSON.stringify(body)}`)
+  assert.deepEqual(await stored(id), before, 'nothing changed, not even when someone was last there')
   const other = await sampleSignIn(blank)
   assert.equal((await ping(id, { seconds: 60 }, other)).status, 404)
   assert.equal((await api(blank, other, 'GET', `/topics/${star.id}`)).status, 404)
   assert.equal((await api(blank, other, 'GET', '/home')).json.open, null)
   assert.equal((await stored(id)).elapsed, 0)
   await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 10 })
+})
+
+test('every route that reads a body wants a JSON object: null, a list or a bare value is a 400, never a 500', async () => {
+  const star = await starNamed('Heaps')
+  const source = (await api(blank, cookie, 'GET', '/sources')).json.sources[0]
+  const sitting = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
+  const routes = [
+    ['POST', '/sources'], ['PUT', `/sources/${source.id}`], ['POST', '/topics'], ['PUT', `/topics/${star.id}`], ['POST', '/sittings'],
+    ['POST', `/sittings/${sitting}/activity`], ['POST', `/sittings/${sitting}/rounds`], ['POST', `/sittings/${sitting}/end`], ['POST', '/cards'],
+  ]
+  for (const [method, route] of routes) {
+    for (const body of [null, [], 7, 'text']) {
+      const res = await api(blank, cookie, method, route, body)
+      assert.equal(res.status, 400, `${method} ${route} with ${JSON.stringify(body)}`)
+    }
+  }
+  assert.equal((await stored(sitting)).ended, null, 'the sitting is still open')
+  await api(blank, cookie, 'POST', `/sittings/${sitting}/end`, { seconds: 1 })
+})
+
+test('a round saved carries the clock, kept as an activity keeps it; a bad clock saves nothing', async () => {
+  const star = await starNamed('Asymptotic analysis')
+  const points = (await topicOf(star.id)).topic.points
+  const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id, target: 70 })).json.id
+  await age(id, 30 * MINUTE)
+  const results = Object.fromEntries(points.map(p => [p.id, 1]))
+  const round = extra => api(blank, cookie, 'POST', `/sittings/${id}/rounds`, { kind: 'full', mode: 'typed', attempt: 'x', results, ...extra })
+  const rounds = async () => (await topicOf(star.id)).open.rounds.length
+
+  assert.equal((await round({ seconds: 1234 })).status, 201)
+  let now = await stored(id)
+  assert.deepEqual([now.elapsed, now.target], [1234, 70], 'the clock as it was at the save; the target as it was')
+  assert.ok(Math.abs(now.active_at - Date.now()) < 60_000, 'and someone was there')
+  assert.equal((await topicOf(star.id)).open.elapsed, 1234, 'so a sitting carried on resumes from it')
+  // Left out, the clock stays as it was; kept to 12 hours.
+  assert.equal((await round({})).status, 201)
+  assert.equal((await stored(id)).elapsed, 1234)
+  assert.equal((await round({ seconds: 50 * 3600 })).status, 201)
+  assert.equal((await stored(id)).elapsed, 12 * 3600)
+  // A bad clock is a 400, and the round isn't saved.
+  const saved = await rounds()
+  for (const seconds of [null, -1, 2.5, '60', true]) assert.equal((await round({ seconds })).status, 400, JSON.stringify(seconds))
+  assert.equal(await rounds(), saved)
+  assert.equal((await stored(id)).elapsed, 12 * 3600)
+  await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 1 })
 })
 
 test('a topic opened again carries on its open sitting: its rounds so far with their marks, the clock and the target as last sent', async () => {

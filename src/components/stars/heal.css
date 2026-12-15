@@ -131,7 +131,8 @@
 }
 .hl-tag i { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px var(--sc); }
 .hl h2 { margin-top: 12px; font-size: 36px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
-.hl h2 b { font-weight: 600; }
+/* The star's name stays whole on its line when it fits there, and wraps in itself (balanced) when it can't. */
+.hl h2 b { display: inline-block; font-weight: 600; }
 .hl-line { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--dim); }
 
 /* The rounds as chips (also the round result's and the finished page's). */

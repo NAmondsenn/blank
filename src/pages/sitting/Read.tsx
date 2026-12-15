@@ -36,7 +36,7 @@ export function ReadDock({ s, onBlank, leaving }: { s: Sitting; onBlank: () => v
       <div className="sit-settings" role="group" aria-label="This round">
         <GoUntil value={s.target} onChange={s.setTarget} />
         {s.kind !== 'missed' && <Switch label="Hints" on={s.kind === 'hints'} onChange={on => s.setKind(on ? 'hints' : 'full')} />}
-        <ReadingTimer onRun={s.setCountdownUntil} />
+        <ReadingTimer />
       </div>
       <button type="button" className="pill sit-go" onClick={onBlank}>Blank it</button>
     </div>

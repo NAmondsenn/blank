@@ -142,12 +142,29 @@ export function endText(rounds: number): string {
 
 /** The page tells the server someone is at the sitting at most once a minute. */
 export const PING_EVERY_MS = 60_000
+/** How long the read step or paper writing vouches for him with nothing touched (ruling R26): every activity moves
+ * Tidal's own check of a long session on, so a page left open must go quiet in the end. */
+export const PRESENT_MS = 3 * 60 * 60_000
 
-/** Whether to send the next activity: a minute since the last, and someone was there in it (any input) or a reading or
- * paper countdown ran in it. `countdownUntil` is when the countdown on screen runs out, or null with none. */
-export function shouldPing({ now, lastPing, lastInput, countdownUntil }: { now: number; lastPing: number; lastInput: number; countdownUntil: number | null }): boolean {
-  if (now - lastPing < PING_EVERY_MS) return false
-  return lastInput > lastPing || (countdownUntil != null && countdownUntil > lastPing)
+/** Where the page's activity stands: now, the last activity sent, the last input (a touch, a key, a scroll), and when
+ * the read step or paper writing came on screen (null when neither is). */
+export type PingState = { now: number; lastPing: number; lastInput: number; steadySince: number | null }
+
+/** Whether the read step or paper writing still counts him as there: for 3 hours after the step began or the last
+ * touch, whichever is later. */
+export function presentOnStep({ now, lastInput, steadySince }: PingState): boolean {
+  return steadySince != null && now - Math.max(steadySince, lastInput) <= PRESENT_MS
+}
+
+/** Whether the page owes the server an activity: someone did something since the last, or the read step or paper
+ * writing still counts him as there. Sent at once as the page is hidden (ruling R25). */
+export function owesPing(state: PingState): boolean {
+  return state.lastInput > state.lastPing || presentOnStep(state)
+}
+
+/** Whether to send the next activity now: one is owed, and at most once a minute. */
+export function shouldPing(state: PingState): boolean {
+  return state.now - state.lastPing >= PING_EVERY_MS && owesPing(state)
 }
 
 /** A countdown on screen: seconds left (null with none set), whether it has run out (the clock keeps going regardless),
@@ -280,6 +297,12 @@ export function stripPlan(box: { x: number; y: number; w: number; h: number }, s
 }
 
 // ---------- carrying on after a reload ----------
+
+/** What the browser keeps for sitting `id` among `keys`: its round in progress and each round's draft. A sitting's number
+ * can be one a deleted star's sitting had, so a new sitting clears these first. */
+export function sittingKeys(id: number, keys: readonly string[]): string[] {
+  return keys.filter(k => k === `blank:round:${id}` || k.startsWith(`blank:draft:${id}:`))
+}
 
 /** The round under way, as the page keeps it in the browser so a reload carries on where it was (and never shows the
  * material again in the middle of a blank), with the name of the photo of his page if he sent one. */

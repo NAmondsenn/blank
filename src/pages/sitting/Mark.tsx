@@ -77,7 +77,8 @@ export function MarkStep({ s }: { s: Sitting }) {
       >
         <LitStar mark={mark} />
         <span className="sit-point-text">{p.text}</span>
-        {p.kind === 'whole' && <span className="sit-point-state">{STATE[mark]}</span>}
+        {/* Said once, by aria-checked; the word is for the eye. */}
+        {p.kind === 'whole' && <span className="sit-point-state" aria-hidden="true">{STATE[mark]}</span>}
       </button>
     )
   }
@@ -152,7 +153,8 @@ function Attempt({ s }: { s: Sitting }) {
   )
 }
 
-/** The mark dock: the running count, and "Score this round". */
+/** The mark dock: the running count, and "Score this round". Signed out meanwhile, it offers to sign in again: the
+ * marks and the attempt are kept, so the sitting carries on from here afterwards. */
 export function MarkDock({ s }: { s: Sitting }) {
   const total = s.ids.length
   const got = gotOf(Object.fromEntries(s.ids.map(id => [id, s.marks[id] ?? 0])))
@@ -163,7 +165,12 @@ export function MarkDock({ s }: { s: Sitting }) {
         <span className="sr-only" aria-live="polite">{litSpoken(got, total)}</span>
         <span className="sit-lit-bar" aria-hidden="true"><i style={{ width: `${total ? (got / total) * 100 : 0}%` }} /></span>
       </div>
-      {s.saving.error && <p className="sit-error" role="alert">The round wasn't saved: {s.saving.error}</p>}
+      {s.saving.error && (
+        <p className="sit-error" role="alert">
+          The round wasn't saved. {s.saving.error}
+          {s.saving.status === 401 && <> <a className="sit-signin" href={`/sit/${s.data.topic.id}`}>Sign in again</a></>}
+        </p>
+      )}
       <button type="button" className="pill sit-go" disabled={s.saving.busy} onClick={s.saveRound}>{s.saving.busy ? 'Scoring…' : 'Score this round'}</button>
     </div>
   )

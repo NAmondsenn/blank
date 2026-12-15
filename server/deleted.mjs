@@ -5,6 +5,7 @@
 // not a lowercase UUID removes nothing, and the admin's data is never removed. The preview's sample accounts go a day
 // after they were made, on the same hourly round, with Tidal never asked.
 import { ACCOUNT_ID } from './config.mjs'
+import { repeat } from './repeat.mjs'
 
 export const DELETE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
 const DAY = 24 * 60 * 60 * 1000
@@ -103,38 +104,6 @@ export function sweepSampleAccounts({ accounts, now = Date.now() }) {
   }
   if (removed.length) console.log(`Removed ${removed.length} sample account${removed.length === 1 ? '' : 's'} made a day or more ago.`)
   return removed
-}
-
-/**
- * Runs `sweep` after `firstMs`, then every `everyMs`, one at a time. The timers never keep the process alive. `what` names
- * the sweep in the log line when one fails. Returns a stop function.
- */
-export function repeat(sweep, firstMs, everyMs, what = 'A sweep of accounts') {
-  let running = false
-  let stopped = false
-  const run = async () => {
-    if (running || stopped) return
-    running = true
-    try {
-      await sweep()
-    } catch (err) {
-      console.error(`${what} failed (${err?.message ?? err}).`)
-    } finally {
-      running = false
-    }
-  }
-  let every = null
-  const first = setTimeout(() => {
-    run()
-    every = setInterval(run, everyMs)
-    every.unref()
-  }, firstMs)
-  first.unref()
-  return () => {
-    stopped = true
-    clearTimeout(first)
-    clearInterval(every)
-  }
 }
 
 /**

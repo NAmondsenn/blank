@@ -93,12 +93,17 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks)
 }
 
+/** A request's JSON body, which is always an object (an empty body is an empty one): null, a list or a bare value is a
+ * 400, so a route can read its fields without checking first. */
 async function readJson(req) {
   if (!(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'Expected JSON')
-  try { return JSON.parse((await readBody(req, MAX_JSON)).toString('utf8') || '{}') } catch (e) {
+  let body
+  try { body = JSON.parse((await readBody(req, MAX_JSON)).toString('utf8') || '{}') } catch (e) {
     if (e instanceof HttpError) throw e
     throw new HttpError(400, 'Bad JSON')
   }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected an object')
+  return body
 }
 
 /** A JSON reply, never kept by a browser or a cache unless `headers` says otherwise. */
@@ -439,6 +444,19 @@ route('DELETE', '/api/topics/:id', (req, res, { account, params }) => {
 // A go until target: a whole percentage from 1 to 100, or null for none.
 const targetOf = v => (v == null ? null : Math.min(100, Math.max(1, int(v))))
 
+// What the page sends while a sitting goes on, each checked as it is and never coerced (a null, true or "60" is a 400):
+// its clock, whole seconds kept to the finish's 12 hours, and its go until target, a whole percentage from 1 to 100 or
+// 0 for go until off (stored as null).
+const isCount = v => typeof v === 'number' && Number.isInteger(v) && v >= 0
+const clockOf = v => {
+  if (!isCount(v)) throw new HttpError(400, 'Expected the clock in whole seconds')
+  return Math.min(v, MAX_SECONDS)
+}
+const goUntilOf = v => {
+  if (!isCount(v) || v > 100) throw new HttpError(400, 'Expected a target from 1 to 100, or 0 for none')
+  return v || null
+}
+
 // A new sitting. It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the background
 // (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's). Its start is
 // its first activity.
@@ -451,19 +469,21 @@ route('POST', '/api/sittings', async (req, res, { account }) => {
   send(res, 201, { id, tidal: timer.start(id, account.id) })
 })
 
-// The page says someone is at the sitting: once at its start, then at most once a minute while its clock counts. Each
-// keeps the page's clock (`seconds`, at most 12 hours) and its go until `target` (null for none) when sent, so a sitting
-// opened again carries on from them (sittings.mjs); a finished sitting keeps what it had. Tidal hears of it at most once
-// a minute. Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
+// The page says someone is at the sitting: once at its start, then at most once a minute while someone is there (and
+// as the page is hidden, rulings R25 and R26). Each keeps the page's clock (`seconds`) and its go until `target` (0 for
+// none) when sent, so a sitting opened again carries on from them (sittings.mjs); a finished sitting keeps what it had.
+// Either may be left out; a bad one is a 400 and nothing changes. Tidal hears of it at most once a minute. Always
+// { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)
-  const elapsed = b.seconds === undefined ? undefined : Math.min(int(b.seconds), MAX_SECONDS)
-  const target = b.target === undefined ? undefined : targetOf(b.target)
+  const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
+  const target = b.target === undefined ? undefined : goUntilOf(b.target)
   keepActivity(db, account.id, s.id, now(), { elapsed, target })
   send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id) })
 })
 
+// A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const t = db.get('select points from topics where id = ?', s.topic_id)
@@ -487,11 +507,12 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   if (kind !== 'missed' && total !== pointIds.size) throw new HttpError(400, 'A full or hint round marks every point')
   const photo = b.photo ? String(b.photo) : null
   if (photo && !isOwnFile(photo, account.id, '.jpg')) throw new HttpError(400, 'Bad photo')
+  const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     s.id, n, kind, mode, String(b.attempt || '').slice(0, 100_000), photo, JSON.stringify(results), got, total, now())
   db.run('update topics set updated = ? where id = ?', now(), s.topic_id)
-  keepActivity(db, account.id, s.id, now())
+  keepActivity(db, account.id, s.id, now(), { elapsed })
   send(res, 201, { n, got, total })
 })
 

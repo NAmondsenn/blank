@@ -1,11 +1,13 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { useTicking } from '../../lib/clock'
 import { clock } from '../../lib/format'
 import { countdown, TARGETS } from '../../lib/sitting'
 import type { Mark } from '../../lib/types'
 
 // The small controls of a sitting: go until, a switch, the countdowns on screen (reading and paper), which only count
-// down (the clock keeps going whatever they say), and the small star a point or a target lights.
+// down (the clock keeps going whatever they say, and the server hears of the step itself, not of them), and the small
+// star a point or a target lights.
 
 /** Go until: off, or a full round at a target. A target from the address that isn't one of the choices is kept as one. */
 export function GoUntil({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
@@ -33,33 +35,28 @@ export function Switch({ label, on, onChange }: { label: string; on: boolean; on
   )
 }
 
-/** A countdown on screen, ticking: its length (null for none), when it started, and how it stands now. */
-export function useCountdown(onRun: (until: number | null) => void) {
+/** A countdown on screen: its length (null for none), when it started, and how it stands now; `elapsed` is the time
+ * since it was set (or since it came on screen), which paper shows counting up with none. It draws itself again while a
+ * length runs, or all along when `always`. */
+export function useCountdown(always = false) {
   const [length, setLength] = useState<number | null>(null)
   const [startedAt, setStartedAt] = useState(() => Date.now())
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!length) return
-    const t = setInterval(() => setNow(Date.now()), 250)
-    return () => clearInterval(t)
-  }, [length])
-  useEffect(() => () => onRun(null), [onRun])
+  const now = Date.now()
+  const left = countdown(length, startedAt, now)
+  useTicking(always || (length != null && !left.over), 250)
   const start = (minutes: number | null) => {
-    const at = Date.now()
     setLength(minutes)
-    setStartedAt(at)
-    setNow(at)
-    onRun(minutes ? at + minutes * 60_000 : null)
+    setStartedAt(Date.now())
   }
-  return { length, startedAt, start, ...countdown(length, startedAt, now), elapsed: (now - startedAt) / 1000 }
+  return { length, startedAt, start, ...left, elapsed: Math.max(0, (now - startedAt) / 1000) }
 }
 
 const READING = [null, 2, 5, 10, 15]
 
 /** The optional reading countdown in the read dock. */
-export function ReadingTimer({ onRun }: { onRun: (until: number | null) => void }) {
+export function ReadingTimer() {
   const id = useId()
-  const c = useCountdown(onRun)
+  const c = useCountdown()
   const value = c.length == null ? 'Off' : c.over ? "Time's up" : `${clock(c.left ?? 0)} left`
   return (
     <label className="sit-set" htmlFor={id} data-running={c.length != null && !c.over ? '' : undefined}>

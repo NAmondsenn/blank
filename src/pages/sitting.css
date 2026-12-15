@@ -4,6 +4,8 @@
    the white pill. */
 
 .sit { position: relative; isolation: isolate; min-height: 100vh; min-height: 100dvh; }
+/* Everything but the finishing card, so it can be made inert while the sitting finishes; no box of its own. */
+.sit-page { display: contents; }
 .sit-night { position: fixed; inset: 0; z-index: -1; opacity: 0.55; pointer-events: none; }
 .sit-opening { display: grid; place-items: center; }
 
@@ -185,12 +187,28 @@
   transform-origin: 50% 55%;
   animation: blk-go 750ms cubic-bezier(0.45, 0.05, 0.55, 0.95) var(--d) both;
 }
-/* A picture goes as one: out of focus, up a little and away, while its specks rise. */
+/* A picture goes as one: out of focus, up a little and away, while its specks rise. Past the first few it only fades
+   where it is, and on a phone none blurs (a blur over a large picture is the dearest thing to draw). */
 .blk-pic { position: absolute; display: block; max-width: none; object-fit: fill; animation: blk-pic 750ms cubic-bezier(0.45, 0.05, 0.55, 0.95) var(--d) both; }
+.blk-pic[data-plain] { animation-name: blk-fade; }
 @keyframes blk-pic {
   0% { opacity: 1; filter: blur(0); transform: none; }
   35% { opacity: 0.85; filter: blur(3px); }
   100% { opacity: 0; filter: blur(12px); transform: translateY(var(--dy)); }
+}
+@keyframes blk-lift {
+  0% { opacity: 1; transform: none; }
+  35% { opacity: 0.8; }
+  100% { opacity: 0; transform: translateY(var(--dy)); }
+}
+@keyframes blk-fade { to { opacity: 0; } }
+/* A bullet goes with its line, as the line's first word does, without the blur (it is a point of light already). */
+.blk-mark { position: absolute; display: block; animation: blk-mark 750ms cubic-bezier(0.45, 0.05, 0.55, 0.95) var(--d) both; }
+@keyframes blk-mark {
+  0% { opacity: 1; transform: none; }
+  32% { opacity: 0.92; transform: translateY(-1px); }
+  72% { opacity: 0.38; transform: translate(calc(var(--dx) * 0.3), calc(var(--dy) * 0.4)) scale(0.72); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.75)) scale(0.5); }
 }
 /* A word loses focus where it is, then shrinks and lifts as its light goes up out of it. */
 @keyframes blk-go {
@@ -361,6 +379,7 @@
 .sit-lit-bar { position: relative; width: 170px; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
 .sit-lit-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #8fa7ff, #fff); box-shadow: 0 0 10px rgba(207, 224, 255, 0.8); transition: width 0.2s ease; }
 .sit-dock-mark .sit-error { flex: 1; min-width: 0; text-align: right; }
+.sit-signin { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 
 /* ---------- 5. the round's result ---------- */
 
@@ -446,7 +465,7 @@
 .sit-done-star svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .sit-done .hl-tag { margin-top: 4px; }
 .sit-done-title { margin-top: 12px; font-size: 42px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
-.sit-done-title b { font-weight: 600; }
+.sit-done-title b { display: inline-block; font-weight: 600; }
 .sit-done .hl-rounds { justify-content: center; }
 .sit-done-goal { margin-top: 14px; font-size: 15px; }
 .sit-done-go { display: grid; justify-items: center; width: 100%; margin-top: 8px; }
@@ -507,6 +526,7 @@
 }
 
 @media (max-width: 760px) {
+  .blk-pic:not([data-plain]) { animation-name: blk-lift; }
   .sit-bar { gap: 12px; min-height: 64px; padding: 10px 16px; }
   .sit-who { gap: 10px; }
   .sit-name { font-size: 16px; }
@@ -551,7 +571,7 @@
 }
 
 /* With reduced motion the blank is a plain fade of the whole (Blanking.tsx), so its pieces keep still. */
-.blk[data-quick] .blk-word, .blk[data-quick] .blk-pic { animation: none; }
+.blk[data-quick] .blk-word, .blk[data-quick] .blk-pic, .blk[data-quick] .blk-mark { animation: none; }
 .blk[data-quick] .blk-dot { display: none; }
 
 @media (prefers-reduced-motion: reduce) {

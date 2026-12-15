@@ -4,9 +4,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PING_EVERY_MS, BLANK_MS, SPECK_MS, TARGETS, marksText, marksSpoken, litText, litSpoken, nextMark, markOfKey, markRange,
-  gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, cardFront, resultLine, goalLine, shouldPing, countdown, scoreStage,
-  wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress,
+  PING_EVERY_MS, PRESENT_MS, BLANK_MS, SPECK_MS, TARGETS, marksText, marksSpoken, litText, litSpoken, nextMark, markOfKey, markRange,
+  gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, cardFront, resultLine, goalLine, shouldPing, owesPing,
+  presentOnStep, countdown, scoreStage, wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress, sittingKeys,
 } from '../src/lib/sitting.ts'
 
 process.env.TZ = 'Europe/London'
@@ -162,15 +162,47 @@ test('the end confirmation says what is saved', () => {
 
 // ---------- the clock and Tidal ----------
 
-test('activity goes at most once a minute, and only when someone was there or a countdown ran in that minute', () => {
+test('activity goes at most once a minute, and only when someone was there in that minute', () => {
   assert.equal(PING_EVERY_MS, 60_000)
   const lastPing = NOW - 61_000
-  assert.equal(shouldPing({ now: NOW, lastPing, lastInput: NOW - 5_000, countdownUntil: null }), true)
-  assert.equal(shouldPing({ now: NOW, lastPing: NOW - 30_000, lastInput: NOW - 5_000, countdownUntil: null }), false, 'not yet a minute')
-  assert.equal(shouldPing({ now: NOW, lastPing, lastInput: NOW - 90_000, countdownUntil: null }), false, 'nobody since the last one')
-  assert.equal(shouldPing({ now: NOW, lastPing, lastInput: NOW - 90_000, countdownUntil: NOW + 120_000 }), true, 'a countdown running')
-  assert.equal(shouldPing({ now: NOW, lastPing, lastInput: NOW - 90_000, countdownUntil: NOW - 20_000 }), true, 'one that ran out in that minute')
-  assert.equal(shouldPing({ now: NOW, lastPing, lastInput: NOW - 90_000, countdownUntil: NOW - 70_000 }), false, 'one that ran out before it')
+  const typing = { lastPing, steadySince: null }
+  assert.equal(shouldPing({ ...typing, now: NOW, lastInput: NOW - 5_000 }), true)
+  assert.equal(shouldPing({ ...typing, now: NOW, lastPing: NOW - 30_000, lastInput: NOW - 5_000 }), false, 'not yet a minute')
+  assert.equal(shouldPing({ ...typing, now: NOW, lastInput: NOW - 90_000 }), false, 'nobody since the last one')
+})
+
+test('reading and paper writing count as someone there, input or not, for 3 hours after the step began or the last touch (ruling R26)', () => {
+  assert.equal(PRESENT_MS, 3 * 60 * 60_000)
+  const began = NOW - 2 * 60 * 60_000
+  const quiet = { now: NOW, lastPing: NOW - 61_000, lastInput: began - 60_000, steadySince: began }
+  assert.equal(shouldPing(quiet), true, 'nothing touched for two hours on paper: still once a minute')
+  assert.equal(shouldPing({ ...quiet, lastPing: NOW - 59_000 }), false, 'and never more often')
+  // The 3 hours run from the step's start, or from the last touch when that is later.
+  const edge = began + PRESENT_MS
+  assert.equal(presentOnStep({ ...quiet, now: edge }), true, 'at 3 hours exactly')
+  assert.equal(presentOnStep({ ...quiet, now: edge + 1 }), false, 'past them the page goes quiet')
+  assert.equal(shouldPing({ ...quiet, now: edge + 1, lastPing: edge - 61_000 }), false)
+  const touched = { ...quiet, lastInput: began + 60 * 60_000 }
+  assert.equal(presentOnStep({ ...touched, now: edge + 1 }), true, 'a touch an hour in moves them on')
+  assert.equal(presentOnStep({ ...touched, now: touched.lastInput + PRESENT_MS + 1 }), false)
+  // Off the step, only input counts.
+  assert.equal(presentOnStep({ ...quiet, steadySince: null }), false)
+  assert.equal(shouldPing({ ...quiet, steadySince: null }), false)
+})
+
+test('as the page is hidden it owes the ping this minute would send, however soon after the last (ruling R25)', () => {
+  const at = { now: NOW, lastPing: NOW - 10_000 }
+  assert.equal(owesPing({ ...at, lastInput: NOW - 5_000, steadySince: null }), true, 'typed something since the last')
+  assert.equal(owesPing({ ...at, lastInput: NOW - 20_000, steadySince: null }), false, 'nothing since the last')
+  assert.equal(owesPing({ ...at, lastInput: NOW - 20_000, steadySince: NOW - 60_000 }), true, 'on paper')
+  assert.equal(owesPing({ ...at, lastInput: NOW - PRESENT_MS - 20_000, steadySince: NOW - PRESENT_MS - 60_000 }), false, 'on paper, past the 3 hours')
+})
+
+test("what the browser keeps for a sitting: its round in progress and every round's draft, by the sitting's number", () => {
+  const keys = ['blank:round:5', 'blank:draft:5:1', 'blank:draft:5:12', 'blank:draft:55:1', 'blank:round:55', 'blank:round:15', 'theme', 'blank:draft:5']
+  assert.deepEqual(sittingKeys(5, keys), ['blank:round:5', 'blank:draft:5:1', 'blank:draft:5:12'])
+  assert.deepEqual(sittingKeys(55, keys), ['blank:draft:55:1', 'blank:round:55'])
+  assert.deepEqual(sittingKeys(7, keys), [])
 })
 
 test('a countdown on screen: what is left, and over at zero (the clock keeps going)', () => {

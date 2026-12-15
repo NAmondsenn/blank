@@ -10,8 +10,9 @@ import { useCountdown } from './Controls'
 import type { Sitting } from './useSitting'
 
 // Step 3, write: a quiet sky with the star dimmed at the top and one large borderless page, saved as he types; or on
-// paper, a countdown he can set (only on screen: the clock keeps going) and a photo of the page if he likes. A round with
-// hints shows its headings as faint labels above; a round on the missed points shows where they were from.
+// paper, the time on paper counting up, or a countdown he can set (only on screen: the clock keeps going), and a photo
+// of the page if he likes. A round with hints shows its headings as faint labels above; a round on the missed points
+// shows where they were from.
 
 /** The write step and its dock, which both make room for the on-screen keyboard while it is up. */
 export function Writing({ s }: { s: Sitting }) {
@@ -93,9 +94,10 @@ function Sheet({ s }: { s: Sitting }) {
 const LENGTHS = [null, 5, 10, 15, 20]
 const RING = 2 * Math.PI * 92
 
-/** On paper: the countdown (only on screen), and a photo of the page, made smaller here before it is sent. */
+/** On paper: the time on paper counting up, or a countdown (only on screen), and a photo of the page, made smaller here
+ * before it is sent. */
 function Paper({ s }: { s: Sitting }) {
-  const c = useCountdown(s.setCountdownUntil)
+  const c = useCountdown(true)
   const heading = useRef<HTMLHeadingElement>(null)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')

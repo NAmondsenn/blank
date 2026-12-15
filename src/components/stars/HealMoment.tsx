@@ -12,8 +12,8 @@ import './heal.css'
 
 // The heal moment (stars-heal), after Finish: what the sitting did to the star. Healed, the star in trouble pulls itself
 // together, flashes and comes back blue-white (or warm, if it is cooling); a first light condenses its dust into a star;
-// a star still in trouble doesn't burst, it steadies; a lit star brightens. Then the rounds as chips, the minutes in
-// Tidal when Tidal counted them, the star to heal next and the way back to the sky. It plays once and holds its last
+// a star still in trouble doesn't burst, it steadies; a lit star brightens. Then the rounds as chips, the sitting's
+// minutes (in Tidal when Tidal counted them), the star to heal next and the way back to the sky. It plays once and holds its last
 // frame; with reduced motion the last frame shows still. A modal dialog, as the supernova moment is: focus moves onto
 // it, Escape closes it (the finished sitting is behind it), and the page behind can't be reached until then. Each layer
 // that moves is its own box, moved and faded only, so its filters are drawn once.
@@ -82,7 +82,7 @@ export function HealLine({ words }: { words: HealWords }) {
   )
 }
 
-/** The sitting's rounds as chips, and its minutes in Tidal when Tidal counted them. */
+/** The sitting's rounds as chips, and its minutes: "in Tidal" when Tidal counted them, plain when it didn't. */
 export function RoundChips({ rounds, seconds, counted }: { rounds: RoundSummary[]; seconds?: number; counted?: boolean }) {
   return (
     <ul className="hl-rounds" aria-label="Rounds">
@@ -95,7 +95,9 @@ export function RoundChips({ rounds, seconds, counted }: { rounds: RoundSummary[
           </li>
         )
       })}
-      {counted && seconds != null && <li data-kind="tidal">{minutesText(seconds)} <b>in Tidal</b></li>}
+      {seconds != null && (counted
+        ? <li data-kind="tidal">{minutesText(seconds)} <b>in Tidal</b></li>
+        : <li data-kind="time">{minutesText(seconds)}</li>)}
     </ul>
   )
 }
