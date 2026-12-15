@@ -2,42 +2,57 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
+
+process.env.TZ = 'Europe/London'
+// node:sqlite prints an experimental warning when it loads; keep the test output clean.
+process.removeAllListeners('warning')
+const { DatabaseSync } = await import('node:sqlite')
 
 const PORT = 18795 + Math.floor(Math.random() * 1000)
 const BASE = `http://127.0.0.1:${PORT}`
+const HOUR = 3_600_000
 const data = mkdtempSync(join(tmpdir(), 'blank-test-'))
 let server
 let cookie = ''
+let other = '' // a second account's session cookie
+let sqlite // the server's database, opened alongside it to make the second account and old-style rows
 
-async function call(method, path, body, headers = {}) {
+async function call(method, path, body, headers = {}, as = cookie) {
   const res = await fetch(BASE + path, {
     method,
-    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}), ...headers },
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(as ? { Cookie: as } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   const set = res.headers.get('set-cookie')
-  if (set) cookie = set.split(';')[0]
+  if (set && as === cookie) cookie = set.split(';')[0]
   return { status: res.status, body: await res.json().catch(() => null) }
 }
+const asOther = (method, path, body) => call(method, path, body, {}, other)
 
 before(async () => {
   server = spawn(process.execPath, ['--no-warnings', 'server/server.mjs'], {
-    env: { ...process.env, PORT: String(PORT), BLANK_DATA: data, BLANK_PREVIEW: '1', BLANK_INSECURE_COOKIE: '1' },
+    env: { ...process.env, PORT: String(PORT), BLANK_DATA: data, BLANK_PREVIEW: '1', BLANK_INSECURE_COOKIE: '1', TZ: 'Europe/London' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   await new Promise((ok, bad) => {
     server.stdout.on('data', d => String(d).includes('blank on') && ok())
     server.on('exit', c => bad(new Error(`server exited ${c}`)))
   })
+  sqlite = new DatabaseSync(join(data, 'blank.db'))
+  sqlite.exec('pragma busy_timeout = 3000')
 })
 
-after(() => { server?.kill(); rmSync(data, { recursive: true, force: true }) })
+after(() => { sqlite?.close(); server?.kill(); rmSync(data, { recursive: true, force: true }) })
 
 test('everything but /api/me needs a sign-in', async () => {
   assert.equal((await call('GET', '/api/home')).status, 401)
+  assert.equal((await call('GET', '/api/sky')).status, 401)
+  assert.equal((await call('POST', '/api/topics/1/nova-seen', {})).status, 401)
   assert.equal((await call('GET', '/api/me')).body.account, null)
 })
 
@@ -46,12 +61,130 @@ test('cross-site writes are refused', async () => {
   assert.equal(r.status, 403)
 })
 
-test('preview sign-in opens the seeded account', async () => {
+test('preview sign-in opens the account seeded with the sample sky', async () => {
   assert.equal((await call('POST', '/api/preview/signin', {})).status, 200)
   const home = await call('GET', '/api/home')
   assert.equal(home.status, 200)
-  assert.equal(home.body.subjects.length, 5)
-  assert.ok(home.body.topics.length >= 5)
+  assert.deepEqual(home.body.subjects.map(s => s.code), ['CSC2031', 'CSC2032', 'CSC2035'])
+  assert.equal(home.body.stars.length, 28)
+  // Signing in again keeps the same sky rather than seeding a second one.
+  assert.equal((await call('POST', '/api/preview/signin', {})).status, 200)
+  assert.equal((await call('GET', '/api/sky')).body.stars.length, 28)
+})
+
+const starNamed = (stars, name) => stars.find(s => s.name === name)
+
+test('the sample home: every star at its mockup stage, the next exam, the figures and the unseen supernova', async () => {
+  const now = Date.now()
+  const { status, body: home } = await call('GET', '/api/home')
+  assert.equal(status, 200)
+  const codeOf = new Map(home.subjects.map(s => [s.id, s.code]))
+  for (const want of MOCKUP_STARS) {
+    const star = starNamed(home.stars, want.name)
+    assert.ok(star, `${want.name} is missing`)
+    assert.equal(star.star.stage, want.stage, `${want.name} is ${star.star.stage}, not ${want.stage}`)
+    assert.equal(codeOf.get(star.subjectId), want.code)
+    assert.equal(star.x, want.x)
+    assert.equal(star.y, want.y)
+    assert.ok(star.pointCount >= 4 && star.pointCount <= 8)
+  }
+  const bf = starNamed(home.stars, 'Bellman-Ford')
+  assert.equal(bf.star.daysLeft, 2)
+  assert.equal(bf.rounds, 6)
+  assert.equal(starNamed(home.stars, 'Concurrency hazards').star.daysLeft, 4)
+  const xss = starNamed(home.stars, 'Cross-site scripting')
+  assert.ok(Math.abs(xss.star.novaAt - (now - 3 * HOUR)) < 5 * 60_000)
+  assert.deepEqual(home.novaUnseen, [xss.id])
+
+  assert.match(home.today, /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2} [A-Z][a-z]+$/)
+  assert.equal(home.nextExam.days, 30)
+  assert.equal(home.nextExam.kind, 'exam')
+  assert.equal(codeOf.get(home.nextExam.subjectId), 'CSC2032')
+  assert.equal(home.nextExam.durationMin, 120)
+  const csc2032 = home.subjects.find(s => s.code === 'CSC2032')
+  assert.equal(csc2032.examDate, new Date(home.nextExam.at).toLocaleDateString('en-CA'))
+  assert.equal(home.subjects.find(s => s.code === 'CSC2031').examDate, null) // coursework is not an exam
+  assert.deepEqual(csc2032.sky, { cx: 470, cy: 560, r: 330 })
+  assert.equal(csc2032.gone, false)
+
+  assert.deepEqual([home.bright.bright, home.bright.total, home.bright.trouble, home.bright.lost, home.bright.notLit], [12, 28, 6, 3, 7])
+  assert.equal(home.bright.first.name, 'Bellman-Ford')
+  assert.equal(home.week.sittings, 5)
+  assert.equal(home.week.seconds, 7800)
+  assert.equal(home.week.subjects, 3)
+  assert.equal(home.week.longest.seconds, 2880)
+  assert.equal(home.healed.count, 3)
+  assert.ok(!home.healed.names.includes('Bellman-Ford'))
+  assert.ok(Array.isArray(home.suggestions))
+})
+
+test('the sky lists the subjects with their regions and every star', async () => {
+  const { status, body } = await call('GET', '/api/sky')
+  assert.equal(status, 200)
+  assert.deepEqual(body.subjects.map(s => s.sky.r), [280, 330, 280])
+  assert.equal(body.stars.length, 28)
+  assert.equal(starNamed(body.stars, 'Requirements').star.stage, 'new')
+})
+
+test('a topic says how its star stands and how its life went', async () => {
+  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'Bellman-Ford')
+  const { status, body } = await call('GET', `/api/topics/${bf.id}`)
+  assert.equal(status, 200)
+  assert.equal(body.star.stage, 'dying')
+  assert.equal(body.star.lastScore.got, 2)
+  assert.equal(body.star.lastScore.total, 4)
+  assert.ok(body.life.length >= 61)
+  assert.ok(Math.abs(body.life[body.life.length - 1].at - Date.now()) < 60_000)
+  assert.equal(body.topic.points.length, 4)
+})
+
+test('seeing a supernova clears it from the ones not yet seen', async () => {
+  const xss = starNamed((await call('GET', '/api/sky')).body.stars, 'Cross-site scripting')
+  const r = await call('POST', `/api/topics/${xss.id}/nova-seen`, {})
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.body, { ok: true })
+  assert.deepEqual((await call('GET', '/api/home')).body.novaUnseen, [])
+})
+
+test('a full sitting with every point got heals Bellman-Ford', async () => {
+  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'Bellman-Ford')
+  const points = (await call('GET', `/api/topics/${bf.id}`)).body.topic.points
+  const sitting = await call('POST', '/api/sittings', { topicId: bf.id })
+  assert.equal(sitting.status, 201)
+  const results = Object.fromEntries(points.map(p => [p.id, 1]))
+  assert.equal((await call('POST', `/api/sittings/${sitting.body.id}/rounds`, { kind: 'full', mode: 'typed', attempt: 'x', results })).status, 201)
+  const end = await call('POST', `/api/sittings/${sitting.body.id}/end`, { seconds: 660 })
+  assert.equal(end.status, 200)
+  assert.equal(end.body.before.stage, 'dying')
+  assert.equal(end.body.after.stage, 'shining')
+  assert.equal(end.body.healed, true)
+  assert.equal(end.body.firstLight, false)
+  assert.equal(end.body.seconds, 660)
+  assert.deepEqual(end.body.rounds, [{ n: 1, kind: 'full', mode: 'typed', got: 4, total: 4 }])
+  assert.equal(end.body.next.name, 'Concurrency hazards')
+  assert.equal(end.body.next.star.stage, 'dying')
+  const home = (await call('GET', '/api/home')).body
+  assert.equal(starNamed(home.stars, 'Bellman-Ford').star.stage, 'shining')
+  assert.equal(home.healed.count, 4)
+  assert.equal(home.healed.last.name, 'Bellman-Ford')
+})
+
+test('a first full sitting lights a new star; hint rounds alone change nothing', async () => {
+  const req = starNamed((await call('GET', '/api/sky')).body.stars, 'Requirements')
+  const points = (await call('GET', `/api/topics/${req.id}`)).body.topic.points
+  const half = Object.fromEntries(points.map((p, i) => [p.id, i % 2]))
+  let sitting = await call('POST', '/api/sittings', { topicId: req.id })
+  await call('POST', `/api/sittings/${sitting.body.id}/rounds`, { kind: 'hints', mode: 'typed', results: half })
+  let end = await call('POST', `/api/sittings/${sitting.body.id}/end`, { seconds: 120 })
+  assert.equal(end.body.after.stage, 'new')
+  assert.equal(end.body.firstLight, false)
+  sitting = await call('POST', '/api/sittings', { topicId: req.id })
+  await call('POST', `/api/sittings/${sitting.body.id}/rounds`, { kind: 'full', mode: 'paper', results: half })
+  end = await call('POST', `/api/sittings/${sitting.body.id}/end`, { seconds: 300 })
+  assert.equal(end.body.before.stage, 'new')
+  assert.equal(end.body.after.stage, 'cooling')
+  assert.equal(end.body.firstLight, true)
+  assert.equal(end.body.healed, false)
 })
 
 test('a template becomes a topic, and rounds are checked and scored', async () => {
@@ -61,6 +194,13 @@ test('a template becomes a topic, and rounds are checked and scored', async () =
   const points = [{ id: 'p0', text: 'Pre-image resistance.', heading: 'Properties' }, { id: 'p1', text: 'Collision resistance.', heading: 'Properties' }]
   const topic = await call('POST', '/api/topics', { subjectId, sourceId: src.body.id, name: 'Hashing', selection: null, points })
   assert.equal(topic.status, 201)
+  // The new star is placed in its subject's region, clear of every other star.
+  const sky = (await call('GET', '/api/sky')).body
+  const star = sky.stars.find(s => s.id === topic.body.id)
+  const region = sky.subjects.find(s => s.id === subjectId).sky
+  assert.equal(star.star.stage, 'new')
+  assert.ok(Math.hypot(star.x - region.cx, star.y - region.cy) <= region.r * 1.75)
+  for (const s of sky.stars) if (s.id !== star.id) assert.ok(Math.hypot(s.x - star.x, s.y - star.y) >= 40)
   const sitting = await call('POST', '/api/sittings', { topicId: topic.body.id, target: 90 })
 
   // A full round must mark every point.
@@ -98,9 +238,54 @@ test('uploads take only PDFs and JPEGs, and files are private to their account',
   assert.equal(r.status, 404)
 })
 
-test('another account cannot reach your topics', async () => {
-  const r = await call('GET', '/api/topics/999999')
-  assert.equal(r.status, 404)
+test('topics and subjects from before the sky get a place the first time they are read', async () => {
+  const subjectId = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (1, 'CSC2033', 'Team project', '#fbbf24')`).run().lastInsertRowid)
+  const topicId = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)
+    values (1, ?, 'keyfacts', 'Scrum', 'null', '[{"id":"a","text":"Sprints","heading":"","kind":"text"}]', 1, 1)`).run(subjectId).lastInsertRowid)
+  const sky = (await call('GET', '/api/sky')).body
+  const subject = sky.subjects.find(s => s.id === subjectId)
+  assert.deepEqual(subject.sky, { cx: 760, cy: 160, r: 170 })
+  const star = sky.stars.find(s => s.id === topicId)
+  assert.ok(Number.isFinite(star.x) && Number.isFinite(star.y))
+  // Positions never move once given.
+  const again = (await call('GET', '/api/sky')).body.stars.find(s => s.id === topicId)
+  assert.deepEqual([again.x, again.y], [star.x, star.y])
+})
+
+test('another account can neither read nor change your stars, and its own empty sky reads as nothing yet', async () => {
+  const id = Number(sqlite.prepare(`insert into accounts (username, display_name, created) values ('other', 'Other', ?)`).run(Date.now()).lastInsertRowid)
+  const token = randomBytes(32).toString('base64url')
+  sqlite.prepare('insert into login_sessions (token, account_id, created, last_used) values (?, ?, ?, ?)').run(token, id, Date.now(), Date.now())
+  other = `blank_session=${token}`
+
+  const mine = (await call('GET', '/api/sky')).body.stars
+  const bf = starNamed(mine, 'Bellman-Ford')
+  const xss = starNamed(mine, 'Cross-site scripting')
+  const open = await call('POST', '/api/sittings', { topicId: bf.id })
+  assert.equal(open.status, 201)
+
+  assert.equal((await asOther('GET', `/api/topics/${bf.id}`)).status, 404)
+  assert.equal((await asOther('POST', '/api/sittings', { topicId: bf.id })).status, 404)
+  assert.equal((await asOther('POST', `/api/sittings/${open.body.id}/rounds`, { kind: 'full', mode: 'typed', results: { b1: 1 } })).status, 404)
+  assert.equal((await asOther('POST', `/api/sittings/${open.body.id}/end`, { seconds: 1 })).status, 404)
+  assert.equal((await asOther('POST', `/api/topics/${xss.id}/nova-seen`, {})).status, 404)
+  assert.equal((await call('GET', '/api/topics/999999')).status, 404)
+  assert.equal(sqlite.prepare('select ended from sittings where id = ?').get(open.body.id).ended, null)
+
+  const home = (await asOther('GET', '/api/home')).body
+  assert.equal(home.subjects.length, 0)
+  assert.equal(home.stars.length, 0)
+  assert.equal(home.nextExam, null)
+  assert.equal(home.bright.total, 0)
+  assert.equal(home.bright.first, null)
+  assert.equal(home.week.sittings, 0)
+  assert.equal(home.week.longest, null)
+  assert.equal(home.healed.count, 0)
+  assert.equal(home.healed.last, null)
+  assert.equal(home.healed.biggest, null)
+  assert.deepEqual(home.novaUnseen, [])
+  assert.deepEqual(home.suggestions, [])
+  assert.equal((await asOther('GET', '/api/sky')).body.stars.length, 0)
 })
 
 test('signing out ends the session', async () => {
