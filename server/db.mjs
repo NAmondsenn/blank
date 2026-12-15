@@ -130,9 +130,11 @@ const ADDED = {
 }
 
 // Made once the columns they cover are there. One subject or exam of an account per Tidal id; null ids never clash.
+// topics_subject: whether a subject still has stars is asked on every read of the sky (sky-data.mjs).
 const ADDED_INDEXES = `
 create unique index if not exists subjects_tidal on subjects(account_id, tidal_id);
 create unique index if not exists exams_tidal on exams(account_id, tidal_id);
+create index if not exists topics_subject on topics(subject_id);
 `
 
 // The first preview's accounts had a unique username and no Tidal fields. SQLite can't drop a unique constraint, so the

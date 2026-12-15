@@ -745,7 +745,7 @@ test('every post, put, patch and delete under /api is checked, and reads are not
   const refusals = [{ Origin: 'https://evil.test' }, { Origin: 'null' }, { Origin: `https://${host}` }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'same-site' },
     { Origin: `http://${host}`, 'Sec-Fetch-Site': 'cross-site' }]
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-    for (const route of ['/logout', '/topics', '/topics/1', '/sittings', '/uploads?kind=pdf', '/preview/sample', '/nothing-here']) {
+    for (const route of ['/logout', '/topics', '/topics/1', '/sources/1', '/sittings', '/sittings/1/activity', '/sittings/1/end', '/uploads?kind=pdf', '/preview/sample', '/nothing-here']) {
       for (const headers of refusals) {
         const res = await api(shared, cookie, method, route, {}, headers)
         assert.equal(res.status, 403, `${method} ${route} ${JSON.stringify(headers)}`)

@@ -15,14 +15,24 @@ const group = (rows, key) => {
   return m
 }
 
-// Every subject without a region takes its slot's region (the lowest free slot when it has none), and every topic
-// without a place gets one in its subject's region. A topic whose subject row is missing is left where it is, so one
-// bad row can't stop the account's reads.
+/** A subject's colour as Tidal gives it and Blank keeps it: #rrggbb. */
+export const COLOUR = /^#[0-9a-f]{6}$/i
+
+// A subject deleted in Tidal (gone) keeps its region while it has stars. With none it gives its slot back and leaves the
+// sky, so a new subject can take the place; it takes no new topics (server.mjs).
+const STARLESS_GONE = 'gone = 1 and not exists (select 1 from topics t where t.subject_id = subjects.id)'
+
+// Every subject in the sky without a region takes its slot's region (the lowest free slot when it has none), and every
+// topic without a place gets one in its subject's region. A topic whose subject row is missing is left where it is, so
+// one bad row can't stop the account's reads.
 export function ensureSky(db, accountId) {
-  const unslotted = db.all('select id, slot from subjects where account_id = ? and (slot is null or sky_r is null) order by id', accountId)
+  const freeing = db.all(`select id from subjects where account_id = ? and slot is not null and ${STARLESS_GONE}`, accountId)
+  const unslotted = db.all(`select id, slot from subjects where account_id = ? and (slot is null or sky_r is null) and not (${STARLESS_GONE})
+    order by id`, accountId)
   const unplaced = db.all('select id, subject_id from topics where account_id = ? and sky_x is null order by id', accountId)
-  if (!unslotted.length && !unplaced.length) return
+  if (!freeing.length && !unslotted.length && !unplaced.length) return
   db.tx(() => {
+    for (const s of freeing) db.run('update subjects set slot = null, sky_cx = null, sky_cy = null, sky_r = null where id = ?', s.id)
     const used = new Set(db.all('select slot from subjects where account_id = ? and slot is not null', accountId).map(s => s.slot))
     for (const s of unslotted) {
       const slot = s.slot ?? lowestFreeSlot(used)
@@ -41,12 +51,13 @@ export function ensureSky(db, accountId) {
   })
 }
 
-// The account's subjects (type Subject). examDate is the day of the subject's next exam, coursework aside.
+// The account's subjects in its sky (type Subject): a subject deleted in Tidal only while it has stars. examDate is the day
+// of the subject's next exam, coursework aside.
 export function subjectsOf(db, accountId, at) {
   ensureSky(db, accountId)
   const next = new Map(db.all(`select subject_id, min(at) as at from exams where account_id = ? and kind = 'exam' and at >= ?
     group by subject_id`, accountId, dayStart(at)).map(e => [e.subject_id, e.at]))
-  return db.all('select * from subjects where account_id = ? order by code', accountId).map(s => ({
+  return db.all(`select * from subjects where account_id = ? and not (${STARLESS_GONE}) order by code`, accountId).map(s => ({
     id: s.id, code: s.code, name: s.name, colour: s.colour, examDate: next.has(s.id) ? localDate(next.get(s.id)) : null,
     gone: Boolean(s.gone), sky: { cx: s.sky_cx, cy: s.sky_cy, r: s.sky_r },
   }))

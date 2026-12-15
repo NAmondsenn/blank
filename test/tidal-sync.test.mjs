@@ -154,12 +154,23 @@ test('a renamed or recoloured subject changes in place; one deleted in Tidal is 
   const renamed = row(a.id)
   assert.deepEqual([renamed.id, renamed.code, renamed.name, renamed.colour, renamed.slot, renamed.gone], [aId, 'CSC2042', 'Advanced algorithms', '#abcdef', 0, 0])
   const gone = row(b.id)
-  assert.deepEqual([gone.code, gone.slot, gone.gone], ['CSC2031', 1, 1])
+  assert.deepEqual([gone.code, gone.slot, gone.gone], ['CSC2031', 1, 1], 'gone with a star: it keeps its slot')
   assert.ok(accountTopics(db, id, clock.at).some(topic => topic.id === star), 'its star stays')
   assert.equal(subjectsOf(db, id, clock.at).find(s => s.id === gone.id).gone, true)
   assert.equal(row(c.id).gone, 0)
-  assert.deepEqual([row(d.id).slot, row(e.id).slot], [3, 5], 'the lowest free slots, around the ones taken')
+  // Gone with no stars: it gives its slot back and leaves the sky, so new subjects fill the lowest free slots.
+  assert.equal(row('old').slot, null)
+  assert.ok(!subjectsOf(db, id, clock.at).some(s => s.code === 'OLD1001'))
+  assert.deepEqual([row(d.id).slot, row(e.id).slot], [3, 4])
   assert.equal(db.get('select count(*) as n from subjects where account_id = ?', id).n, 6)
+
+  // When a gone subject's last star goes, so does its slot, and the next new subject takes it.
+  db.run('delete from topics where id = ?', star)
+  const f = tidal.addSubject(user.id, { name: 'Music', color: '#444444' })
+  clock.at += STUDY_EVERY_MS
+  await study.refresh(id)
+  assert.equal(row(b.id).slot, null)
+  assert.equal(row(f.id).slot, 1)
 })
 
 test("Tidal's subjects and exams are checked like browser input: bad rows are dropped with a log line and the rest are kept", async t => {
@@ -278,6 +289,7 @@ test('exams are replaced as a set, keep their numbers while Tidal keeps them, an
 test('Tidal is asked at most every 5 minutes, at once after a new sign-in, and reads asked for together are one call', async t => {
   const { tidal, clock, study, signIn, studyCalls } = await unit(t)
   const user = tidal.addAccount()
+  tidal.addSubject(user.id, { name: 'CSC2032 Algorithms' })
   const id = await signIn(user.id)
   await Promise.all([study.refresh(id), study.refresh(id), study.refresh(id)])
   assert.equal(studyCalls(), 1)
@@ -301,6 +313,32 @@ test('Tidal is asked at most every 5 minutes, at once after a new sign-in, and r
   clock.at += STUDY_EVERY_MS
   await study.refresh(id)
   assert.equal(studyCalls(), 5)
+})
+
+test('a read that failed is tried again after 30 seconds while the account has no subjects from Tidal yet', async t => {
+  const { tidal, clock, study, signIn, studyCalls } = await unit(t)
+  const user = tidal.addAccount()
+  tidal.addSubject(user.id, { name: 'CSC2032 Algorithms' })
+  const id = await signIn(user.id)
+  tidal.fail = 'network'
+  await study.refresh(id)
+  clock.at += 29_999
+  await study.refresh(id)
+  assert.equal(studyCalls(), 1)
+  tidal.fail = null
+  clock.at += 1
+  await study.refresh(id)
+  assert.equal(studyCalls(), 2, 'nothing was stored yet, so 30 seconds on it is asked again')
+  // With its subjects stored, a read that fails waits the full 5 minutes.
+  tidal.fail = 'network'
+  clock.at += STUDY_EVERY_MS
+  await study.refresh(id)
+  clock.at += 30_000
+  await study.refresh(id)
+  assert.equal(studyCalls(), 3)
+  clock.at += STUDY_EVERY_MS - 30_000
+  await study.refresh(id)
+  assert.equal(studyCalls(), 4)
 })
 
 test('Tidal down, slow, failing or answering nonsense: the stored copy stays as it was, and a lasting fault is one line', async t => {
@@ -378,8 +416,8 @@ test("only Tidal ending the grant signs the account out, and an answer about an 
   assert.equal(db.get('select count(*) as n from sessions where account_id = ?', id).n, 0)
 })
 
-test('sample accounts, accounts with no grant and accounts that have ended are never read; an answer after the account went writes nothing', async t => {
-  const { tidal, db, clock, accounts, study, signIn, studyCalls } = await unit(t)
+test('sample accounts, accounts with no grant and accounts that have ended are never read; an answer after the account ended writes nothing', async t => {
+  const { tidal, db, clock, accounts, study, signIn, studyCalls, lines } = await unit(t)
   const sample = Number(db.run(`insert into accounts (sample, username, display_name, status, created) values (1, 'sample', 'Sample', 'approved', ?)`, T0).lastInsertRowid)
   await study.refresh(sample)
   await study.refresh(999)
@@ -390,6 +428,7 @@ test('sample accounts, accounts with no grant and accounts that have ended are n
   await study.refresh(id)
   assert.equal(studyCalls(), 0)
 
+  // The account ends while Tidal is answering: its row is still there, and the answer must not be written into it.
   const other = tidal.addAccount()
   tidal.addSubject(other.id, { name: 'CSC2031 Security' })
   const otherId = await signIn(other.id)
@@ -397,14 +436,15 @@ test('sample accounts, accounts with no grant and accounts that have ended are n
   clock.at += STUDY_EVERY_MS
   const reading = study.refresh(otherId)
   await sleep(50)
-  accounts.removeAccount(otherId)
+  accounts.endAccount(otherId, 'revoked')
   await reading
-  assert.equal(db.get('select count(*) as n from subjects').n, 0)
+  assert.equal(db.get('select count(*) as n from subjects where account_id = ?', otherId).n, 0)
+  assert.ok(!lines.some(line => /could not be saved/.test(line)), lines.join('\n'))
 })
 
 /* ---------- Tidal's timer for a sitting (units) ---------- */
 
-/** A signed-in account with one subject read from Tidal and one topic in it, and a sitting started on that topic. */
+/** A signed-in account with one subject read from Tidal and one topic in it; open() makes a sitting on that topic. */
 async function sitting(t, options) {
   const rig = await unit(t, options)
   const user = rig.tidal.addAccount()
@@ -413,43 +453,134 @@ async function sitting(t, options) {
   await rig.study.refresh(id)
   const topic = addTopic(rig.db, id, rig.row(subject.id).id)
   const open = () => Number(rig.db.run('insert into sittings (account_id, topic_id, started) values (?, ?, ?)', id, topic, rig.clock.at).lastInsertRowid)
-  return { ...rig, user, subject, id, topic, open }
+  const finish = sittingId => rig.db.run('update sittings set ended = ? where id = ?', rig.clock.at, sittingId)
+  // What Blank asked Tidal's timer to do, leaving out the activity it passed on.
+  const actions = () => rig.tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action)
+  const activity = () => rig.tidal.timerActions().filter(body => body.action === 'activity').length
+  return { ...rig, user, subject, id, topic, open, finish, actions, activity }
 }
 
-test('activity is passed on to Tidal at most once a minute for each sitting, the start counting as the first', async t => {
-  const { tidal, clock, timer, id, open } = await sitting(t)
+test('a sitting answers at once and settles with Tidal behind it; activity is passed on at most once a minute', async t => {
+  const { tidal, clock, timer, id, open, activity } = await sitting(t)
   const first = open()
-  assert.equal(await timer.start(first, id), 'counting')
-  const activity = () => tidal.timerActions().filter(body => body.action === 'activity').length
+  assert.equal(timer.start(first, id), 'pending')
+  // The first activity waits for the start to settle, and carries what Tidal said.
+  assert.equal(await timer.activity(first, id), 'counting')
+  assert.equal(activity(), 0, 'asking Tidal at the start was this minute\'s call')
+  assert.deepEqual(tidal.timerActions().map(body => body.action), ['start'])
   const started = clock.at
   for (const [after, want] of [[30_000, 0], [ACTIVITY_EVERY_MS, 1], [ACTIVITY_EVERY_MS + 30_000, 1], [2 * ACTIVITY_EVERY_MS, 2], [2 * ACTIVITY_EVERY_MS, 2]]) {
     clock.at = started + after
     assert.equal(await timer.activity(first, id), 'counting')
     assert.equal(activity(), want, `after ${after} ms`)
   }
-  // Another sitting has its own minute.
-  const second = open()
-  clock.at += 1
-  assert.equal(await timer.start(second, id), 'counting')
-  clock.at += ACTIVITY_EVERY_MS
-  await timer.activity(second, id)
-  assert.equal(activity(), 3)
 })
 
-test('a sitting that has ended, or never counted in Tidal, passes no activity on', async t => {
-  const { tidal, db, clock, timer, id, open } = await sitting(t)
-  const counting = open()
-  await timer.start(counting, id)
-  db.run('update sittings set ended = ? where id = ?', clock.at, counting)
-  clock.at += 2 * ACTIVITY_EVERY_MS
-  await timer.activity(counting, id)
-  tidal.fail = 500
-  const off = open()
-  assert.equal(await timer.start(off, id), 'off')
+test('a failed ping keeps what Tidal said last, and the sitting still finishes as counted', async t => {
+  const { tidal, clock, timer, id, open, finish, actions } = await sitting(t)
+  const s = open()
+  timer.start(s, id)
+  assert.equal(await timer.activity(s, id), 'counting')
+  for (const fault of ['network', 500]) {
+    tidal.fail = fault
+    clock.at += ACTIVITY_EVERY_MS
+    assert.equal(await timer.activity(s, id), 'counting', String(fault))
+  }
   tidal.fail = null
+  finish(s)
+  assert.equal(await timer.end(s, id, true), 'counted')
+  assert.deepEqual(actions(), ['start', 'stop'])
+})
+
+test("Tidal's replies say where the timer is: moved on, the sitting is off and the timer not Blank's to stop; back on the subject, counting again", async t => {
+  const { tidal, user, subject, clock, timer, id, open, finish, actions } = await sitting(t)
+  const other = tidal.addSubject(user.id, { name: 'CSC2031 Security' })
+  const s = open()
+  timer.start(s, id)
+  assert.equal(await timer.activity(s, id), 'counting')
+  tidal.startTimer(user.id, other.id, { source: 'notes' })
+  clock.at += ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(s, id), 'off')
+  // Started again on the subject, from Tidal itself: counting again, but that timer is Tidal's, not this sitting's.
+  tidal.startTimer(user.id, subject.id)
+  clock.at += ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(s, id), 'counting')
+  finish(s)
+  assert.equal(await timer.end(s, id, true), 'counted')
+  assert.deepEqual(actions(), ['start'])
+  assert.equal(tidal.studyOf(user.id).timer.active, true)
+})
+
+test('a start Tidal did not answer stays pending, and is tried again with the activity a minute on', async t => {
+  const { tidal, clock, timer, id, open, finish, actions } = await sitting(t)
+  const s = open()
+  tidal.fail = 'network'
+  assert.equal(timer.start(s, id), 'pending')
+  assert.equal(await timer.activity(s, id), 'pending', 'no answer from Tidal yet')
+  tidal.fail = null
+  clock.at += 30_000
+  assert.equal(await timer.activity(s, id), 'pending', 'not asked again within the minute')
+  assert.deepEqual(actions(), [])
+  clock.at += 30_000
+  assert.equal(await timer.activity(s, id), 'counting')
+  assert.deepEqual(actions(), ['start'])
+  finish(s)
+  assert.equal(await timer.end(s, id, true), 'counted')
+  assert.deepEqual(actions(), ['start', 'stop'], 'this sitting started it, so it stops it')
+  // Never answered at all: the finish says off.
+  const never = open()
+  tidal.fail = 500
+  timer.start(never, id)
+  finish(never)
+  assert.equal(await timer.end(never, id, true), 'off')
+})
+
+test('a sitting that has ended or cannot count in Tidal asks Tidal nothing, and every write is its own account\'s', async t => {
+  const { tidal, db, clock, timer, id, open, finish, signIn, activity } = await sitting(t)
+  const s = open()
+  timer.start(s, id)
+  await timer.activity(s, id)
+  finish(s)
   clock.at += 2 * ACTIVITY_EVERY_MS
-  assert.equal(await timer.activity(off, id), 'off')
-  assert.equal(tidal.timerActions().filter(body => body.action === 'activity').length, 0)
+  assert.equal(await timer.activity(s, id), 'off')
+  // A topic on a subject that has no Tidal id (Blank's own) never counts in Tidal.
+  const mine = Number(db.run(`insert into subjects (account_id, code, name, colour) values (?, 'OWN1001', '', '#ffffff')`, id).lastInsertRowid)
+  const ownTopic = addTopic(db, id, mine, 'Own')
+  const own = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, ?)', id, ownTopic, clock.at).lastInsertRowid)
+  assert.equal(timer.start(own, id), 'off')
+  clock.at += 2 * ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(own, id), 'off')
+  assert.equal(activity(), 0)
+  // Another account's sitting number changes nothing of this one's, through any of the three.
+  const stranger = await signIn(tidal.addAccount().id)
+  const live = open()
+  timer.start(live, id)
+  await timer.activity(live, id)
+  const before = JSON.stringify(db.get('select * from sittings where id = ?', live))
+  clock.at += 2 * ACTIVITY_EVERY_MS
+  assert.equal(timer.start(live, stranger), 'off')
+  assert.equal(await timer.activity(live, stranger), 'off')
+  assert.equal(await timer.end(live, stranger, true), 'off')
+  assert.equal(JSON.stringify(db.get('select * from sittings where id = ?', live)), before)
+})
+
+test('finishing stops the timer only when this sitting started it; a stop that failed is tried again by a finish again, and nothing else changes', async t => {
+  const { tidal, db, user, timer, id, open, finish, actions } = await sitting(t)
+  const s = open()
+  timer.start(s, id)
+  await timer.activity(s, id)
+  finish(s)
+  tidal.fail = 500
+  assert.equal(await timer.end(s, id, true), 'counted', 'what Tidal said last')
+  assert.equal(tidal.studyOf(user.id).timer.active, true, 'the stop did not go through')
+  tidal.fail = null
+  assert.equal(await timer.end(s, id, false), 'counted')
+  assert.equal(tidal.studyOf(user.id).timer.active, false)
+  assert.deepEqual(actions(), ['start', 'stop', 'stop'], 'the first stop was answered with 500; the finish again tried once more')
+  const calls = tidal.seen.length
+  assert.equal(await timer.end(s, id, false), 'counted')
+  assert.equal(tidal.seen.length, calls, 'stopped once: nothing more to do')
+  assert.equal(db.get('select tidal_started from sittings where id = ?', s).tidal_started, 0)
 })
 
 /* ---------- The routes, on the real server ---------- */
@@ -478,14 +609,22 @@ async function readyToSit(t, { topicName = 'Bellman-Ford' } = {}) {
   const subjectId = home.json.subjects.find(s => s.code === 'CSC2032').id
   const topic = await api(blank, cookie, 'POST', '/topics', { subjectId, name: topicName, selection: null, points: [{ id: 'a', text: 'Relax every edge' }] })
   assert.equal(topic.status, 201)
-  const actions = () => tidal.seen.filter(r => r.method === 'POST' && r.path === '/internal/timer' && r.accountId === user.id).map(r => r.body)
+  // What Blank asked this account's timer to do (the activity it passed on left out), and the timer as Tidal has it.
+  const actions = () => tidal.seen.filter(r => r.method === 'POST' && r.path === '/internal/timer' && r.accountId === user.id && r.body?.action !== 'activity')
+    .map(r => r.body)
   const timerOf = () => tidal.studyOf(user.id).timer
   return { user, subject, other, cookie, subjectId, topicId: topic.json.id, actions, timerOf }
 }
 
 const startSitting = (cookie, topicId) => api(blank, cookie, 'POST', '/sittings', { topicId })
+const ping = (cookie, id) => api(blank, cookie, 'POST', `/sittings/${id}/activity`, {})
 const endSitting = (cookie, id, seconds = 600) => api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds })
 const roundOn = (cookie, id) => api(blank, cookie, 'POST', `/sittings/${id}/rounds`, { kind: 'full', mode: 'typed', attempt: 'x', results: { a: 1 } })
+/** Makes the sitting's next activity due, as a minute going by would. */
+async function due(id) {
+  (await blank.db()).prepare('update sittings set tidal_activity_at = ? where id = ?').run(Date.now() - 61_000, id)
+}
+const verbs = list => list.map(body => body.action)
 
 test('the pages read Tidal\'s subjects and exams after sign-in: codes, names, colours and the next exam', async t => {
   t.after(() => Object.assign(tidal, { fail: null, delay: 0 }))
@@ -531,7 +670,9 @@ test("a sitting starts Tidal's timer on the topic's subject with the topic's nam
   const { subject, cookie, topicId, actions, timerOf } = await readyToSit(t)
   const start = await startSitting(cookie, topicId)
   assert.equal(start.status, 201)
-  assert.equal(start.json.tidal, 'counting')
+  assert.deepEqual(Object.keys(start.json).sort(), ['id', 'tidal'])
+  assert.equal(start.json.tidal, 'pending')
+  assert.deepEqual((await ping(cookie, start.json.id)).json, { ok: true, tidal: 'counting' })
   assert.deepEqual(actions(), [{ app: 'blank', action: 'start', subjectId: subject.id, detail: 'Bellman-Ford' }])
   assert.deepEqual([timerOf().active, timerOf().subjectId, timerOf().source, timerOf().detail], [true, subject.id, 'blank', 'Bellman-Ford'])
   assert.equal((await roundOn(cookie, start.json.id)).status, 201)
@@ -539,94 +680,127 @@ test("a sitting starts Tidal's timer on the topic's subject with the topic's nam
   assert.equal(end.status, 200)
   assert.equal(end.json.tidal, 'counted')
   assert.equal(end.json.after.stage, 'shining')
-  assert.deepEqual(actions().map(body => body.action), ['start', 'stop'])
+  assert.deepEqual(verbs(actions()), ['start', 'stop'])
   assert.equal(timerOf().active, false)
   // Finishing again changes nothing, in Tidal too.
   const again = await endSitting(cookie, start.json.id)
   assert.equal(again.json.tidal, 'counted')
-  assert.deepEqual(actions().map(body => body.action), ['start', 'stop'])
+  assert.deepEqual(verbs(actions()), ['start', 'stop'])
 })
 
-test('a timer already running on that subject carries on, and finishing leaves it running; a paused one is resumed and left too', async t => {
+test("a live timer on that subject is carried on and never stopped; a paused one is resumed, and is the sitting's to stop only if Blank's", async t => {
   const { user, subject, cookie, topicId, actions, timerOf } = await readyToSit(t)
+  // Tidal's own timer, running: carried on, nothing sent, left running.
   tidal.startTimer(user.id, subject.id, { detail: 'Reading' })
-  const start = await startSitting(cookie, topicId)
-  assert.equal(start.json.tidal, 'counting')
+  const carried = await startSitting(cookie, topicId)
+  assert.equal((await ping(cookie, carried.json.id)).json.tidal, 'counting')
   assert.deepEqual(actions(), [], 'nothing sent: it already runs')
-  const end = await endSitting(cookie, start.json.id)
-  assert.equal(end.json.tidal, 'counted')
+  assert.equal((await endSitting(cookie, carried.json.id)).json.tidal, 'counted')
   assert.deepEqual(actions(), [])
   assert.deepEqual([timerOf().active, timerOf().source, timerOf().detail], [true, null, 'Reading'])
 
+  // Notes' timer, paused: Blank's start resumes it, but it stays Notes'.
   tidal.startTimer(user.id, subject.id, { source: 'notes', paused: true })
   const resumed = await startSitting(cookie, topicId)
-  assert.equal(resumed.json.tidal, 'counting')
-  assert.deepEqual(actions().map(body => body.action), ['start'])
+  assert.equal((await ping(cookie, resumed.json.id)).json.tidal, 'counting')
+  assert.deepEqual(verbs(actions()), ['start'])
   assert.deepEqual([timerOf().active, timerOf().paused, timerOf().source], [true, false, 'notes'])
   await endSitting(cookie, resumed.json.id)
-  assert.deepEqual(actions().map(body => body.action), ['start'], 'Blank did not start it, so it is not stopped')
+  assert.deepEqual(verbs(actions()), ['start'], 'Blank did not start it, so it is not stopped')
   assert.equal(timerOf().active, true)
+
+  // Blank's own timer, paused for being idle: the start that resumes it makes it this sitting's to stop.
+  tidal.startTimer(user.id, subject.id, { source: 'blank', paused: true })
+  const woken = await startSitting(cookie, topicId)
+  assert.equal((await ping(cookie, woken.json.id)).json.tidal, 'counting')
+  await endSitting(cookie, woken.json.id)
+  assert.deepEqual(verbs(actions()), ['start', 'start', 'stop'])
+  assert.equal(timerOf().active, false)
 })
 
-test("a timer on another subject is ended by Tidal as Blank's starts, and Blank stops its own; one that moved on is left alone", async t => {
+test("two sittings on one subject: the phone's Done leaves the timer the PC started running, and the PC's Done stops it", async t => {
+  const { user, cookie, topicId, actions, timerOf } = await readyToSit(t)
+  const phone = await signInAs(blank, tidal, user.id)
+  const pc = await startSitting(cookie, topicId)
+  assert.equal((await ping(cookie, pc.json.id)).json.tidal, 'counting')
+  const mobile = await startSitting(phone, topicId)
+  assert.equal((await ping(phone, mobile.json.id)).json.tidal, 'counting')
+  assert.deepEqual(verbs(actions()), ['start'], 'the phone carried on the timer the PC started')
+  const phoneDone = await endSitting(phone, mobile.json.id)
+  assert.equal(phoneDone.json.tidal, 'counted')
+  assert.deepEqual(verbs(actions()), ['start'])
+  assert.deepEqual([timerOf().active, timerOf().source], [true, 'blank'], 'still running for the PC')
+  await due(pc.json.id)
+  assert.equal((await ping(cookie, pc.json.id)).json.tidal, 'counting')
+  const pcDone = await endSitting(cookie, pc.json.id)
+  assert.equal(pcDone.json.tidal, 'counted')
+  assert.deepEqual(verbs(actions()), ['start', 'stop'])
+  assert.equal(timerOf().active, false)
+})
+
+test("a timer on another subject is ended by Tidal as Blank's starts, and Blank stops its own; one that has moved on is left alone", async t => {
   const { user, subject, other, cookie, topicId, actions, timerOf } = await readyToSit(t)
   tidal.startTimer(user.id, other.id, { source: 'notes' })
   const start = await startSitting(cookie, topicId)
-  assert.equal(start.json.tidal, 'counting')
+  assert.equal((await ping(cookie, start.json.id)).json.tidal, 'counting')
   assert.deepEqual([timerOf().subjectId, timerOf().source], [subject.id, 'blank'])
   assert.equal((await endSitting(cookie, start.json.id)).json.tidal, 'counted')
-  assert.deepEqual(actions().map(body => body.action), ['start', 'stop'])
+  assert.deepEqual(verbs(actions()), ['start', 'stop'])
 
-  // Blank starts it, then the person moves to Notes on another subject before finishing: Notes' timer is not Blank's to stop.
+  // Blank starts it, then the person moves to Notes on another subject. The page's next activity hears it from Tidal: the
+  // sitting is off, and Notes' timer is not Blank's to stop.
   const next = await startSitting(cookie, topicId)
+  assert.equal((await ping(cookie, next.json.id)).json.tidal, 'counting')
   tidal.startTimer(user.id, other.id, { source: 'notes' })
-  assert.equal((await endSitting(cookie, next.json.id)).json.tidal, 'counted')
-  assert.deepEqual(actions().map(body => body.action), ['start', 'stop', 'start'])
+  await due(next.json.id)
+  assert.equal((await ping(cookie, next.json.id)).json.tidal, 'off')
+  assert.equal((await endSitting(cookie, next.json.id)).json.tidal, 'off')
+  assert.deepEqual(verbs(actions()), ['start', 'stop', 'start'])
   assert.deepEqual([timerOf().active, timerOf().subjectId, timerOf().source], [true, other.id, 'notes'])
 })
 
-test('activity is passed on at most once a minute, and only for a sitting that is counting', async t => {
+test('activity is passed on at most once a minute, and only for a sitting that goes on', async t => {
   const { user, cookie, topicId } = await readyToSit(t)
   const sent = () => tidal.seen.filter(r => r.path === '/internal/timer' && r.body?.action === 'activity' && r.accountId === user.id).length
   const start = await startSitting(cookie, topicId)
-  const ping = () => api(blank, cookie, 'POST', `/sittings/${start.json.id}/activity`, {})
-  const first = await ping()
+  const first = await ping(cookie, start.json.id)
   assert.equal(first.status, 200)
   assert.deepEqual(first.json, { ok: true, tidal: 'counting' })
-  assert.equal(sent(), 0, 'the start counted as activity this minute')
-  const db = await blank.db()
-  const back = () => db.prepare('update sittings set tidal_activity_at = ? where id = ?').run(Date.now() - 61_000, start.json.id)
-  back()
-  await ping()
+  assert.equal(sent(), 0, 'asking Tidal at the start was this minute\'s call')
+  await due(start.json.id)
+  await ping(cookie, start.json.id)
   assert.equal(sent(), 1)
-  await ping()
-  await ping()
+  await ping(cookie, start.json.id)
+  await ping(cookie, start.json.id)
   assert.equal(sent(), 1)
-  back()
-  await ping()
+  await due(start.json.id)
+  await ping(cookie, start.json.id)
   assert.equal(sent(), 2)
   // Not another account's sitting, and not once it has ended.
   const stranger = await signInAs(blank, tidal, tidal.addAccount().id)
-  assert.equal((await api(blank, stranger, 'POST', `/sittings/${start.json.id}/activity`, {})).status, 404)
+  assert.equal((await ping(stranger, start.json.id)).status, 404)
   await endSitting(cookie, start.json.id)
-  back()
-  assert.deepEqual((await ping()).json, { ok: true, tidal: 'off' })
+  await due(start.json.id)
+  assert.deepEqual((await ping(cookie, start.json.id)).json, { ok: true, tidal: 'off' })
   assert.equal(sent(), 2)
-  assert.equal((await api(blank, cookie, 'POST', '/sittings/999999/activity', {})).status, 404)
+  assert.equal((await ping(cookie, 999999)).status, 404)
 })
 
-test('Tidal down, failing or slow at the start: the sitting works and saves, and says off', async t => {
+test('Tidal down, failing or slow at the start: the start answers at once, the sitting works and saves, and it says off', async t => {
   const { user, cookie, topicId, actions, timerOf } = await readyToSit(t)
   const grant = (await blank.db()).prepare('select "grant" from accounts where tidal_id = ?').get(user.id).grant
   for (const fault of ['network', 500, 'slow']) {
     if (fault === 'slow') tidal.delay = 4_000
     else tidal.fail = fault
+    const began = Date.now()
     const start = await startSitting(cookie, topicId)
+    assert.ok(Date.now() - began < 1_500, `the start waited ${Date.now() - began} ms`)
     assert.equal(start.status, 201, String(fault))
-    assert.equal(start.json.tidal, 'off')
+    assert.equal(start.json.tidal, 'pending')
+    // The first activity waits for the start to settle: Tidal never answered, so it is still pending.
+    assert.deepEqual((await ping(cookie, start.json.id)).json, { ok: true, tidal: 'pending' })
     Object.assign(tidal, { fail: null, delay: 0 })
     assert.equal((await roundOn(cookie, start.json.id)).status, 201)
-    assert.deepEqual((await api(blank, cookie, 'POST', `/sittings/${start.json.id}/activity`, {})).json, { ok: true, tidal: 'off' })
     const end = await endSitting(cookie, start.json.id, 300)
     assert.equal(end.status, 200)
     assert.equal(end.json.tidal, 'off')
@@ -641,66 +815,104 @@ test('Tidal down, failing or slow at the start: the sitting works and saves, and
   assert.ok(!blank.output().includes(grant))
 })
 
-test('Tidal failing at the finish or in between: the sitting saves, Blank still stops its own timer, and says off', async t => {
+test('Tidal failing at the finish: it is saved and says what Tidal said last, and a finish again tries the stop again', async t => {
   const { cookie, topicId, actions, timerOf } = await readyToSit(t)
   const db = await blank.db()
-  // Failing at the finish: saved, and a finish again does not try once more.
   const one = await startSitting(cookie, topicId)
+  assert.equal((await ping(cookie, one.json.id)).json.tidal, 'counting')
+  // A ping that fails keeps what Tidal said last.
+  await due(one.json.id)
+  tidal.fail = 'network'
+  assert.deepEqual((await ping(cookie, one.json.id)).json, { ok: true, tidal: 'counting' })
   tidal.fail = 500
   const end = await endSitting(cookie, one.json.id, 120)
   assert.equal(end.status, 200)
-  assert.equal(end.json.tidal, 'off')
+  assert.equal(end.json.tidal, 'counted')
   assert.equal(db.prepare('select seconds from sittings where id = ?').get(one.json.id).seconds, 120)
+  assert.deepEqual([timerOf().active, timerOf().source], [true, 'blank'], 'the stop did not reach Tidal')
   tidal.fail = null
-  assert.equal((await endSitting(cookie, one.json.id)).json.tidal, 'off')
-  assert.deepEqual(actions().map(body => body.action), ['start'])
-  assert.deepEqual([timerOf().active, timerOf().source], [true, 'blank'], 'left running in Tidal')
-
-  // The next sitting on that subject carries on the timer Blank started, so it is Blank's to stop. Failing on the way: the
-  // activity says off from then on, and the finish still stops it.
-  const two = await startSitting(cookie, topicId)
-  assert.equal(two.json.tidal, 'counting')
-  assert.deepEqual(actions().map(body => body.action), ['start'])
-  db.prepare('update sittings set tidal_activity_at = ? where id = ?').run(Date.now() - 61_000, two.json.id)
-  tidal.fail = 'network'
-  assert.deepEqual((await api(blank, cookie, 'POST', `/sittings/${two.json.id}/activity`, {})).json, { ok: true, tidal: 'off' })
-  tidal.fail = null
-  const done = await endSitting(cookie, two.json.id)
-  assert.equal(done.json.tidal, 'off')
-  assert.deepEqual(actions().map(body => body.action), ['start', 'stop'])
-  assert.equal(timerOf().active, false)
+  const again = await endSitting(cookie, one.json.id, 999)
+  assert.equal(again.status, 200)
+  assert.equal(again.json.tidal, 'counted')
+  assert.equal(again.json.seconds, 120, 'nothing else changes')
+  assert.equal(timerOf().active, false, 'the stop was tried again')
+  assert.deepEqual(verbs(actions()), ['start', 'stop'])
+  const timerCalls = () => tidal.seen.filter(r => r.path.startsWith('/internal/timer')).length
+  const calls = timerCalls()
+  assert.equal((await endSitting(cookie, one.json.id)).json.tidal, 'counted')
+  assert.equal(timerCalls(), calls, 'stopped: a finish again asks Tidal nothing')
 })
 
 test('two finishes at once stop the timer once and give the same answer', async t => {
   const { cookie, topicId, actions } = await readyToSit(t)
   const start = await startSitting(cookie, topicId)
+  await ping(cookie, start.json.id)
   tidal.delay = 200
   const [a, b] = await Promise.all([endSitting(cookie, start.json.id, 100), endSitting(cookie, start.json.id, 200)])
   assert.deepEqual([a.status, b.status], [200, 200])
   assert.deepEqual([a.json.tidal, b.json.tidal], ['counted', 'counted'])
   assert.equal(a.json.seconds, b.json.seconds)
-  assert.deepEqual(actions().map(body => body.action), ['start', 'stop'])
+  assert.deepEqual(verbs(actions()), ['start', 'stop'])
 })
 
-test('a topic in a subject deleted in Tidal sits without the timer', async t => {
-  const { user, subject, cookie, topicId, actions } = await readyToSit(t)
+test('a subject deleted in Tidal keeps its stars, sits without the timer, and takes no new topics or sources', async t => {
+  const { user, subject, subjectId, topicId, actions } = await readyToSit(t)
   tidal.deleteSubject(user.id, subject.id)
   // Signing in again reads Tidal at once.
   const again = await signInAs(blank, tidal, user.id)
-  assert.equal((await api(blank, again, 'GET', '/sky')).json.subjects.find(s => s.code === 'CSC2032').gone, true)
+  assert.equal((await api(blank, again, 'GET', '/sky')).json.subjects.find(s => s.id === subjectId).gone, true)
+  const topic = await api(blank, again, 'POST', '/topics', { subjectId, name: 'Prim', selection: null, points: [{ id: 'a', text: 'Grow a tree' }] })
+  assert.equal(topic.status, 409)
+  assert.deepEqual(topic.json, { error: 'That subject was removed in Tidal.' })
+  const source = await api(blank, again, 'POST', '/sources', { subjectId, kind: 'template', title: 'Prim', content: { prompts: [{ prompt: 'Prim', answer: 'Grow a tree.' }] } })
+  assert.equal(source.status, 409)
+  assert.deepEqual(source.json, { error: 'That subject was removed in Tidal.' })
   const start = await startSitting(again, topicId)
   assert.equal(start.json.tidal, 'off')
+  assert.deepEqual((await ping(again, start.json.id)).json, { ok: true, tidal: 'off' })
   assert.equal((await endSitting(again, start.json.id)).json.tidal, 'off')
   assert.deepEqual(actions(), [])
 })
 
-test("Tidal ending the grant at a sitting's start: the sitting is made, and the account is signed out", async t => {
+test("Tidal ending the grant as a sitting starts: the sitting is made, and the account is signed out", async t => {
   const { user, cookie, topicId } = await readyToSit(t)
   tidal.endGrants(user.id, 'revoked')
   const start = await startSitting(cookie, topicId)
   assert.equal(start.status, 201)
-  assert.equal(start.json.tidal, 'off')
+  assert.equal(start.json.tidal, 'pending')
+  // The first activity waits for the start to settle (or is refused once it has signed the account out).
+  await ping(cookie, start.json.id)
   assert.equal((await api(blank, cookie, 'GET', '/me')).json.account, null)
+})
+
+test('Tidal ending the grant during a sitting: the activity still answers, the finish is still saved and answered, and the account is signed out', async t => {
+  const db = await blank.db()
+  // During an activity.
+  const a = await readyToSit(t)
+  const first = await startSitting(a.cookie, a.topicId)
+  assert.equal((await ping(a.cookie, first.json.id)).json.tidal, 'counting')
+  assert.equal((await roundOn(a.cookie, first.json.id)).status, 201)
+  await due(first.json.id)
+  tidal.endGrants(a.user.id, 'revoked')
+  const pinged = await ping(a.cookie, first.json.id)
+  assert.equal(pinged.status, 200)
+  assert.equal(pinged.json.ok, true)
+  assert.equal((await api(blank, a.cookie, 'GET', '/me')).json.account, null)
+  assert.equal(db.prepare('select count(*) as n from rounds where sitting_id = ?').get(first.json.id).n, 1, 'its round is kept')
+
+  // During the finish: the stop is refused, and the finish is saved and answered all the same.
+  const b = await readyToSit(t)
+  const second = await startSitting(b.cookie, b.topicId)
+  assert.equal((await ping(b.cookie, second.json.id)).json.tidal, 'counting')
+  assert.equal((await roundOn(b.cookie, second.json.id)).status, 201)
+  tidal.endGrants(b.user.id, 'revoked')
+  const end = await endSitting(b.cookie, second.json.id, 240)
+  assert.equal(end.status, 200)
+  assert.equal(end.json.seconds, 240)
+  assert.equal(end.json.after.stage, 'shining')
+  assert.equal(end.json.tidal, 'counted')
+  assert.ok(db.prepare('select ended from sittings where id = ?').get(second.json.id).ended)
+  assert.equal((await api(blank, b.cookie, 'GET', '/me')).json.account, null)
 })
 
 test('a sample account sits without ever calling Tidal', async t => {
@@ -713,9 +925,8 @@ test('a sample account sits without ever calling Tidal', async t => {
   const start = await startSitting(cookie, topicId)
   assert.equal(start.status, 201)
   assert.equal(start.json.tidal, 'off')
-  const db = await blank.db()
-  db.prepare('update sittings set tidal_activity_at = ? where id = ?').run(Date.now() - 61_000, start.json.id)
-  assert.deepEqual((await api(blank, cookie, 'POST', `/sittings/${start.json.id}/activity`, {})).json, { ok: true, tidal: 'off' })
+  await due(start.json.id)
+  assert.deepEqual((await ping(cookie, start.json.id)).json, { ok: true, tidal: 'off' })
   assert.equal((await endSitting(cookie, start.json.id)).json.tidal, 'off')
   await sleep(100)
   assert.equal(calls(), before)

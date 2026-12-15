@@ -58,7 +58,7 @@ const tidalOn = Boolean(config.tidalUrl && config.appKey)
 const study = openStudySync({ db, accounts, client, enabled: tidalOn })
 const timer = openSittingTimer({ db, accounts, client, enabled: tidalOn })
 const storage = openStorage({
-  filesDir: FILES, dataDir: DATA, adminId: config.adminId,
+  filesDir: FILES, adminId: config.adminId, db,
   userLimit: config.filesLimitBytes, sampleLimit: config.sampleFilesLimitBytes, minFree: config.minFreeBytes,
 })
 // The admin's sky for visitors, worked out at most once a minute (Blank's admin is TIDAL_ADMIN_ACCOUNT_ID).
@@ -123,6 +123,13 @@ function own(table, id, accountId) {
   const row = db.get(`select * from ${table} where id = ? and account_id = ?`, int(id), accountId)
   if (!row) throw new HttpError(404, 'Not found')
   return row
+}
+
+/** The account's subject, for something new in it: one deleted in Tidal keeps its stars but takes nothing new. */
+function openSubject(id, accountId) {
+  const subject = own('subjects', id, accountId)
+  if (subject.gone) throw new HttpError(409, 'That subject was removed in Tidal.')
+  return subject
 }
 
 function sourceOut(s, full = true) {
@@ -264,7 +271,7 @@ function checkSourceContent(kind, content, accountId) {
 
 route('POST', '/api/sources', async (req, res, { account }) => {
   const b = await readJson(req)
-  const subject = own('subjects', b.subjectId, account.id)
+  const subject = openSubject(b.subjectId, account.id)
   const kind = String(b.kind)
   const content = checkSourceContent(kind, b.content, account.id)
   const r = db.run('insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, ?, ?, ?, ?, ?)',
@@ -279,6 +286,18 @@ route('PUT', '/api/sources/:id', async (req, res, { account, params }) => {
   const content = b.content != null ? JSON.stringify(checkSourceContent(s.kind, b.content, account.id)) : s.content
   db.run('update sources set title = ?, content = ?, updated = ? where id = ?', title, content, now(), s.id)
   send(res, 200, sourceOut(db.get('select * from sources where id = ?', s.id)))
+})
+
+// A source goes once no star is made from it, and its PDF with it once nothing of the account names that file.
+const SOURCE_WORD = { pdf: 'PDF', note: 'note', template: 'template' }
+route('DELETE', '/api/sources/:id', (req, res, { account, params }) => {
+  const s = own('sources', params.id, account.id)
+  const stars = db.get('select count(*) as n from topics where source_id = ? and account_id = ?', s.id, account.id).n
+  if (stars) throw new HttpError(409, `This ${SOURCE_WORD[s.kind] ?? 'source'} is used by ${stars} ${stars === 1 ? 'star' : 'stars'}.`)
+  const file = s.kind === 'pdf' ? JSON.parse(s.content).file : null
+  db.run('delete from sources where id = ? and account_id = ?', s.id, account.id)
+  if (typeof file === 'string') storage.removeUnused(account.id, [file])
+  send(res, 200, { ok: true })
 })
 
 route('GET', '/api/keyfacts/:subjectId', (req, res, { account, params }) => {
@@ -357,7 +376,7 @@ function checkPoints(points) {
 // A new topic is a new star, placed in its subject's region as it is made.
 route('POST', '/api/topics', async (req, res, { account }) => {
   const b = await readJson(req)
-  const subject = own('subjects', b.subjectId, account.id)
+  const subject = openSubject(b.subjectId, account.id)
   const source = b.sourceId != null ? own('sources', b.sourceId, account.id) : null
   const sourceKind = source ? source.kind : 'keyfacts'
   const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, created, updated)
@@ -401,24 +420,29 @@ route('PUT', '/api/topics/:id', async (req, res, { account, params }) => {
   send(res, 200, topicOut(db.get('select * from topics where id = ?', t.id), true))
 })
 
+// A star goes with its sittings and rounds, and its rounds' photos with them once nothing of the account names them.
 route('DELETE', '/api/topics/:id', (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
-  db.run('delete from topics where id = ?', t.id)
+  const photos = db.all(`select distinct r.photo from rounds r join sittings s on s.id = r.sitting_id
+    where s.topic_id = ? and s.account_id = ? and r.photo is not null`, t.id, account.id).map(r => r.photo)
+  db.run('delete from topics where id = ? and account_id = ?', t.id, account.id)
+  storage.removeUnused(account.id, photos)
   send(res, 200, { ok: true })
 })
 
-// A new sitting, which starts Tidal's timer on its topic's subject (tidal-sync.mjs). Tidal being down or slow never stops
-// it: `tidal` says whether it is counting in Tidal ('counting') or not ('off').
+// A new sitting. It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the background
+// (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's).
 route('POST', '/api/sittings', async (req, res, { account }) => {
   const b = await readJson(req)
   const t = own('topics', b.topicId, account.id)
   const target = b.target == null ? null : Math.min(100, Math.max(1, int(b.target)))
   const id = Number(db.run('insert into sittings (account_id, topic_id, started, target) values (?, ?, ?, ?)', account.id, t.id, now(), target).lastInsertRowid)
-  send(res, 201, { id, tidal: await timer.start(id, account.id) })
+  send(res, 201, { id, tidal: timer.start(id, account.id) })
 })
 
-// The page says someone is at the sitting, at most once a minute while its clock counts; Tidal hears of it at most once
-// a minute. Always { ok: true }, with whether the sitting is still counting in Tidal.
+// The page says someone is at the sitting: once at its start, then at most once a minute while its clock counts. Tidal
+// hears of it at most once a minute. Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending',
+// 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id) })
@@ -455,8 +479,9 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
 })
 
 // Finishing a sitting says what it did to the star (before and after, healed, first light), which star needs him next,
-// and whether its time counted in Tidal. The first finish stands: it is saved before Tidal is asked anything, and stops
-// Tidal's timer if Blank started it; finishing again (a double tap, a retry) changes nothing and gets the same answer.
+// and whether its time counted in Tidal ('counted' or 'off', from what Tidal said last). The first finish stands: it is
+// saved before Tidal is asked anything, and stops Tidal's timer if this sitting started it (at most that one call).
+// Finishing again (a double tap, a retry) gets the same answer and changes nothing, but tries a stop that failed again.
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)

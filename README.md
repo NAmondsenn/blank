@@ -30,7 +30,7 @@ status 78, which a service unit can be told not to retry (`RestartPreventExitSta
 | `BLANK_PREVIEW` | `1` for the preview: the front page offers *Look around with sample data*. Leave it out (or `0`) live. |
 | `BLANK_FILES_LIMIT_BYTES` | How much one account may keep in uploaded files (PDFs and photos), in bytes. Default `1073741824` (1 GB). The admin has no limit. |
 | `BLANK_SAMPLE_FILES_LIMIT_BYTES` | The same for each of the preview's sample accounts. Default `26214400` (25 MB). |
-| `BLANK_MIN_FREE_BYTES` | While the disk holding `BLANK_DATA` has less than this free, nobody but the admin can upload. Default `1073741824` (1 GB). |
+| `BLANK_MIN_FREE_BYTES` | Nobody but the admin uploads a file that would leave the disk holding the uploaded files (`files/` in `BLANK_DATA`) with less than this free, counting uploads still arriving. Default `1073741824` (1 GB). |
 
 Without `TIDAL_URL`, `TIDAL_PUBLIC_URL` and `TIDAL_APP_KEY` the server still starts, says so in the log, and nobody can sign
 in. Tidal must know Blank too: its own `TIDAL_BLANK_URL` (Blank's public address) and `TIDAL_BLANK_KEY` are the other half.
@@ -95,19 +95,29 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   signing in, and then at most every five minutes while the account uses Blank. A page waits for a read that is due, but
   never more than about two seconds: when Tidal is slow or down, the stored copy answers. Subjects are matched by Tidal's
   id. A new one takes the sky's lowest free region; a renamed or recoloured one changes in place; one deleted in Tidal is
-  marked gone and keeps its stars. A Tidal name that starts with a module code (`CSC2032 Algorithms`) is split here into
-  the code (`CSC2032`) and the rest (`Algorithms`); any other name is all code. Exams are replaced as a set; an exam on no
-  subject, or on one Tidal no longer lists, has none. What Tidal sends is checked like anything from a browser: a subject
-  or exam that isn't right (a name over 200 characters, a colour that isn't `#rrggbb`, an unknown kind, a time that can't
-  be one) is left out with a line in the log saying how many and why, never naming them, and the rest are kept.
-- **The timer.** Starting a sitting (`POST /api/sittings`) starts Tidal's timer on the topic's subject with the topic's name,
-  unless it already runs on that subject, in which case it carries on. While the page's clock counts it sends
-  `POST /api/sittings/:id/activity` at most once a minute, and Tidal hears of it at most once a minute, so a timer Blank
-  started does not pause for being idle. Finishing (`POST /api/sittings/:id/end`) stops the timer only if it is Blank's own
-  (started by Blank, and still running on that subject), and only at the first finish. Tidal being down, slow or odd never
-  stops a sitting: it goes on and saves, the failure is logged, and the sitting reports `tidal: 'off'` instead of
-  `'counting'` (at the start and on activity) or `'counted'` (at the finish). Only Tidal saying the grant has ended signs
-  the account out.
+  marked gone and keeps its stars, but takes no new stars or sources (409 "That subject was removed in Tidal."); once it
+  has no stars it gives its slot back and leaves the sky. A Tidal name that starts with a module code (`CSC2032
+  Algorithms`) is split here into the code (`CSC2032`) and the rest (`Algorithms`); any other name is all code. Exams are
+  replaced as a set; an exam on no subject, or on one Tidal no longer lists, has none. A read that failed is tried again
+  after 30 seconds while nothing from Tidal is stored yet. What Tidal sends is checked like anything from a browser: a
+  subject or exam that isn't right (a name over 200 characters, a colour that isn't `#rrggbb`, an unknown kind, a time
+  that can't be one) is left out with a line in the log saying how many and why, never naming them, and the rest are kept.
+- **The timer.** A sitting can count in Tidal when it is a Tidal account's and its topic's subject is Tidal's (not a
+  sample's, not deleted in Tidal). What the API says of it, `tidal`, is what Tidal said last:
+  - `POST /api/sittings` answers at once with `{ id, tidal }`: `'pending'` while Blank, in the background, asks Tidal
+    where the timer is and starts it on the topic's subject with the topic's name, unless it already runs live there (a
+    paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A sitting owns the timer only
+    when its own start was answered with Blank's timer running on that subject; one carried on is never its to stop.
+  - `POST /api/sittings/:id/activity` answers `{ ok: true, tidal }`, `tidal` being `'pending'` (Tidal has not answered
+    yet), `'counting'` (the timer runs on the sitting's subject) or `'off'`. The page sends one at once after the start,
+    which waits for the start to settle, then one a minute at most while its clock counts. Tidal hears of it at most once
+    a minute (a start still unanswered is tried again instead), and its answer keeps `tidal` up to date: a timer moved to
+    another subject or app makes the sitting `'off'` and no longer its to stop.
+  - `POST /api/sittings/:id/end` adds `tidal: 'counted' | 'off'`: counted when the sitting was last counting. Its one
+    call to Tidal is the stop, when the sitting owns the timer, within two seconds. Finishing again gives the same answer
+    and changes nothing, but tries a stop that failed again.
+  A call that fails keeps what Tidal said last, is logged, and never stops a sitting. Only Tidal saying the grant has
+  ended signs the account out, and a sitting started or finished meanwhile is still saved and answered.
 
 ## Visitors and files
 
@@ -117,9 +127,12 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   is worked out at most once a minute and may be cached by anyone for that minute (`Cache-Control: public, max-age=60`).
   Before the admin has signed in to Blank it is all zeros.
 - **Room for files.** Each account's uploads add up to at most `BLANK_FILES_LIMIT_BYTES` (a sample's to
-  `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), uploads still arriving included; past that an upload is
-  refused (507) before any of it is written. While the data disk has less than `BLANK_MIN_FREE_BYTES` free, nobody but the
-  admin can upload. There is no way yet to remove a PDF or a photo, so the message says only that there isn't room.
+  `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), its uploads still arriving included; past that an upload is
+  refused (507) before any of it is written, with how to make room. Nobody but the admin adds a file that would leave the
+  disk the files go to with less than `BLANK_MIN_FREE_BYTES` free, counting everyone's uploads still arriving.
+- **Removing files.** `DELETE /api/topics/:id` removes a star with its sittings and rounds, and its rounds' photos once
+  nothing else of the account names them. `DELETE /api/sources/:id` removes a source no star is made from (otherwise 409,
+  "This PDF is used by 2 stars."), and its PDF once nothing else names the file. Both act on the account's own rows only.
 
 Not built yet (see the design's order): reading notes from Notes, sending cards to GetFlashed. In the preview, notes are
 seeded and cards are kept in Blank's own database.

@@ -14,6 +14,7 @@ import { readdirSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import { ACCOUNT_ID } from './config.mjs'
 import { refusalOf } from './tidal-client.mjs'
+import { logOnce } from './log.mjs'
 
 export const SESSION_DAYS = 90
 const DAY = 24 * 60 * 60 * 1000
@@ -64,14 +65,19 @@ export function checkedAccount(account) {
 export function openAccounts(db, { adminId, client, filesDir, preview = false, now = Date.now }) {
   // Checks with Tidal under way, by account, and the last reason one was logged for (so a long outage is one line).
   const checks = new Map()
-  const logged = new Map()
-  function logOnce(id, reason, line) {
-    if (logged.get(id) === reason) return
-    logged.set(id, reason)
-    console.log(line)
-  }
+  const log = logOnce()
 
   const byId = id => (Number.isSafeInteger(id) ? db.get('select * from accounts where id = ?', id) : undefined)
+
+  /**
+   * The grant Blank may use to ask Tidal about the account (`row`): a Tidal account, not a sample, whose access has not
+   * ended, and approved unless `pending` allows a waiting one too (the status check, which is how it hears of approval).
+   * Null for any other.
+   */
+  function tidalGrant(row, { pending = false } = {}) {
+    if (!row || row.sample || !row.tidal_id || !row.grant || row.ended_reason) return null
+    return row.status === 'approved' || (pending && row.status === 'pending') ? row.grant : null
+  }
 
   // Whether the account can be used now: a Tidal account whose access has not ended, or a sample account within its day
   // while the server runs as the preview.
@@ -108,26 +114,23 @@ export function openAccounts(db, { adminId, client, filesDir, preview = false, n
     try {
       reply = await client.account(grant)
     } catch (err) {
-      logOnce(id, 'unreachable', `Tidal could not be reached to check an account (${err?.name ?? 'error'}); its sessions go on.`)
+      log.note(id, `Tidal could not be reached to check an account (${err?.name ?? 'error'}); its sessions go on.`, 'unreachable')
       return
     }
     // The account may have signed in again (a new grant), ended or gone while Tidal was answering: that answer is about the old grant.
     const current = byId(id)
     if (!current || current.grant !== grant || current.ended_reason) return
-    const reason = refusalOf(reply)
-    if (reason) {
-      logged.delete(id)
-      console.log(`Tidal ended an account's access (${reason}); its sessions are signed out.`)
-      self.endAccount(id, reason)
+    if (self.endIfRefused(id, grant, reply)) {
+      log.clear(id)
       return
     }
     const account = reply?.status === 200 ? checkedAccount(reply.body?.account) : null
     // A 200 that names another account, or a declined one (that is a refusal's job), is not believed.
     if (!account || account.id !== current.tidal_id || account.status === 'declined') {
-      logOnce(id, `odd ${reply?.status}`, `Tidal answered an account check with something unexpected (${reply?.status}); nothing was changed.`)
+      log.note(id, `Tidal answered an account check with something unexpected (${reply?.status}); nothing was changed.`, `odd ${reply?.status}`)
       return
     }
-    logged.delete(id)
+    log.clear(id)
     db.run('update accounts set username = ?, display_name = ?, status = ?, role = ? where id = ? and "grant" = ?',
       account.username, account.displayName, account.status, account.role, id, grant)
   }
@@ -201,6 +204,24 @@ export function openAccounts(db, { adminId, client, filesDir, preview = false, n
       if (typeof token === 'string' && token !== '') db.run('delete from sessions where hash = ?', sha(token))
     },
 
+    tidalGrant,
+
+    /**
+     * Whether Tidal's reply to a call made with `grant` says the grant has ended (revoked, declined or deleted). If so, and
+     * the account still holds that grant, it is signed out on every device. An answer about an older grant (the account has
+     * signed in again since) signs nobody out. Every call to Tidal for an account goes through here.
+     */
+    endIfRefused(id, grant, reply) {
+      const reason = refusalOf(reply)
+      if (!reason) return false
+      const row = byId(id)
+      if (row && row.grant === grant && !row.ended_reason) {
+        console.log(`Tidal ended an account's access (${reason}); its sessions are signed out.`)
+        self.endAccount(id, reason)
+      }
+      return true
+    },
+
     /** Tidal has ended this account's grant: every session of it ends, and the row says why until it signs in again. */
     endAccount(id, reason) {
       db.tx(() => {
@@ -259,7 +280,7 @@ export function openAccounts(db, { adminId, client, filesDir, preview = false, n
       const running = checks.get(id)
       if (running) return running
       const row = byId(id)
-      if (!row || row.sample || !row.tidal_id || !row.grant || row.ended_reason) return Promise.resolve()
+      if (!tidalGrant(row, { pending: true })) return Promise.resolve()
       if (now() - (row.checked_at ?? 0) < CHECK_EVERY) return Promise.resolve()
       // A failed write must not become an unhandled rejection: most callers do not wait for the check.
       const job = check(row)

@@ -4,10 +4,9 @@
 // file: every value is a number worked out here, a stage from the star model's own list, or a colour checked to be
 // #rrggbb (anything else is swapped for a plain one, so no text stored as a colour can pass).
 import { STAGES } from './stars.mjs'
-import { accountTopics } from './sky-data.mjs'
+import { COLOUR, accountTopics } from './sky-data.mjs'
 import { weekFigures } from './stats.mjs'
 
-const COLOUR = /^#[0-9a-f]{6}$/i
 // The mockups' dim text colour, for a subject whose colour is not one.
 const PLAIN = '#a3a8cf'
 const PREVIEW_MS = 60_000
