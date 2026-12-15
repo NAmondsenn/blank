@@ -3,13 +3,7 @@ import './stars.css'
 
 // A star as the Stars mockups draw it, one mark per stage, for use inside an SVG in the sky's plane (StarMark), and the
 // small icon for lists and the key (StarIcon). The shapes, gradients and filters live in SkyDefs. Every filter sits on
-// a shape that never moves; only the group around it animates.
-
-/** How far a label keeps from a star's centre, in the plane: just outside its mark, as the mockups place them. */
-export const LABEL_R: Record<Stage, number> = { new: 36, shining: 26, cooling: 22, giant: 38, dying: 60, nova: 88, remnant: 46 }
-
-/** The bright middle of each mark, in the plane: no other star's label covers it, and a tap there picks the star. */
-export const CORE_R: Record<Stage, number> = { new: 16, shining: 10, cooling: 9, giant: 26, dying: 32, nova: 28, remnant: 24 }
+// a shape that never moves; only the group around it animates. How far labels keep from each mark is in lib/sky.ts.
 
 const TWINKLE = ['st-tw', 'st-tw st-b', 'st-tw st-c']
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))

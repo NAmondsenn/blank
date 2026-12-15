@@ -1,32 +1,31 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, PointerEvent } from 'react'
-import { ChevronLeft, X } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { ChevronLeft } from 'lucide-react'
 import { api } from '../lib/api'
 import { Link, navigate, query } from '../lib/router'
 import { useMedia } from '../lib/hooks'
-import {
-  agoText, countdownText, countsText, examText, needYou, nextStar, readableColour, skyCountText, skyCounts, stageLabel, verbFor,
-} from '../lib/sky'
-import type { Inset, SkyCounts } from '../lib/sky'
-import type { SkyData, SkyStar, Stage, Subject } from '../lib/types'
+import { countdownText, countsText, skyCountText, skyCounts, stageLabel } from '../lib/sky'
+import type { Inset } from '../lib/sky'
+import type { SkyData, Stage } from '../lib/types'
 import { MilkyWay } from '../components/stars/MilkyWay'
 import { SkyMap } from '../components/stars/SkyMap'
+import { ConstellationCard, SkyCard, StarCard } from '../components/stars/SkyCard'
 import { StarIcon } from '../components/stars/Star'
 import './sky.css'
 
 // The whole sky (stars-sky): every topic a star, a constellation for each subject, the Milky Way behind them. The address
 // holds what is shown (?subject= brings one constellation forward, ?star= picks a star), so Tonight's lists can open the
-// sky on either. Beside the map a card says what the picked star, the constellation or the whole sky needs; on a phone
-// the card is a sheet over the bottom of the map.
+// sky on either. Bringing a constellation forward shadows the others out where they are (his note 3, ruling R20): on a
+// wide screen the camera stays; on a phone it centres the constellation but stays far enough out for its neighbours to
+// show. Beside the map a card says what the picked star, the constellation or the whole sky needs; on a phone the card is
+// a sheet over the bottom of the map.
 
 const KEY: Stage[] = ['shining', 'cooling', 'giant', 'dying', 'nova', 'remnant', 'new']
-const LIFE: Stage[] = ['shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
-const HEALTH: [Stage, string][] = [
-  ['shining', '#cfe0ff'], ['cooling', '#ffd88a'], ['giant', '#ff8a3d'], ['dying', '#f0402a'], ['nova', '#9fe6ff'], ['remnant', '#d79ac4'], ['new', '#3a2d52'],
-]
-const SHOWN_NEEDS = 5
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+/** On a phone, how much closer than the whole sky the camera may go to frame a constellation. */
+const PHONE_FOCUS_ZOOM = 1.5
 const sameInset = (a: Inset | null, b: Inset) => !!a && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
+
+type FocusAfter = { to: 'card' } | { to: 'star'; id: number } | null
 
 export function SkyPage({ path }: { path: string }) {
   const q = query(path)
@@ -38,6 +37,11 @@ export function SkyPage({ path }: { path: string }) {
   const phone = useMedia('(max-width: 760px)')
   const [sheetOpen, setSheetOpen] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
+  const pageRef = useRef<HTMLElement>(null)
+  const topRef = useRef<HTMLElement>(null)
+  const chipsRef = useRef<HTMLDivElement>(null)
+  const cardRef = useRef<HTMLElement>(null)
+  const keyRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => {
     api.get<SkyData>('/api/sky')
@@ -64,7 +68,10 @@ export function SkyPage({ path }: { path: string }) {
   const focusSubject = subjects.find(s => s.id === focus)
   const constellations = new Set(stars.map(s => s.subjectId)).size
 
-  // Chips and picks change the view, not the page: they replace the address rather than add to the history.
+  // Chips and picks change the view, not the page: they replace the address rather than add to the history. Keyboard
+  // focus follows: a pick from the card's rows goes to the new card's heading, a close goes back to the star.
+  const focusAfter = useRef<FocusAfter>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const go = (subject: number | null, star: number | null) => {
     const p = new URLSearchParams()
     if (subject != null) p.set('subject', String(subject))
@@ -72,30 +79,39 @@ export function SkyPage({ path }: { path: string }) {
     const qs = p.toString()
     navigate(qs ? `/sky?${qs}` : '/sky', true)
   }
-  const pick = (id: number) => {
+  const pick = (id: number, from: 'map' | 'card' = 'map') => {
     const s = stars.find(x => x.id === id)
-    if (s) go(focus != null && s.subjectId !== focus ? s.subjectId : focus, id)
+    if (!s) return
+    if (from === 'card') focusAfter.current = { to: 'card' }
+    go(focus != null && s.subjectId !== focus ? s.subjectId : focus, id)
   }
+  const pickFromCard = (id: number) => pick(id, 'card')
   const choose = (subject: number | null) => go(subject, picked && (subject == null || picked.subjectId === subject) ? picked.id : null)
-  // A tap on the open sky puts away the key, then the picked star.
-  const close = () => {
+  // Close (the card's button, Escape) lets the star go and puts focus back on it; a tap on the open sky puts away the
+  // key, then the star.
+  const close = (returnFocus: boolean) => {
     if (keyOpen) setKeyOpen(false)
-    else if (picked) go(focus, null)
+    else if (picked) {
+      if (returnFocus) focusAfter.current = { to: 'star', id: picked.id }
+      go(focus, null)
+    }
   }
+  useEffect(() => {
+    const next = focusAfter.current
+    if (!next) return
+    focusAfter.current = null
+    if (next.to === 'card') headingRef.current?.focus()
+    else pageRef.current?.querySelector<HTMLElement>(`.sm-star[data-id="${next.id}"]`)?.focus()
+  }, [starParam, focus])
 
   useEffect(() => { setSheetOpen(false) }, [starParam, focus])
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(true) }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   })
 
   // Where the page's own panels cover the map, so the camera frames the stars in the open sky between them.
-  const pageRef = useRef<HTMLElement>(null)
-  const topRef = useRef<HTMLElement>(null)
-  const chipsRef = useRef<HTMLDivElement>(null)
-  const cardRef = useRef<HTMLElement>(null)
-  const keyRef = useRef<HTMLDivElement>(null)
   const [inset, setInset] = useState<Inset | null>(null)
   const hasStars = stars.length > 0
   useLayoutEffect(() => {
@@ -162,10 +178,20 @@ export function SkyPage({ path }: { path: string }) {
   )
 
   let card = null
-  if (picked) card = <StarCard star={picked} subject={subjects.find(s => s.id === picked.subjectId)} now={now} onClose={close} />
-  else if (focusSubject) {
-    card = <ConstellationCard subject={focusSubject} stars={stars.filter(s => s.subjectId === focusSubject.id)} now={now} onPick={pick} />
-  } else card = <SkyCard stars={stars} now={now} onPick={pick} />
+  if (picked) {
+    card = <StarCard star={picked} subject={subjects.find(s => s.id === picked.subjectId)} now={now} onClose={() => close(true)} headingRef={headingRef} />
+  } else if (focusSubject) {
+    card = (
+      <ConstellationCard subject={focusSubject} stars={stars.filter(s => s.subjectId === focusSubject.id)} now={now} onPick={pickFromCard} headingRef={headingRef} />
+    )
+  } else card = <SkyCard stars={stars} now={now} onPick={pickFromCard} headingRef={headingRef} />
+
+  // What a screen reader hears when the view changes (the map's buttons and the card say the rest).
+  const announce = picked
+    ? `${picked.name}: ${stageLabel(picked.star.stage).toLowerCase()}. ${countdownText(picked.star, now)}.`
+    : focusSubject
+      ? `Showing ${focusSubject.name ? `${focusSubject.code} ${focusSubject.name}` : focusSubject.code}. ${countsText(skyCounts(stars.filter(s => s.subjectId === focusSubject.id))) || 'No stars here yet'}.`
+      : data ? 'Showing all constellations.' : ''
 
   const zoomAt = phone && inset ? ({ '--sm-zoom-bottom': `${inset.bottom + 4}px`, '--sm-zoom-right': '12px' } as CSSProperties) : undefined
 
@@ -199,9 +225,10 @@ export function SkyPage({ path }: { path: string }) {
           focus={focus}
           selected={picked?.id ?? null}
           labels="all"
-          camera="fit-focus"
+          camera={phone ? 'fit-focus' : 'fit-all'}
+          focusZoom={PHONE_FOCUS_ZOOM}
           onPick={pick}
-          onBackground={close}
+          onBackground={() => close(false)}
           inset={inset}
           label="Your sky: every topic is a star, in a constellation for each subject"
         />
@@ -219,6 +246,7 @@ export function SkyPage({ path }: { path: string }) {
           {card}
         </aside>
       )}
+      <p className="sr-only" role="status">{announce}</p>
 
       {hasStars && (!phone || keyOpen) && (
         <div className="sky-key" ref={keyRef}>
@@ -255,26 +283,24 @@ export function SkyPage({ path }: { path: string }) {
 function SheetHandle({ open, onOpen }: { open: boolean; onOpen: (open: boolean) => void }) {
   const from = useRef<number | null>(null)
   const swiped = useRef(false)
-  const down = (e: PointerEvent<HTMLButtonElement>) => {
-    from.current = e.clientY
-    swiped.current = false
-  }
-  const up = (e: PointerEvent<HTMLButtonElement>) => {
-    if (from.current == null) return
-    const dy = e.clientY - from.current
-    from.current = null
-    if (Math.abs(dy) < 20) return
-    swiped.current = true
-    onOpen(dy < 0)
-  }
   return (
     <button
       type="button"
       className="sky-grab"
       aria-expanded={open}
       aria-label={open ? 'Show less' : 'Show more'}
-      onPointerDown={down}
-      onPointerUp={up}
+      onPointerDown={e => {
+        from.current = e.clientY
+        swiped.current = false
+      }}
+      onPointerUp={e => {
+        if (from.current == null) return
+        const dy = e.clientY - from.current
+        from.current = null
+        if (Math.abs(dy) < 20) return
+        swiped.current = true
+        onOpen(dy < 0)
+      }}
       onClick={() => {
         if (swiped.current) swiped.current = false
         else onOpen(!open)
@@ -282,108 +308,5 @@ function SheetHandle({ open, onOpen }: { open: boolean; onOpen: (open: boolean) 
     >
       <span />
     </button>
-  )
-}
-
-function subjectLine(subject: Subject | undefined) {
-  if (!subject) return ''
-  const name = subject.name ? `${subject.code} ${subject.name}` : subject.code
-  return subject.gone ? `${name}, removed in Tidal` : name
-}
-
-/** A picked star: its stage, its countdown, how it went last time and the one thing to do. */
-function StarCard({ star, subject, now, onClose }: { star: SkyStar; subject: Subject | undefined; now: number; onClose: () => void }) {
-  const { stage, lastScore, lastTested } = star.star
-  const at = LIFE.indexOf(stage)
-  return (
-    <div className="sky-body" data-stage={stage}>
-      <div className="sky-chiprow">
-        <span className="sky-stage"><i aria-hidden="true" />{stageLabel(stage)}</span>
-        <button type="button" className="sky-close" aria-label="Close" onClick={onClose}><X size={18} aria-hidden="true" /></button>
-      </div>
-      <h2 className="sky-name" data-long={star.name.length > 28 || undefined}>{star.name}</h2>
-      <p className="sky-sub sky-extra">{subjectLine(subject)}</p>
-      <p className="sky-countdown">{countdownText(star.star, now)}</p>
-      {at >= 0 && (
-        <div className="sky-extra" aria-hidden="true">
-          <div className="sky-life">{LIFE.map((s, i) => <i key={s} data-on={i === at || undefined} />)}</div>
-          <div className="sky-life-ends"><span>Shining</span><span>Supernova</span></div>
-        </div>
-      )}
-      <dl className="sky-stats sky-extra">
-        <div><dt>last score</dt><dd>{lastScore ? `${lastScore.got} of ${lastScore.total}` : 'None yet'}</dd></div>
-        <div><dt>last tested</dt><dd>{lastTested ? cap(agoText(lastTested, now)) : 'Never'}</dd></div>
-        <div><dt>points</dt><dd>{star.pointCount}</dd></div>
-        <div><dt>rounds so far</dt><dd>{star.rounds}</dd></div>
-      </dl>
-      <Link className="pill sky-go" to={`/sit/${star.id}`}>{verbFor(stage)}</Link>
-      <Link className="sky-open sky-extra" to={`/topic/${star.id}`}>Open the topic</Link>
-    </div>
-  )
-}
-
-/** A constellation brought forward: its next exam, its health, the stars in it that need him and the one to do. */
-function ConstellationCard({ subject, stars, now, onPick }: { subject: Subject; stars: SkyStar[]; now: number; onPick: (id: number) => void }) {
-  const counts = skyCounts(stars)
-  const next = nextStar(stars)
-  return (
-    <div className="sky-body">
-      <h2 className="sky-code" style={{ color: readableColour(subject.colour) }}>{subject.code}</h2>
-      {subject.name && <p className="sky-code-name">{subject.name}</p>}
-      <p className="sky-exam sky-extra">{subject.gone ? 'Removed in Tidal. Its stars stay in your sky.' : examText(subject.examDate, now)}</p>
-      {stars.length > 0 && <Health counts={counts} />}
-      <p className="sky-counts">{stars.length ? countsText(counts) : 'No stars here yet'}</p>
-      {stars.length > 0 && <NeedYou stars={needYou(stars)} now={now} onPick={onPick} calm="Nothing here needs you tonight." />}
-      {stars.length === 0 && !subject.gone && <Link className="pill sky-go" to={`/new?subject=${subject.id}`}>Light the first one</Link>}
-      {next && <Link className="pill sky-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link>}
-    </div>
-  )
-}
-
-/** Nothing picked: the whole sky's health, what needs him across it and the one to do. */
-function SkyCard({ stars, now, onPick }: { stars: SkyStar[]; now: number; onPick: (id: number) => void }) {
-  const counts = skyCounts(stars)
-  const next = nextStar(stars)
-  return (
-    <div className="sky-body">
-      <h2 className="sky-all">All constellations</h2>
-      <Health counts={counts} />
-      <p className="sky-counts">{countsText(counts)}</p>
-      <NeedYou stars={needYou(stars)} now={now} onPick={onPick} calm="Nothing needs you tonight." />
-      {next && <Link className="pill sky-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link>}
-    </div>
-  )
-}
-
-function Health({ counts }: { counts: SkyCounts }) {
-  return (
-    <div className="sky-health sky-extra" aria-hidden="true">
-      {HEALTH.filter(([stage]) => counts.byStage[stage] > 0).map(([stage, colour]) => (
-        <i key={stage} style={{ flex: counts.byStage[stage], background: colour }} />
-      ))}
-    </div>
-  )
-}
-
-function NeedYou({ stars, now, onPick, calm }: { stars: SkyStar[]; now: number; onPick: (id: number) => void; calm: string }) {
-  if (!stars.length) return <p className="sky-calm sky-extra">{calm}</p>
-  return (
-    <div className="sky-need sky-extra">
-      <h3>{stars.length === 1 ? '1 star needs you' : `${stars.length} stars need you`}</h3>
-      <ul>
-        {stars.slice(0, SHOWN_NEEDS).map(s => (
-          <li key={s.id}>
-            <button type="button" className="sky-row" data-stage={s.star.stage} onClick={() => onPick(s.id)}>
-              <StarIcon stage={s.star.stage} size={26} />
-              <span>
-                <b>{s.name}</b>
-                <small>{cap(countdownText(s.star, now, { short: true }))}</small>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {stars.length > SHOWN_NEEDS && <p className="sky-calm">{stars.length - SHOWN_NEEDS} more on the map</p>}
-    </div>
   )
 }

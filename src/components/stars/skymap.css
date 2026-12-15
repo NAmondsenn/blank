@@ -26,7 +26,8 @@
 .sm[data-movable]:active { cursor: grabbing; }
 .sm[data-ready='no'] > .sm-world, .sm[data-ready='no'] > .sm-overlay { visibility: hidden; }
 
-/* The plane, scaled by the camera. */
+/* The plane, scaled by the camera. While the camera moves it is a layer of its own; once it settles it is drawn
+   again at the new scale, so the stars are sharp. */
 .sm-world {
   position: absolute;
   left: 0;
@@ -37,11 +38,12 @@
   transform: translate(var(--cam-x), var(--cam-y)) scale(var(--cam-z));
   pointer-events: none;
 }
+.sm[data-moving] .sm-world { will-change: transform; }
 .sm-svg { display: block; overflow: visible; }
 
 .sm-con { transition: opacity 0.5s ease; }
 /* The other constellations while one is in focus: still there, shadowed out, without colour, quiet. */
-.sm-dim { opacity: 0.15; filter: url(#st-mute); }
+.sm-dim { opacity: 0.22; filter: url(#st-mute); }
 .sm-dim :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift) { animation-play-state: paused; }
 /* Dotted lines a steady hairline wide at any zoom. */
 .sm-lines {
@@ -114,7 +116,7 @@ div.sm-star { pointer-events: none; }
 .sm-name[data-lines='1'] { white-space: nowrap; }
 .sm-label small { display: block; font: 500 var(--sm-sub) / var(--sm-sub-line) var(--font); color: var(--ink-sub); white-space: nowrap; }
 
-/* A constellation's name, just above and left of its stars. */
+/* A constellation's name, just above and left of its stars, cut short with an ellipsis where the room ends. */
 .sm-tag {
   position: absolute;
   left: 0;
@@ -125,25 +127,32 @@ div.sm-star { pointer-events: none; }
   white-space: nowrap;
   pointer-events: none;
 }
-.sm-tag b { display: block; font: 700 var(--sm-code) / var(--sm-code-line) var(--font); }
-.sm-tag span { display: block; overflow: hidden; text-overflow: ellipsis; font: 500 var(--sm-full) / var(--sm-full-line) var(--font); opacity: 0.85; }
+.sm-tag b, .sm-tag span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sm-tag b { font: 700 var(--sm-code) / var(--sm-code-line) var(--font); }
+.sm-tag span { font: 500 var(--sm-full) / var(--sm-full-line) var(--font); opacity: 0.85; }
 
-/* The ring round the picked star: it glides to the next one picked. */
+/* The ring round the picked star: it glides to the next one picked. The element only moves; the ring drawn on it
+   pulses round its own middle, so it stays on the star. */
 .sm-sel {
   position: absolute;
   left: 0;
   top: 0;
   width: max(60px, calc((var(--sel-r) * var(--cam-z) + 10) * 2px));
   height: max(60px, calc((var(--sel-r) * var(--cam-z) + 10) * 2px));
+  transform: translate(calc(var(--cam-x) + var(--sel-x) * var(--cam-z) * 1px), calc(var(--cam-y) + var(--sel-y) * var(--cam-z) * 1px)) translate(-50%, -50%);
+  transition: --sel-x 0.45s var(--ease-out), --sel-y 0.45s var(--ease-out), --sel-r 0.45s var(--ease-out);
+  pointer-events: none;
+}
+.sm-sel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
   border: 1.5px solid rgba(255, 255, 255, 0.75);
   border-radius: 50%;
   box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.06);
-  transform: translate(calc(var(--cam-x) + var(--sel-x) * var(--cam-z) * 1px), calc(var(--cam-y) + var(--sel-y) * var(--cam-z) * 1px)) translate(-50%, -50%);
-  transition: --sel-x 0.45s var(--ease-out), --sel-y 0.45s var(--ease-out), --sel-r 0.45s var(--ease-out);
   animation: sm-sel 2.4s ease-in-out infinite;
-  pointer-events: none;
 }
-@keyframes sm-sel { 50% { scale: 1.08; } }
+@keyframes sm-sel { 50% { transform: scale(1.08); } }
 
 .sm-zoom {
   position: absolute;
@@ -172,11 +181,11 @@ div.sm-star { pointer-events: none; }
   line-height: 1;
 }
 .sm-zoom button + button { border-top: 1px solid rgba(255, 255, 255, 0.1); }
-.sm-zoom button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
-.sm-zoom button:disabled { color: rgba(238, 240, 255, 0.3); cursor: default; }
+.sm-zoom button:hover:not([aria-disabled='true']) { background: rgba(255, 255, 255, 0.06); }
+.sm-zoom button[aria-disabled='true'] { color: rgba(238, 240, 255, 0.3); cursor: default; }
 .sm-zoom button:focus-visible { outline-offset: -4px; border-radius: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   .sm, .sm-con, .sm-lines, .sm-glow, .sm-sel { transition: none; }
-  .sm-sel { animation: none; }
+  .sm-sel::before { animation: none; }
 }

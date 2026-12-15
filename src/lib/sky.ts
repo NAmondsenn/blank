@@ -138,6 +138,126 @@ export function placeLabels(items: readonly LabelItem[], opts: LabelOptions): Ma
   return placed
 }
 
+// ---------- a map's labels and constellation names ----------
+
+/** How far a label keeps from a star's centre, in the plane: just outside its mark, as the mockups place them. */
+export const LABEL_R: Record<Stage, number> = { new: 36, shining: 26, cooling: 22, giant: 38, dying: 60, nova: 88, remnant: 46 }
+
+/** The bright middle of each mark, in the plane: other stars' labels keep off it, and a tap there picks the star. */
+export const CORE_R: Record<Stage, number> = { new: 16, shining: 10, cooling: 9, giant: 26, dying: 32, nova: 28, remnant: 24 }
+
+/** The radius in pixels of the ring round a picked star; skymap.css draws it the same (.sm-sel). */
+export const ringPx = (stage: Stage, z: number) => Math.max(30, LABEL_R[stage] * z + 10)
+
+/** Type sizes in pixels: a star's name and countdown, a constellation's code and name, and the widths they may take. */
+export type LabelType = {
+  name: number; nameLine: number; sub: number; subLine: number; maxW: number
+  code: number; codeLine: number; full: number; fullLine: number; tagW: number
+}
+/** A text's width in pixels at a weight and size. */
+export type Measure = (text: string, weight: number, size: number) => number
+export type LabelMode = 'all' | 'urgent' | 'focus' | 'none'
+/** A star's label: its side, its box in the plane, its width in pixels, how many lines its name takes, its countdown. */
+export type StarLabel = { side: LabelSide; box: Box; w: number; lines: number; sub: string }
+/** A constellation's name: its bottom left in the plane, its width in pixels, and the colour it is written in. */
+export type SkyName = { id: number; x: number; y: number; w: number; code: string; name: string; colour: string }
+
+const NAME_MIN_W = 40
+
+type LabelStar = { id: number; subjectId: number; name: string; x: number; y: number; star: StarState }
+type LabelSubject = { id: number; code: string; name: string; colour: string; sky: { cx: number; cy: number; r: number } | null }
+
+/** What a map writes for a camera: each constellation's name just above and left of its stars (its region while it has
+ * none), cut short to the room on screen rather than left out, and never two overlapping; then the stars' labels (the
+ * mode says which, the picked star's always), clear of the names, of every star's bright middle as urgency allows, of
+ * the ring round the picked star and of the `avoid` boxes (screen pixels, such as a zoom control), inside the open sky
+ * (the screen less the inset). With a focus, only that constellation is named. */
+export function skyLabels(input: {
+  stars: readonly LabelStar[]
+  subjects: readonly LabelSubject[]
+  focus: number | null
+  selected: number | null
+  mode: LabelMode
+  cam: Camera
+  view: Size
+  inset?: Inset
+  type: LabelType
+  measure: Measure
+  now: number
+  avoid?: readonly Box[]
+}): { labels: Map<number, StarLabel>; names: SkyName[] } {
+  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [] } = input
+  const labels = new Map<number, StarLabel>()
+  const names: SkyName[] = []
+  if (mode === 'none') return { labels, names }
+  const z = cam.z
+  const shown = (subjectId: number) => focus == null || subjectId === focus
+  const free = { left: inset.left, top: inset.top, right: view.w - inset.right, bottom: view.h - inset.bottom }
+  const obstacles: (Box & { stage?: Stage })[] = avoid.map(b => ({ x: (b.x - cam.tx) / z, y: (b.y - cam.ty) / z, w: b.w / z, h: b.h / z }))
+
+  const nameBoxes: Box[] = []
+  for (const sub of subjects) {
+    if (!shown(sub.id)) continue
+    const own = stars.filter(s => s.subjectId === sub.id)
+    let left: number
+    let top: number
+    if (own.length) {
+      left = Math.min(...own.map(s => s.x - LABEL_R[s.star.stage]))
+      top = Math.min(...own.map(s => s.y - LABEL_R[s.star.stage]))
+    } else if (sub.sky && sub.sky.r) {
+      left = sub.sky.cx - sub.sky.r * 0.6
+      top = sub.sky.cy - sub.sky.r * 0.6
+    } else continue
+    const h = type.codeLine + (sub.name ? type.fullLine : 0)
+    const y = top - 6 / z
+    const sx = cam.tx + left * z
+    const sy = cam.ty + y * z
+    if (sx < free.left - 4 || sy - h < free.top || sy > free.bottom) continue
+    const natural = Math.ceil(Math.max(measure(sub.code, 700, type.code), sub.name ? measure(sub.name, 500, type.full) : 0)) + 4
+    const room = free.right - sx - 4
+    if (room < Math.min(NAME_MIN_W, natural)) continue // too little room to read even the start of it
+    const w = Math.min(type.tagW, room, natural)
+    const box = { x: left, y: y - h / z, w: w / z, h: h / z }
+    if (nameBoxes.some(o => hits(o, box)) || obstacles.some(o => hits(o, box))) continue
+    nameBoxes.push(box)
+    names.push({ id: sub.id, x: left, y, w, code: sub.code, name: sub.name, colour: readableColour(sub.colour) })
+  }
+  obstacles.push(...nameBoxes)
+
+  const items: (LabelItem & { lines: number; sub: string })[] = []
+  for (const s of stars) {
+    const stage = s.star.stage
+    if (shown(s.subjectId)) {
+      // The picked star's ring is kept clear by every label; any other star's middle by labels as urgent or less.
+      if (s.id === selected) {
+        const c = ringPx(stage, z) / z
+        obstacles.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c })
+      } else {
+        const c = Math.max(CORE_R[stage], 6 / z)
+        obstacles.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c, stage })
+      }
+    }
+    const named = s.id === selected || (shown(s.subjectId) && (mode === 'urgent' ? stage === 'dying' || stage === 'nova' : mode === 'all' || focus != null))
+    if (!named) continue
+    const sub = stage === 'dying' || stage === 'nova' ? countdownText(s.star, now, { short: true }) : ''
+    const nameW = measure(s.name, 600, type.name)
+    const lines = nameW > type.maxW ? 2 : 1
+    const w = Math.ceil(Math.min(type.maxW, Math.max(nameW, sub ? measure(sub, 500, type.sub) : 0))) + 4
+    const h = lines * type.nameLine + (sub ? type.subLine : 0)
+    // The picked star's label keeps outside its ring, even as the ring swells by 8%.
+    const r = s.id === selected ? (ringPx(stage, z) + 6) / z : LABEL_R[stage]
+    const tie = stage === 'dying' || stage === 'giant' || stage === 'nova' ? soonest(s.star) : 0
+    items.push({ id: s.id, x: s.x, y: s.y, r, w, h, stage, tie, lines, sub })
+  }
+  const bounds = { x: (free.left - cam.tx) / z, y: (free.top - cam.ty) / z, w: (free.right - free.left) / z, h: (free.bottom - free.top) / z }
+  const result = placeLabels(items, { z, selected, gap: 4, space: 6, obstacles, bounds })
+  for (const it of items) {
+    const p = result.get(it.id)
+    if (p) labels.set(it.id, { side: p.side, box: p.box, w: it.w, lines: it.lines, sub: it.sub })
+  }
+  return { labels, names }
+}
+
 // ---------- the camera ----------
 
 /** The camera that shows every point as large as it can, centred in the screen less the inset (where the page's own
@@ -184,6 +304,67 @@ export function clampPan(cam: Camera, view: Size, inset: Inset = NO_INSET): Came
   return { tx: x === px ? cam.tx : cx - x * cam.z, ty: y === py ? cam.ty : cy - y * cam.z, z: cam.z }
 }
 
+export type CameraMode = 'fit-all' | 'fit-focus' | 'fixed'
+
+/** Where a map's camera goes. fixed: the whole plane. fit-all: every star, whatever is in focus, so bringing a
+ * constellation forward dims the others where they are. fit-focus: the focused stars, no closer than focusZoom times
+ * the whole sky's zoom, so the constellations round it stay in view (ruling R20), and showing sky rather than the empty
+ * space past its edge; without focus stars, every star. */
+export function cameraTarget(mode: CameraMode, all: readonly Point[], focus: readonly Point[], view: Size, inset?: Inset,
+  opts: { margin?: number; maxZ?: number; focusZoom?: number } = {}): Camera {
+  if (mode === 'fixed') return frame([], view, inset)
+  const whole = frame(all, view, inset, { margin: opts.margin, maxZ: opts.maxZ })
+  if (mode === 'fit-all' || !focus.length) return whole
+  const cap = opts.focusZoom ? opts.focusZoom * whole.z : Infinity
+  const cam = frame(focus, view, inset, { margin: opts.margin, maxZ: Math.min(opts.maxZ ?? Infinity, cap) })
+  return keepInSky(cam, all, view, inset ?? NO_INSET, opts.margin ?? 0)
+}
+
+/** The camera slid, along each side, as little as needed for the screen (less the inset) to show the sky's stars (and
+ * the margin round them) rather than the empty space past them; where the whole sky fits that way, it sits in the
+ * middle. What was framed stays in view, as it lies within the sky. */
+function keepInSky(cam: Camera, all: readonly Point[], view: Size, inset: Inset, margin: number): Camera {
+  if (!all.length) return cam
+  const m = margin / cam.z
+  const fit = (lo: number, hi: number, start: number, end: number, t: number) => {
+    // [lo, hi]: the sky along this side, in the plane; [start, end]: the open screen, in pixels; t: tx or ty.
+    const from = (start - t) / cam.z
+    const to = (end - t) / cam.z
+    if (hi - lo < to - from) return (start + end) / 2 - ((lo + hi) / 2) * cam.z
+    if (from < lo) return start - lo * cam.z
+    if (to > hi) return end - hi * cam.z
+    return t
+  }
+  const xs = all.map(p => p.x)
+  const ys = all.map(p => p.y)
+  return {
+    tx: fit(Math.min(...xs) - m, Math.max(...xs) + m, inset.left, view.w - inset.right, cam.tx),
+    ty: fit(Math.min(...ys) - m, Math.max(...ys) + m, inset.top, view.h - inset.bottom, cam.ty),
+    z: cam.z,
+  }
+}
+
+export type Direction = 'up' | 'down' | 'left' | 'right'
+const AHEAD: Record<Direction, Point> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }
+
+/** The star an arrow key moves to from star `from`: of those that way, the one nearest along the arrow with any
+ * sideways distance counting double, so the straightest wins a tie. null when there is none that way. */
+export function nearestInDirection(stars: readonly { id: number; x: number; y: number }[], from: number, dir: Direction): number | null {
+  const start = stars.find(s => s.id === from)
+  if (!start) return null
+  const d = AHEAD[dir]
+  let best: { id: number; score: number } | null = null
+  for (const s of stars) {
+    const vx = s.x - start.x
+    const vy = s.y - start.y
+    const along = vx * d.x + vy * d.y
+    if (s.id === from || along <= 0) continue
+    const score = along + 2 * Math.abs(vx * d.y - vy * d.x)
+    if (!best || score < best.score) best = { id: s.id, score }
+  }
+  return best ? best.id : null
+}
+
 // ---------- words ----------
 
 const STAGE_NAME: Record<Stage, string> = {
@@ -225,23 +406,33 @@ export function agoText(at: number, now: number): string {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** Time a bright star has left, as the mockup says it: "about 3 more weeks", "about one more day". */
+function aboutMore(days: number): string {
+  if (days < 1) return 'less than a day'
+  if (days < 1.5) return 'about one more day'
+  if (days < 13.5) return `about ${Math.round(days)} more days`
+  if (days < 52.5) return `about ${Math.round(days / 7)} more weeks`
+  return `about ${Math.round(days / 30)} more months`
+}
+
 function inDays(n: number, short: boolean) {
   if (n <= 0) return 'today'
   if (n === 1) return 'tomorrow'
   return short && n < 13.5 ? `in ${n} days` : `in ${aboutDays(n)}`
 }
 
-/** A star's countdown. As the card says it: "Goes supernova in about 2 days", "Bright for about 3 weeks". short, as a
- * label or a screen reader says it: "goes supernova in 2 days", and nothing for a star not lit yet. */
+/** A star's countdown. As the card says it, the mockup's lines: "Goes supernova in about 2 days", "Bright for about 3
+ * more weeks". short, as a label or a screen reader says it: "goes supernova in 2 days", nothing for one not lit yet. */
 export function countdownText(star: StarState, now: number, opts: { short?: boolean } = {}): string {
   const short = opts.short === true
   const say = (text: string) => (short ? text : cap(text))
   switch (star.stage) {
     case 'new':
-      return short ? '' : 'Test it once to light it'
+      return short ? '' : 'Not lit yet. Test it once to light it.'
     case 'shining':
+      return say(`bright for ${aboutMore(star.brightFor ?? 0)}`)
     case 'cooling':
-      return say(`bright for ${aboutDays(star.brightFor ?? 0)}`)
+      return short ? `bright for ${aboutMore(star.brightFor ?? 0)}` : `Starting to cool. Bright for ${aboutMore(star.brightFor ?? 0)}`
     case 'giant':
       return short ? `goes supernova ${inDays(star.daysLeft ?? 0, true)}` : `Swelling. Goes supernova ${inDays(star.daysLeft ?? 0, false)}`
     case 'dying':
@@ -249,7 +440,7 @@ export function countdownText(star: StarState, now: number, opts: { short?: bool
     case 'nova':
       return say(`went supernova ${agoText(star.novaAt ?? now, now)}`)
     case 'remnant':
-      return short ? `exploded ${agoText(star.novaAt ?? now, now)}` : `Exploded ${agoText(star.novaAt ?? now, now)}. Reignite it any time.`
+      return short ? `went supernova ${agoText(star.novaAt ?? now, now)}` : `Went supernova ${agoText(star.novaAt ?? now, now)}. Fading.`
   }
 }
 
@@ -265,11 +456,11 @@ export function examText(date: string | null, now: number): string {
   return `Exam in ${d} days, ${day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}`
 }
 
-/** "28 stars in 3 constellations". */
-export function skyCountText(stars: number, constellations: number): string {
-  if (!stars) return 'No stars yet'
+/** "28 topics in 3 constellations", as the mockup counts the sky. */
+export function skyCountText(topics: number, constellations: number): string {
+  if (!topics) return 'No topics yet'
   const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
-  return `${many(stars, 'star', 'stars')} in ${many(constellations, 'constellation', 'constellations')}`
+  return `${many(topics, 'topic', 'topics')} in ${many(constellations, 'constellation', 'constellations')}`
 }
 
 /** A star button's name for a screen reader: "Bellman-Ford, dying, goes supernova in 2 days". */

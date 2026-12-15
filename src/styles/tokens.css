@@ -12,7 +12,7 @@
   --panel-line: rgba(255, 255, 255, 0.1);
   --glass: rgba(12, 14, 40, 0.55);
   --glass-line: rgba(255, 255, 255, 0.12);
-  --card: linear-gradient(180deg, rgba(24, 28, 70, 0.72), rgba(14, 16, 44, 0.72));
+  --card-bg: linear-gradient(180deg, rgba(24, 28, 70, 0.72), rgba(14, 16, 44, 0.72));
   --card-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 30px 60px -20px rgba(0, 0, 0, 0.6);
   --pill: #fff;
   --pill-ink: #0b0d2a;
@@ -71,6 +71,19 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* ---------- shared controls ---------- */
 

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
+  cameraTarget, nearestInDirection, skyLabels,
 } from '../src/lib/sky.ts'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 
@@ -28,6 +29,7 @@ function seeded(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+const near = (actual, expected, eps) => assert.ok(Math.abs(actual - expected) < eps, `${actual} is not close to ${expected}`)
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 const inside = (a, b) => a.x >= b.x - 1e-9 && a.y >= b.y - 1e-9 && a.x + a.w <= b.x + b.w + 1e-9 && a.y + a.h <= b.y + b.h + 1e-9
 
@@ -189,6 +191,103 @@ test('across thousands of crowded skies no two labels overlap, none covers an ob
   }
 })
 
+// ---------- a map's labels and constellation names ----------
+
+// Text as wide as half its size per character, so widths can be worked out by hand.
+const measureFake = (text, _weight, size) => text.length * size * 0.5
+const TYPE = { name: 14, nameLine: 17, sub: 12, subLine: 15, maxW: 190, code: 15, codeLine: 19, full: 12.5, fullLine: 16, tagW: 260 }
+const subject = (id, code, name, over = {}) => ({ id, code, name, colour: '#45e6cf', examDate: null, gone: false, sky: { cx: 470, cy: 560, r: 330 }, ...over })
+const placed = (id, subjectId, x, y, stage, over = {}) => ({ id, subjectId, name: `Star ${id}`, x, y, star: state(stage, over), pointCount: 4, rounds: 1 })
+const layoutOf = (over = {}) => skyLabels({
+  stars: [], subjects: [], focus: null, selected: null, mode: 'all', cam: { tx: 0, ty: 0, z: 1 }, view: { w: 1600, h: 1000 },
+  type: TYPE, measure: measureFake, now: NOW, ...over,
+})
+
+test("a constellation's name sits just above and left of its stars, in its colour made readable", () => {
+  // Left of the giant's mark (200 - 38) and above the shining star's (330 - 26), 6 px clear.
+  const { names } = layoutOf({ subjects: [subject(1, 'CSC2032', 'Algorithms')], stars: [placed(11, 1, 300, 330, 'shining'), placed(12, 1, 200, 470, 'giant')] })
+  // 'Algorithms' at 12.5 px is the wider line: 62.5, then 4 to spare.
+  assert.deepEqual(names, [{ id: 1, x: 162, y: 298, w: 67, code: 'CSC2032', name: 'Algorithms', colour: '#45e6cf' }])
+  const dark = layoutOf({ subjects: [subject(1, 'CSC2032', 'Algorithms', { colour: '#1a237e' })], stars: [placed(11, 1, 300, 330, 'shining')] })
+  assert.notEqual(dark.names[0].colour, '#1a237e')
+})
+
+test("an empty constellation's name sits at its region", () => {
+  const { names } = layoutOf({ subjects: [subject(2, 'CSC2031', '', { sky: { cx: 1180, cy: 300, r: 280 } })] })
+  assert.equal(names.length, 1)
+  assert.equal(names[0].x, 1180 - 168)
+  assert.equal(names[0].y, 300 - 168 - 6)
+})
+
+test('while one constellation is in focus only its name shows, and only its stars are named', () => {
+  const stars = [placed(11, 1, 300, 330, 'shining'), placed(21, 2, 1100, 300, 'shining')]
+  const { names, labels } = layoutOf({ subjects: [subject(1, 'A', ''), subject(2, 'B', '', { sky: { cx: 1180, cy: 300, r: 280 } })], stars, focus: 2 })
+  assert.deepEqual(names.map(n => n.id), [2])
+  assert.deepEqual([...labels.keys()], [21])
+})
+
+test('a name that would sit under the page\'s panels is left out', () => {
+  const args = { subjects: [subject(1, 'CSC2032', 'Algorithms')], stars: [placed(11, 1, 300, 330, 'shining')] }
+  assert.equal(layoutOf(args).names.length, 1)
+  assert.equal(layoutOf({ ...args, inset: { top: 320, right: 0, bottom: 0, left: 0 } }).names.length, 0)
+})
+
+test('a long name is cut short to the room it has, never dropped; with almost no room it waits', () => {
+  const code = 'Introduction to the Philosophy of Mind and Language' // no module code: all of it is the code
+  const wide = layoutOf({ subjects: [subject(1, code, '')], stars: [placed(11, 1, 400, 400, 'shining')] })
+  assert.equal(wide.names[0].w, 260) // the cap
+  assert.equal(wide.names[0].code, code)
+  const edge = layoutOf({ subjects: [subject(1, code, '')], stars: [placed(11, 1, 1500, 400, 'shining')] })
+  assert.equal(edge.names[0].w, 1600 - (1500 - 26) - 4) // the room left to the screen's edge: 122
+  const none = layoutOf({ subjects: [subject(1, code, '')], stars: [placed(11, 1, 1590, 400, 'shining')] })
+  assert.equal(none.names.length, 0)
+})
+
+test('two constellation names never overlap: the later waits', () => {
+  const stars = [placed(11, 1, 300, 330, 'shining'), placed(21, 2, 320, 340, 'shining')]
+  const { names } = layoutOf({ subjects: [subject(1, 'CSC2032', 'Algorithms'), subject(2, 'CSC2031', 'Security')], stars })
+  assert.deepEqual(names.map(n => n.id), [1])
+})
+
+test("stars' labels keep clear of constellation names and of the boxes they are told to avoid", () => {
+  // The name of constellation 2 sits right where star 11's label would go below it.
+  const stars = [placed(11, 1, 300, 300, 'shining'), placed(21, 2, 300, 400, 'shining')]
+  const { names, labels } = layoutOf({ subjects: [subject(1, 'A', ''), subject(2, 'CSC2031', 'Security')], stars })
+  const name = names.find(n => n.id === 2)
+  const nameBox = { x: name.x, y: name.y - TYPE.codeLine - TYPE.fullLine, w: name.w, h: TYPE.codeLine + TYPE.fullLine }
+  assert.ok(!overlaps(labels.get(11).box, nameBox), 'label 11 covers the name')
+  assert.notEqual(labels.get(11).side, 'below')
+  // A zoom control on screen right where star 31's label would go below it: the label goes elsewhere.
+  const solo = [placed(31, 1, 800, 500, 'shining')]
+  assert.equal(layoutOf({ subjects: [subject(1, 'A', '')], stars: solo }).labels.get(31).side, 'below')
+  const avoid = [{ x: 760, y: 520, w: 80, h: 60 }]
+  const moved = layoutOf({ subjects: [subject(1, 'A', '')], stars: solo, avoid }).labels.get(31)
+  assert.notEqual(moved.side, 'below')
+  assert.ok(!overlaps(moved.box, avoid[0]))
+})
+
+test('labels: none names nothing; urgent names only dying stars and supernovas, and the picked star', () => {
+  const stars = [placed(1, 1, 300, 300, 'shining'), placed(2, 1, 700, 300, 'dying', { daysLeft: 2, life: 0.1 }),
+    placed(3, 1, 1100, 300, 'nova', { novaAt: NOW - 3 * HOUR }), placed(4, 1, 300, 700, 'cooling', { brightFor: 3 })]
+  const subjects = [subject(1, 'A', '')]
+  const none = layoutOf({ stars, subjects, mode: 'none' })
+  assert.equal(none.labels.size + none.names.length, 0)
+  assert.deepEqual([...layoutOf({ stars, subjects, mode: 'urgent' }).labels.keys()].sort(), [2, 3])
+  assert.deepEqual([...layoutOf({ stars, subjects, mode: 'urgent', selected: 4 }).labels.keys()].sort(), [2, 3, 4])
+  // Dying stars and supernovas carry their countdown under the name.
+  const urgent = layoutOf({ stars, subjects, mode: 'urgent' })
+  assert.equal(urgent.labels.get(2).sub, 'goes supernova in 2 days')
+  assert.equal(urgent.labels.get(3).sub, 'went supernova today')
+  assert.equal(layoutOf({ stars, subjects }).labels.get(1).sub, '')
+})
+
+test("the picked star's label keeps clear of the ring round it, even as it swells", () => {
+  // At zoom 1 a shining star's ring is 26 + 10 = 36 px; the label keeps 6 more, then its 4 px gap: 330 + 46.
+  const { labels } = layoutOf({ subjects: [subject(1, 'A', '')], stars: [placed(11, 1, 300, 330, 'shining')], selected: 11 })
+  assert.equal(labels.get(11).side, 'below')
+  assert.equal(labels.get(11).box.y, 376)
+})
+
 // ---------- the camera ----------
 
 test('frame fits two stars edge to edge on the tighter side and centres them on the other', () => {
@@ -246,6 +345,60 @@ test('panning stops with the edge of the plane in the middle of the view', () =>
   assert.deepEqual(clampPan({ tx: -100, ty: -50, z: 1 }, { w: 1000, h: 500 }), { tx: -100, ty: -50, z: 1 })
 })
 
+test('where the camera goes: fit-all frames every star whatever the focus, fixed the whole plane', () => {
+  const all = [{ x: 200, y: 300 }, { x: 1400, y: 800 }]
+  const focus = [{ x: 200, y: 300 }, { x: 400, y: 420 }]
+  const view = { w: 390, h: 600 }
+  // Every star: 1200 x 500 in 350 x 560 after a 20 px margin each side, so 350 / 1200 = 0.2917, centred.
+  const whole = cameraTarget('fit-all', all, focus, view, undefined, { margin: 20 })
+  near(whole.z, 350 / 1200, 1e-9)
+  near(whole.tx, 195 - 800 * whole.z, 1e-9)
+  near(whole.ty, 300 - 550 * whole.z, 1e-9)
+  const plane = cameraTarget('fixed', all, focus, view)
+  near(plane.z, 0.24375, 1e-9) // 390 / 1600
+  near(plane.tx, 0, 1e-9)
+  near(plane.ty, 178.125, 1e-9)
+})
+
+test('fit-focus frames the focused stars, no closer than its cap times the whole sky (ruling R20)', () => {
+  const all = [{ x: 200, y: 300 }, { x: 1400, y: 800 }]
+  const focus = [{ x: 200, y: 300 }, { x: 400, y: 420 }]
+  const view = { w: 390, h: 600 }
+  const capped = cameraTarget('fit-focus', all, focus, view, undefined, { margin: 20, focusZoom: 1.5 })
+  near(capped.z, 1.5 * (350 / 1200), 1e-9) // 0.4375: the neighbours stay partly in view
+  const free = cameraTarget('fit-focus', all, focus, view, undefined, { margin: 20 })
+  near(free.z, 350 / 200, 1e-9) // uncapped it fills the screen: 1.75
+  near(cameraTarget('fit-focus', all, focus, view, undefined, { margin: 20, maxZ: 1.1 }).z, 1.1, 1e-9)
+  const none = cameraTarget('fit-focus', all, [], view, undefined, { margin: 20, focusZoom: 1.5 })
+  near(none.z, 350 / 1200, 1e-9) // no focus: the whole sky
+})
+
+test('fit-focus shows the sky round the focus rather than empty space past its edge', () => {
+  const all = [{ x: 200, y: 300 }, { x: 1400, y: 800 }]
+  const view = { w: 390, h: 600 }
+  // A constellation at the sky's left edge: centred, the screen would show 300 units of nothing to its left. Instead
+  // the sky's edge (its first star, 20 px in) meets the screen's, and the rest of the screen shows the neighbours.
+  const edge = cameraTarget('fit-focus', all, [{ x: 200, y: 300 }, { x: 400, y: 420 }], view, undefined, { margin: 20, focusZoom: 1.5 })
+  near(edge.tx + 200 * edge.z, 20, 1e-9)
+  // Up and down the whole sky fits, so it sits in the middle: its middle (y 550) at the screen's (300).
+  near(edge.ty + 550 * edge.z, 300, 1e-9)
+  // A constellation in the middle of a sky wider than the screen stays centred.
+  const wide = [{ x: 0, y: 300 }, { x: 1600, y: 800 }]
+  const mid = cameraTarget('fit-focus', wide, [{ x: 700, y: 500 }, { x: 900, y: 600 }], view, undefined, { margin: 20, focusZoom: 1.5 })
+  near(mid.tx + 800 * mid.z, 195, 1e-9)
+})
+
+test('arrow keys go to the nearest star that way, the straightest first', () => {
+  const stars = [[1, 500, 500], [2, 600, 500], [3, 560, 420], [4, 400, 520], [5, 520, 640], [6, 900, 510]].map(([id, x, y]) => ({ id, x, y }))
+  // 2 and 3 are both 100 away from 1, but 2 is straight to the right.
+  assert.equal(nearestInDirection(stars, 1, 'right'), 2)
+  assert.equal(nearestInDirection(stars, 1, 'left'), 4)
+  assert.equal(nearestInDirection(stars, 1, 'up'), 3)
+  assert.equal(nearestInDirection(stars, 1, 'down'), 5)
+  assert.equal(nearestInDirection(stars, 6, 'right'), null)
+  assert.equal(nearestInDirection(stars, 99, 'right'), null)
+})
+
 // ---------- words ----------
 
 test('each stage has its name, and the verb that heals it', () => {
@@ -278,12 +431,15 @@ test('how long ago, by the calendar', () => {
   for (const [at, words] of rows) assert.equal(agoText(at, NOW), words)
 })
 
-test("a star's countdown, as the card says it and as a label says it", () => {
+test("a star's countdown, as the card says it (the mockup's lines) and as a label says it", () => {
   const rows = [
-    [state('new'), 'Test it once to light it', ''],
-    [state('shining', { life: 0.9, brightFor: 20.6, daysLeft: 25 }), 'Bright for about 3 weeks', 'bright for about 3 weeks'],
-    [state('cooling', { life: 0.6, brightFor: 1.2, daysLeft: 12 }), 'Bright for about a day', 'bright for about a day'],
-    [state('cooling', { life: 0.52, brightFor: 0.4, daysLeft: 10 }), 'Bright for less than a day', 'bright for less than a day'],
+    [state('new'), 'Not lit yet. Test it once to light it.', ''],
+    [state('shining', { life: 0.9, brightFor: 20.6, daysLeft: 25 }), 'Bright for about 3 more weeks', 'bright for about 3 more weeks'],
+    [state('shining', { life: 0.8, brightFor: 13.6, daysLeft: 30 }), 'Bright for about 2 more weeks', 'bright for about 2 more weeks'],
+    [state('shining', { life: 0.95, brightFor: 60, daysLeft: 90, lifeDays: 130 }), 'Bright for about 2 more months', 'bright for about 2 more months'],
+    [state('cooling', { life: 0.6, brightFor: 2.2, daysLeft: 12 }), 'Starting to cool. Bright for about 2 more days', 'bright for about 2 more days'],
+    [state('cooling', { life: 0.55, brightFor: 1.2, daysLeft: 11 }), 'Starting to cool. Bright for about one more day', 'bright for about one more day'],
+    [state('cooling', { life: 0.52, brightFor: 0.4, daysLeft: 10 }), 'Starting to cool. Bright for less than a day', 'bright for less than a day'],
     [state('giant', { life: 0.4, brightFor: 0, daysLeft: 9 }), 'Swelling. Goes supernova in about 9 days', 'goes supernova in 9 days'],
     [state('dying', { life: 0.1, brightFor: 0, daysLeft: 2 }), 'Goes supernova in about 2 days', 'goes supernova in 2 days'],
     [state('dying', { life: 0.05, brightFor: 0, daysLeft: 1 }), 'Goes supernova tomorrow', 'goes supernova tomorrow'],
@@ -291,8 +447,8 @@ test("a star's countdown, as the card says it and as a label says it", () => {
     [state('dying', { life: 0.2, brightFor: 0, daysLeft: 15, lifeDays: 75 }), 'Goes supernova in about 2 weeks', 'goes supernova in about 2 weeks'],
     [state('nova', { novaAt: new Date(2026, 11, 15, 3).getTime() }), 'Went supernova today', 'went supernova today'],
     [state('nova', { novaAt: new Date(2026, 11, 14, 22).getTime() }), 'Went supernova yesterday', 'went supernova yesterday'],
-    [state('remnant', { novaAt: NOW - 9 * DAY, fade: 0.3 }), 'Exploded 9 days ago. Reignite it any time.', 'exploded 9 days ago'],
-    [state('remnant', { novaAt: NOW - 23 * DAY, fade: 1 }), 'Exploded 3 weeks ago. Reignite it any time.', 'exploded 3 weeks ago'],
+    [state('remnant', { novaAt: NOW - 9 * DAY, fade: 0.3 }), 'Went supernova 9 days ago. Fading.', 'went supernova 9 days ago'],
+    [state('remnant', { novaAt: NOW - 23 * DAY, fade: 1 }), 'Went supernova 3 weeks ago. Fading.', 'went supernova 3 weeks ago'],
   ]
   for (const [star, card, label] of rows) {
     assert.equal(countdownText(star, NOW), card, `${star.stage} card`)
@@ -303,7 +459,7 @@ test("a star's countdown, as the card says it and as a label says it", () => {
 test("a star button's name for a screen reader: the topic, its stage and its countdown", () => {
   assert.equal(starAriaLabel('Bellman-Ford', state('dying', { life: 0.1, daysLeft: 2 }), NOW), 'Bellman-Ford, dying, goes supernova in 2 days')
   assert.equal(starAriaLabel('Heaps', state('new'), NOW), 'Heaps, not lit yet')
-  assert.equal(starAriaLabel('Hashing', state('shining', { life: 0.9, brightFor: 9.6 }), NOW), 'Hashing, shining, bright for about 10 days')
+  assert.equal(starAriaLabel('Hashing', state('shining', { life: 0.9, brightFor: 9.6 }), NOW), 'Hashing, shining, bright for about 10 more days')
 })
 
 test("a constellation's next exam in words: today, tomorrow, or how many days and the day itself", () => {
@@ -313,10 +469,10 @@ test("a constellation's next exam in words: today, tomorrow, or how many days an
   assert.equal(examText(null, NOW), 'No exam in Tidal yet')
 })
 
-test("the sky's size in words", () => {
-  assert.equal(skyCountText(28, 3), '28 stars in 3 constellations')
-  assert.equal(skyCountText(1, 1), '1 star in 1 constellation')
-  assert.equal(skyCountText(0, 0), 'No stars yet')
+test("the sky's size in words, as the mockup counts it", () => {
+  assert.equal(skyCountText(28, 3), '28 topics in 3 constellations')
+  assert.equal(skyCountText(1, 1), '1 topic in 1 constellation')
+  assert.equal(skyCountText(0, 0), 'No topics yet')
 })
 
 test('a constellation counted as bright, in trouble, lost and not lit, in words without the empty parts', () => {
