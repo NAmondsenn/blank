@@ -511,6 +511,35 @@ test("Tidal's replies say where the timer is: moved on, the sitting is off and t
   assert.equal(tidal.studyOf(user.id).timer.active, true)
 })
 
+test('a timer paused by hand in Tidal is not counting, and is again once it runs; an idle pause the ping wakes still counts', async t => {
+  const { tidal, user, clock, timer, id, open, finish, actions } = await sitting(t)
+  // Tidal's own page acting on the timer, as the person would there (not a call from Blank).
+  const inTidal = action => tidal.timer(user.id, 'blank', { action })
+  const s = open()
+  timer.start(s, id)
+  assert.equal(await timer.activity(s, id), 'counting')
+  // Paused by hand: the activity Blank passes on does not wake it, so its reply shows it paused.
+  inTidal('pause')
+  clock.at += ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(s, id), 'off')
+  inTidal('resume')
+  clock.at += ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(s, id), 'counting', 'running again')
+  // Paused by Tidal for being idle: the activity itself wakes it, and that same reply shows it running.
+  Object.assign(tidal.studyOf(user.id).timer, { paused: true, idle: true, runningSince: null })
+  clock.at += ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(s, id), 'counting')
+  assert.equal(tidal.studyOf(user.id).timer.paused, false)
+  // Paused by hand at the finish: it says off, and the paused timer is still Blank's own, so its sitting stops it.
+  inTidal('pause')
+  clock.at += ACTIVITY_EVERY_MS
+  assert.equal(await timer.activity(s, id), 'off')
+  finish(s)
+  assert.equal(await timer.end(s, id, true), 'off')
+  assert.deepEqual(actions(), ['start', 'stop'])
+  assert.equal(tidal.studyOf(user.id).timer.active, false)
+})
+
 test('a start Tidal did not answer stays pending, and is tried again with the activity a minute on', async t => {
   const { tidal, clock, timer, id, open, finish, actions } = await sitting(t)
   const s = open()

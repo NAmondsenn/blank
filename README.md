@@ -109,10 +109,11 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A sitting owns the timer only
     when its own start was answered with Blank's timer running on that subject; one carried on is never its to stop.
   - `POST /api/sittings/:id/activity` answers `{ ok: true, tidal }`, `tidal` being `'pending'` (Tidal has not answered
-    yet), `'counting'` (the timer runs on the sitting's subject) or `'off'`. The page sends one at once after the start,
-    which waits for the start to settle, then one a minute at most while its clock counts. Tidal hears of it at most once
-    a minute (a start still unanswered is tried again instead), and its answer keeps `tidal` up to date: a timer moved to
-    another subject or app makes the sitting `'off'` and no longer its to stop.
+    yet), `'counting'` (the timer runs on the sitting's subject, not paused) or `'off'`. The page sends one at once after
+    the start, which waits for the start to settle, then one a minute at most while its clock counts. Tidal hears of it at
+    most once a minute (a start still unanswered is tried again instead), and its answer keeps `tidal` up to date: a timer
+    paused by hand in Tidal reads `'off'` until it runs again, and one moved to another subject or app makes the sitting
+    `'off'` and no longer its to stop.
   - `POST /api/sittings/:id/end` adds `tidal: 'counted' | 'off'`: counted when the sitting was last counting. Its one
     call to Tidal is the stop, when the sitting owns the timer, within two seconds. Finishing again gives the same answer
     and changes nothing, but tries a stop that failed again.

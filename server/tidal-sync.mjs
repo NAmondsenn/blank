@@ -12,8 +12,8 @@
 // The timer (openSittingTimer). Starting a sitting never waits for Tidal: it is 'pending' while Blank, in the background,
 // starts Tidal's timer on the topic's subject with the topic's name, unless the timer already runs live there. A sitting
 // owns the timer only when its own start was answered with Blank's timer running on that subject, and finishing stops
-// it only then. What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs on the
-// sitting's subject. Activity is passed on at most once a minute, and its answer keeps that up to date.
+// it only then. What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs, not
+// paused, on the sitting's subject. Activity is passed on at most once a minute, and its answer keeps that up to date.
 //
 // What Tidal sends is checked like anything a browser sends: a row that is not right is dropped with a log line (reasons
 // only, never a name or an id from Tidal) and the rest are used. Only Tidal saying the grant has ended signs anyone out
@@ -230,6 +230,15 @@ function timerOf(reply) {
   }
 }
 
+/**
+ * Whether Tidal's timer counts the sitting: running, not paused, on the sitting's subject. A pause made by hand stays
+ * until someone resumes it; an idle pause is ended by the activity Blank passes on, whose own answer then shows it running.
+ */
+const counts = (timer, subject) => timer.active && !timer.paused && timer.subject === subject
+
+/** Whether the timer is Blank's own on the subject, running or paused: the one a sitting that started it may stop. */
+const blanksOn = (timer, subject) => timer.active && timer.subject === subject && timer.source === 'blank'
+
 /** Keeps `promise` in `map` under `key` while it runs (one at a time per key), logging rather than throwing what it throws. */
 function track(map, key, promise) {
   const job = promise
@@ -286,14 +295,12 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
   }
 
   /**
-   * What Tidal's latest timer says of a sitting that goes on: counting while the timer runs on its subject. Once it is no
-   * longer Blank's timer running there, the sitting no longer has one of its own to stop.
+   * What Tidal's latest timer says of a sitting that goes on: counting while it counts the sitting (`counts`). Once it is
+   * no longer Blank's timer on that subject, the sitting no longer has one of its own to stop.
    */
   function heard(sittingId, accountId, subject, timer) {
-    const counting = timer.active && timer.subject === subject
-    const stillBlanks = counting && timer.source === 'blank' ? 1 : 0
     db.run(`update sittings set tidal = ?, tidal_started = case when ? = 1 then tidal_started else 0 end where id = ? and account_id = ? and ended is null`,
-      counting ? 'counting' : 'off', stillBlanks, sittingId, accountId)
+      counts(timer, subject) ? 'counting' : 'off', blanksOn(timer, subject) ? 1 : 0, sittingId, accountId)
   }
 
   /**
@@ -307,13 +314,13 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     let timer = await ask(accountId, grant, 'read the timer', () => client.timer(grant))
     if (!timer) return
     let owned = false
-    if (!(timer.active && !timer.paused && timer.subject === subject)) {
+    if (!counts(timer, subject)) {
       timer = await ask(accountId, grant, 'start the timer', () => client.timerAction(grant, { action: 'start', subjectId: subject, detail }))
       if (!timer) return
-      owned = timer.active && timer.subject === subject && timer.source === 'blank'
+      owned = blanksOn(timer, subject)
     }
     db.run(`update sittings set tidal = ?, tidal_started = ? where id = ? and account_id = ? and tidal = 'pending' and ended is null`,
-      timer.active && timer.subject === subject ? 'counting' : 'off', owned ? 1 : 0, sittingId, accountId)
+      counts(timer, subject) ? 'counting' : 'off', owned ? 1 : 0, sittingId, accountId)
   }
 
   /** The sitting's word while it goes on. */
