@@ -344,10 +344,11 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
       owned = blanksOn(timer, subject)
     }
     db.tx(() => {
-      if (owned) {
-        db.run('update sittings set tidal_started = 0 where account_id = ? and id != ? and tidal_started = 1', accountId, sittingId)
-        db.run('update sittings set tidal_started = 1 where id = ? and account_id = ?', sittingId, accountId)
-      }
+      // Ownership passes to this sitting only if it is still there (its star may have been deleted while the start was
+      // out), and only then leaves the account's other sittings, finished ones included: a newer start has replaced or
+      // resumed the timer they owned.
+      const taken = owned && db.run('update sittings set tidal_started = 1 where id = ? and account_id = ?', sittingId, accountId).changes > 0
+      if (taken) db.run('update sittings set tidal_started = 0 where account_id = ? and id != ? and tidal_started = 1', accountId, sittingId)
       settled(sittingId, accountId, counts(timer, subject) ? 'counting' : 'off')
     })
     if (owned && !isOpen(sittingId, accountId)) await stopIfOwned(sittingId, accountId)

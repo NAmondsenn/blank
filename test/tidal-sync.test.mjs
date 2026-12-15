@@ -659,6 +659,76 @@ test("a sitting asleep while another resumes the timer it started no longer owns
   assert.equal(tidal.studyOf(user.id).timer.active, false)
 })
 
+test("a newer sitting's start takes the timer from an old one whose stop failed, so the old one's Done again sends nothing", async t => {
+  const { tidal, user, db, clock, study, row, timer, id, open, finish, actions } = await sitting(t)
+  const owns = s => db.get('select tidal_started from sittings where id = ?', s).tidal_started
+  const other = tidal.addSubject(user.id, { name: 'CSC2031 Security' })
+  clock.at += STUDY_EVERY_MS
+  await study.refresh(id)
+  const otherTopic = addTopic(db, id, row(other.id).id, 'Hashing')
+  // X's own timer, and X's Done, whose stop fails: X has finished and still owns the timer, for a Done again to stop.
+  const x = open()
+  timer.start(x, id)
+  assert.equal(await timer.activity(x, id), 'counting')
+  tidal.fail = 500
+  finish(x)
+  assert.equal(await timer.end(x, id, true), 'counted')
+  tidal.fail = null
+  assert.equal(owns(x), 1)
+  // Y starts on the other subject: Tidal ends X's timer as it starts Y's, which Y owns, so X, finished as it is, does not.
+  const y = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, ?)', id, otherTopic, clock.at).lastInsertRowid)
+  timer.start(y, id)
+  assert.equal(await timer.activity(y, id), 'counting')
+  assert.deepEqual([owns(x), owns(y)], [0, 1])
+  const sent = actions().length
+  assert.equal(await timer.end(x, id, false), 'counted')
+  assert.equal(actions().length, sent, "X's Done again sends nothing")
+  assert.equal(tidal.studyOf(user.id).timer.active, true, "Y's timer runs on")
+  finish(y)
+  assert.equal(await timer.end(y, id, true), 'counted')
+  assert.equal(tidal.studyOf(user.id).timer.active, false)
+})
+
+test('a sitting deleted with its star while its start is out takes the timer from no one', async t => {
+  // Tidal's answer to a start can be held back until the test lets it go.
+  let hold = null
+  const { tidal, user, subject, db, row, timer, id, open, finish, actions } = await sitting(t, {
+    wrap: client => ({
+      ...client,
+      timerAction: async (grant, body) => {
+        const reply = await client.timerAction(grant, body)
+        if (body.action === 'start' && hold) {
+          hold.reached = true
+          await hold.promise
+        }
+        return reply
+      },
+    }),
+  })
+  const owns = s => db.get('select tidal_started from sittings where id = ?', s).tidal_started
+  // P owns the timer, which Tidal has paused for being idle.
+  const p = open()
+  timer.start(p, id)
+  assert.equal(await timer.activity(p, id), 'counting')
+  Object.assign(tidal.studyOf(user.id).timer, { paused: true, idle: true, runningSince: null })
+  // Q, on another star of the subject, starts: Tidal resumes P's timer, and Q's star is deleted before that answer lands.
+  const prim = addTopic(db, id, row(subject.id).id, 'Prim')
+  const q = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, ?)', id, prim, Date.now()).lastInsertRowid)
+  hold = { reached: false }
+  hold.promise = new Promise(resolve => (hold.release = resolve))
+  timer.start(q, id)
+  for (let i = 0; i < 300 && !hold.reached; i++) await sleep(10)
+  assert.ok(hold.reached, 'the start reached Tidal')
+  db.run('delete from topics where id = ?', prim)
+  hold.release()
+  assert.equal(await timer.activity(q, id), 'off', 'its settle is over, and it is gone')
+  assert.equal(owns(p), 1, 'P still owns the timer')
+  finish(p)
+  assert.equal(await timer.end(p, id, true), 'counted')
+  assert.deepEqual(actions(), ['start', 'start', 'stop'])
+  assert.equal(tidal.studyOf(user.id).timer.active, false, "P's Done stopped it")
+})
+
 test('a start Tidal answers with 404 (the subject is no longer there) is off, and is not tried again', async t => {
   const { tidal, user, subject, clock, timer, id, open, actions } = await sitting(t)
   tidal.deleteSubject(user.id, subject.id) // and Blank has not read that yet
