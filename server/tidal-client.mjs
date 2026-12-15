@@ -1,0 +1,80 @@
+// The only module that talks to Tidal: one function for each call Blank makes (section 13.3 of the accounts design, and
+// the two routes the Tidal plan adds for Blank). Every call resolves to { status, body } whatever Tidal answered, and
+// rejects only when Tidal could not be reached (a network error, a redirect or the timeout), so callers can tell
+// "Tidal said no" from "Tidal is down" and act on the first only. What comes back is checked by the caller, like
+// anything a browser sends.
+
+const REASONS = ['revoked', 'declined', 'deleted']
+// The largest reply read; anything bigger is not a reply Blank can use, and its body is left out.
+const MAX_REPLY = 2_000_000
+
+/** The reply's text, or null once it passes `limit` bytes (the rest is not read). */
+async function textOf(res, limit) {
+  if (Number(res.headers.get('content-length')) > limit) {
+    await res.body?.cancel()
+    return null
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length
+    if (size > limit) return null // leaving the loop early cancels the rest of the body
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/**
+ * @param {{ url: string, appKey: string, timeoutMs?: number, shortTimeoutMs?: number }} options `url` is Tidal over
+ *   127.0.0.1 (TIDAL_URL). Study and the timer use the short timeout: a page waits on them, and the stored copy or
+ *   carrying on without the timer is better than a slow page.
+ */
+export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 2_000 }) {
+  const base = String(url).replace(/\/+$/, '')
+
+  async function call(method, path, { grant, body, key = true, timeout = timeoutMs } = {}) {
+    const headers = {}
+    if (key) headers.Authorization = `Bearer ${appKey}`
+    if (grant !== undefined) headers['X-Tidal-Grant'] = grant
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const res = await fetch(base + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      // A redirect would carry the grant to wherever it points; Tidal's routes never redirect, so one is a failure.
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeout),
+    })
+    // A reply that is not JSON (a proxy's error page) is still a reply: its status counts, its body is null.
+    const text = await textOf(res, MAX_REPLY)
+    let parsed = null
+    try { parsed = text === null ? null : JSON.parse(text) } catch { /* not JSON */ }
+    return { status: res.status, body: parsed }
+  }
+
+  return {
+    /** Swaps the one-time code for the account and a grant. */
+    token: (code, codeVerifier) => call('POST', '/internal/connect/token', { body: { code, codeVerifier } }),
+    /** The account the grant belongs to (a waiting one included), or Tidal's refusal. */
+    account: grant => call('GET', '/internal/account', { grant }),
+    /** The accounts Tidal deleted in the last 90 days: { accounts: [{ id, deletedAt }] }. The key only, no grant. */
+    deletedAccounts: () => call('GET', '/internal/deleted-accounts'),
+    /** Whether Tidal offers Google. Public, so it sends no key. */
+    authOptions: () => call('GET', '/api/auth-options', { key: false }),
+    /** The account's subjects and exams: { subjects: [{ id, name, color }], exams: [...] }. */
+    study: grant => call('GET', '/internal/study/blank', { grant, timeout: shortTimeoutMs }),
+    /** The account's timer as Blank sees it. */
+    timer: grant => call('GET', '/internal/timer?app=blank', { grant, timeout: shortTimeoutMs }),
+    /** An action on the timer ({ action, subjectId?, detail? }). The app is always Blank: a body never names another. */
+    timerAction: (grant, body) => call('POST', '/internal/timer', { grant, body: { ...body, app: 'blank' }, timeout: shortTimeoutMs }),
+  }
+}
+
+/**
+ * Why Tidal ended a grant for good: 'revoked', 'declined' or 'deleted', or null. Only a 403 grant_ended with one of
+ * those reasons counts. Anything else (a 401 unknown_grant, a 403 pending, a 5xx, an odd reply) must leave sessions alone.
+ */
+export function refusalOf(reply) {
+  if (reply?.status !== 403 || reply.body?.error !== 'grant_ended') return null
+  return REASONS.includes(reply.body.reason) ? reply.body.reason : null
+}

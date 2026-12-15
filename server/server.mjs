@@ -1,10 +1,17 @@
-// Blank's server: JSON API, uploads and the built page. No packages, only Node's built-ins.
+// Blank's server: JSON API, uploads, signing in through Tidal and the built page. No packages, only Node's built-ins.
+// The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs.
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
 import { join, extname, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { readConfig } from './config.mjs'
 import { openDb } from './db.mjs'
+import { addressOf, rateLimit, sameOrigin, setCookie } from './http.mjs'
+import { tidalClient } from './tidal-client.mjs'
+import { openAccounts } from './accounts.mjs'
+import { SESSION_COOKIE, openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, googleOffer, within } from './auth.mjs'
+import { startDeletedSweep, startSampleSweep } from './deleted.mjs'
 import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
@@ -13,60 +20,48 @@ import { seedSample } from './seed.mjs'
 // Days and weeks are London's (Tonight's date, "this week", how far off an exam is).
 process.env.TZ ||= 'Europe/London'
 
-const PORT = Number(process.env.PORT || 8795)
-const HOST = process.env.HOST || '127.0.0.1'
-const DATA = resolve(process.env.BLANK_DATA || './data')
-const DIST = resolve(process.env.BLANK_DIST || './dist')
-const PREVIEW = process.env.BLANK_PREVIEW === '1'
+// A start that cannot work until someone changes something exits with 78 (EX_CONFIG), which a service unit can be told
+// not to retry.
+const EX_CONFIG = 78
+let config
+try {
+  config = readConfig(process.env)
+} catch (err) {
+  console.error(err.message)
+  process.exit(EX_CONFIG)
+}
+const PREVIEW = config.preview
+const DATA = config.dataDir
+const DIST = config.distDir
 const FILES = join(DATA, 'files')
-const COOKIE = 'blank_session'
-const SESSION_DAYS = 90
 const MAX_UPLOAD = 60 * 1024 * 1024
 const MAX_JSON = 4 * 1024 * 1024
+// The most sample accounts there may be at once: anyone can press the button, and each is about 80 kB of rows.
+const SAMPLE_MAX = 500
 
-mkdirSync(FILES, { recursive: true })
-const db = openDb(DATA)
+let db
+let flow
+try {
+  db = openDb(DATA)
+  mkdirSync(FILES, { recursive: true, mode: 0o700 })
+  flow = flowCookie(openFlowKey(DATA))
+} catch (err) {
+  console.error(`The data folder could not be opened (${err.code ?? err.message}); the server will not start.`)
+  process.exit(EX_CONFIG)
+}
+const client = tidalClient({ url: config.tidalUrl, appKey: config.appKey })
+const accounts = openAccounts(db, { adminId: config.adminId, client, filesDir: FILES, preview: PREVIEW })
+// 30 sign-in starts, and 30 sample accounts, in 15 minutes for each visitor.
+const startLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
+const sampleLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
+const authContext = { config, flow, limit: startLimit, client, accounts }
+const googleOffered = googleOffer({ client, enabled: Boolean(config.tidalUrl) })
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
 
 const now = () => Date.now()
-
-// ---------- sessions ----------
-
-function readCookie(req, name) {
-  const header = req.headers.cookie || ''
-  for (const part of header.split(';')) {
-    const [k, ...v] = part.trim().split('=')
-    if (k === name) return decodeURIComponent(v.join('='))
-  }
-  return null
-}
-
-function sessionCookie(token, maxAgeDays) {
-  const secure = process.env.BLANK_INSECURE_COOKIE === '1' ? '' : '; Secure'
-  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeDays * 86400}${secure}`
-}
-
-function currentAccount(req) {
-  const token = readCookie(req, COOKIE)
-  if (!token) return null
-  const row = db.get(`select a.*, s.last_used from login_sessions s join accounts a on a.id = s.account_id where s.token = ?`, token)
-  if (!row) return null
-  if (now() - row.last_used > SESSION_DAYS * 86_400_000) {
-    db.run('delete from login_sessions where token = ?', token)
-    return null
-  }
-  if (now() - row.last_used > 3_600_000) db.run('update login_sessions set last_used = ? where token = ?', now(), token)
-  return { id: row.id, username: row.username, displayName: row.display_name }
-}
-
-function startSession(res, accountId) {
-  const token = randomBytes(32).toString('base64url')
-  db.run('insert into login_sessions (token, account_id, created, last_used) values (?, ?, ?, ?)', token, accountId, now(), now())
-  res.setHeader('Set-Cookie', sessionCookie(token, SESSION_DAYS))
-}
 
 // ---------- helpers ----------
 
@@ -121,7 +116,7 @@ function sourceOut(s, full = true) {
   return { id: s.id, subjectId: s.subject_id, kind: s.kind, title: s.title, updated: s.updated, meta, ...(full ? { content } : {}) }
 }
 
-function topicOut(t, withHistory = false, h = topicHistory(db, t.id)) {
+function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.id)) {
   const points = JSON.parse(t.points)
   const base = {
     id: t.id, subjectId: t.subject_id, sourceId: t.source_id, sourceKind: t.source_kind, name: t.name,
@@ -166,25 +161,35 @@ const route = (method, pattern, handler, opts = {}) => {
   routes.push({ method, re, keys, handler, auth: opts.auth !== false })
 }
 
-route('GET', '/api/me', (req, res, { account }) => send(res, 200, { account, preview: PREVIEW }), { auth: false })
+// Who is signed in (type Me). A check with Tidal that is due is waited for (up to 5 seconds), so someone approved or
+// signed out in Tidal sees it now rather than a minute later. Works for a waiting account; never cached.
+route('GET', '/api/me', async (req, res) => {
+  const who = sessionFor(req, res, accounts)
+  if (who) await within(who.checked, 5000)
+  // Read again: the check may have changed the account or ended its sessions.
+  const live = who ? accounts.session(who.token) : null
+  send(res, 200, { account: live ? accounts.publicAccount(live.account) : null, tidalUrl: config.tidalPublicUrl, preview: PREVIEW })
+}, { auth: false })
 
-// The preview's one account, made and given the sample sky the first time anyone signs in.
-route('POST', '/api/preview/signin', (req, res) => {
-  if (!PREVIEW) throw new HttpError(404, 'Not found')
-  const id = db.tx(() => {
-    const a = db.get(`select id from accounts where username = 'nathaniel'`)
-    const accountId = a ? a.id : Number(db.run(`insert into accounts (username, display_name, created) values ('nathaniel', 'Nathaniel', ?)`, now()).lastInsertRowid)
-    if (!db.get('select id from subjects where account_id = ? limit 1', accountId)) seedSample(db, accountId, now())
-    return accountId
-  })
-  startSession(res, id)
+// Whether the sign-in card offers Google, as Tidal says.
+route('GET', '/api/auth-options', async (req, res) => send(res, 200, { google: await googleOffered() }), { auth: false })
+
+// Signs this device out, and only this one. Signed in or not, it ends with no cookie.
+route('POST', '/api/logout', (req, res) => {
+  accounts.endSession(sessionToken(req))
+  res.setHeader('Set-Cookie', setCookie(req, SESSION_COOKIE, '', { path: '/', maxAgeSecs: 0 }))
   send(res, 200, { ok: true })
 }, { auth: false })
 
-route('POST', '/api/signout', (req, res) => {
-  const token = readCookie(req, COOKIE)
-  if (token) db.run('delete from login_sessions where token = ?', token)
-  res.setHeader('Set-Cookie', sessionCookie('', 0))
+// The preview's sample: each press makes a new account with the sample sky and signs this browser in to it (any session
+// it had ends). Only in the preview; Tidal is never asked; the account and its files go a day later (deleted.mjs).
+route('POST', '/api/preview/sample', (req, res) => {
+  if (!PREVIEW) throw new HttpError(404, 'Not found')
+  if (accounts.sampleCount() >= SAMPLE_MAX) throw new HttpError(503, 'The sample is full right now. Try again later.')
+  if (!sampleLimit.take(addressOf(req), now())) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
+  accounts.endSession(sessionToken(req))
+  const token = accounts.startSample((id, at) => seedSample(db, id, at))
+  res.setHeader('Set-Cookie', sessionCookie(req, token))
   send(res, 200, { ok: true })
 }, { auth: false })
 
@@ -261,12 +266,23 @@ route('POST', '/api/uploads', async (req, res, { account, url }) => {
   const path = join(FILES, name)
   let seen = 0
   req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'Too large')) })
-  try { await pipeline(req, createWriteStream(path)) } catch (e) {
-    if (existsSync(path)) unlinkSync(path)
+  try { await pipeline(req, createWriteStream(path, { mode: 0o600 })) } catch (e) {
+    removeFile(path)
     throw e instanceof HttpError ? e : new HttpError(400, 'Upload failed')
+  }
+  // The account may have been signed out, run out or removed while the file arrived: then the file goes with it.
+  if (!accounts.live(account.id)) {
+    removeFile(path)
+    throw new HttpError(401, 'Sign in first.')
   }
   send(res, 201, { file: name })
 })
+
+function removeFile(path) {
+  try { unlinkSync(path) } catch (e) {
+    if (e.code !== 'ENOENT') throw e
+  }
+}
 
 route('GET', '/api/files/:name', (req, res, { account, params }) => {
   const name = params.name
@@ -318,7 +334,7 @@ route('GET', '/api/topics/:id', (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
   const source = t.source_id ? db.get('select * from sources where id = ?', t.source_id) : null
   const subject = subjectsOf(db, account.id, at).find(s => s.id === t.subject_id)
-  const h = topicHistory(db, t.id)
+  const h = topicHistory(db, account.id, t.id)
   send(res, 200, {
     topic: topicOut(t, true, h),
     subject,
@@ -397,7 +413,7 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
   const seconds = Math.min(int(b.seconds ?? 0), 12 * 3600)
   db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id)
   const done = db.get('select ended, seconds from sittings where id = ?', s.id)
-  const h = topicHistory(db, s.topic_id)
+  const h = topicHistory(db, account.id, s.topic_id)
   const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
   const { before, after, healed, firstLight } = sittingEffect(h.scores, score)
   const rounds = (h.bySitting.get(s.id) || []).map(r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total }))
@@ -445,28 +461,53 @@ const SECURITY = {
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
 }
 
+// A change (POST, PUT, PATCH, DELETE) must come from this site: from a page on another, a browser sends its Origin or
+// marks it with Sec-Fetch-Site, so a cross-site form or fetch can't carry the session into a change. Reads are guarded
+// by SameSite=Lax cookies and no-store replies.
+const crossSite = req => !sameOrigin(req) || (req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin')
+
+/** The route's account: signed in, and approved. A waiting account has /api/me and nothing else. */
+function approved(req, res) {
+  const who = sessionFor(req, res, accounts)
+  if (!who) throw new HttpError(401, 'Sign in first.')
+  if (who.account.status === 'pending') throw new HttpError(403, 'Your account is waiting for approval.')
+  if (who.account.status !== 'approved') throw new HttpError(401, 'Sign in first.')
+  return { id: who.account.id, sample: Boolean(who.account.sample) }
+}
+
+async function handle(req, res, url) {
+  // The two steps of signing in, GET only; nothing else lives under /auth.
+  if (url.pathname.startsWith('/auth/')) {
+    if (url.pathname !== '/auth/start' && url.pathname !== '/auth/callback') throw new HttpError(404, 'Not found')
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET')
+      throw new HttpError(405, 'Method not allowed')
+    }
+    return url.pathname === '/auth/start' ? authStart(req, res, authContext) : authCallback(req, res, authContext)
+  }
+  if (!url.pathname.startsWith('/api/')) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed')
+    return serveStatic(req, res, url.pathname)
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && crossSite(req)) throw new HttpError(403, 'Cross-site request refused.')
+  for (const r of routes) {
+    if (r.method !== req.method) continue
+    const m = url.pathname.match(r.re)
+    if (!m) continue
+    const account = r.auth ? approved(req, res) : null
+    let params
+    try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) } catch {
+      throw new HttpError(404, 'Not found')
+    }
+    return await r.handler(req, res, { account, params, url })
+  }
+  throw new HttpError(404, 'Not found')
+}
+
 const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(SECURITY)) res.setHeader(k, v)
-  const url = new URL(req.url, 'http://local')
   try {
-    if (!url.pathname.startsWith('/api/')) {
-      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed')
-      return serveStatic(req, res, url.pathname)
-    }
-    // Same-origin writes only: a cross-site form or fetch can't carry the session into a change.
-    if (req.method !== 'GET' && req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') {
-      throw new HttpError(403, 'Cross-site request')
-    }
-    for (const r of routes) {
-      if (r.method !== req.method) continue
-      const m = url.pathname.match(r.re)
-      if (!m) continue
-      const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]))
-      const account = currentAccount(req)
-      if (r.auth && !account) throw new HttpError(401, 'Sign in first')
-      return await r.handler(req, res, { account, params, url })
-    }
-    throw new HttpError(404, 'Not found')
+    await handle(req, res, new URL(req.url, 'http://local'))
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500
     if (status === 500) console.error(e)
@@ -475,4 +516,13 @@ const server = createServer(async (req, res) => {
   }
 })
 
-server.listen(PORT, HOST, () => console.log(`blank on http://${HOST}:${PORT}${PREVIEW ? ' (preview)' : ''}`))
+if (process.env.BLANK_INSECURE_COOKIE) console.warn('BLANK_INSECURE_COOKIE is no longer used: cookies are Secure whenever the request came over HTTPS.')
+if (!config.tidalUrl || !config.tidalPublicUrl || !config.appKey) {
+  console.warn('Tidal is not set up (TIDAL_URL, TIDAL_PUBLIC_URL and TIDAL_APP_KEY), so nobody can sign in.')
+}
+
+// Tidal's list of deleted accounts, and the sample accounts that have had their day: a minute after the start, then hourly.
+if (config.tidalUrl && config.appKey) startDeletedSweep({ client, accounts, adminId: config.adminId })
+startSampleSweep({ accounts })
+
+server.listen(config.port, config.host, () => console.log(`blank on http://${config.host}:${config.port}${PREVIEW ? ' (preview)' : ''}`))

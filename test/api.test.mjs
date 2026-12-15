@@ -1,26 +1,24 @@
-// The API against a real server process on a spare port, with a fresh data folder each run.
+// The API against a real server process (in preview, so the sample sign-in is there) on a spare port, with a fresh data
+// folder each run. The sample account has the sample sky; a second account signs in through the fake Tidal.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
+import { startFakeTidal } from './testing/fake-tidal.mjs'
+import { startBlank, signInAs, cookiesSet, visitor } from './testing/rig.mjs'
 import './testing/warnings.mjs'
 
 process.env.TZ = 'Europe/London'
-const { DatabaseSync } = await import('node:sqlite')
 
-const PORT = 18795 + Math.floor(Math.random() * 1000)
-const BASE = `http://127.0.0.1:${PORT}`
 const HOUR = 3_600_000
-const data = mkdtempSync(join(tmpdir(), 'blank-test-'))
-let server
+let tidal
+let blank
+let BASE
 let cookie = ''
 let other = '' // a second account's session cookie
+let sampleId // the sample account's number, which its files are named with
 let healedSitting // the sitting that heals Bellman-Ford
-let sqlite // the server's database, opened alongside it to make the second account and old-style rows
+let uploaded // a file the sample account uploaded
+let sqlite // the server's database, opened alongside it to make old-style rows
 
 async function call(method, path, body, headers = {}, as = cookie) {
   const res = await fetch(BASE + path, {
@@ -28,26 +26,23 @@ async function call(method, path, body, headers = {}, as = cookie) {
     headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(as ? { Cookie: as } : {}), ...headers },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
-  const set = res.headers.get('set-cookie')
-  if (set && as === cookie) cookie = set.split(';')[0]
+  const session = cookiesSet(res).blank_session
+  if (session !== undefined && as === cookie) cookie = session ? `blank_session=${session}` : ''
   return { status: res.status, body: await res.json().catch(() => null) }
 }
 const asOther = (method, path, body) => call(method, path, body, {}, other)
 
 before(async () => {
-  server = spawn(process.execPath, ['--no-warnings', 'server/server.mjs'], {
-    env: { ...process.env, PORT: String(PORT), BLANK_DATA: data, BLANK_PREVIEW: '1', BLANK_INSECURE_COOKIE: '1', TZ: 'Europe/London' },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
-  await new Promise((ok, bad) => {
-    server.stdout.on('data', d => String(d).includes('blank on') && ok())
-    server.on('exit', c => bad(new Error(`server exited ${c}`)))
-  })
-  sqlite = new DatabaseSync(join(data, 'blank.db'))
-  sqlite.exec('pragma busy_timeout = 3000')
+  tidal = await startFakeTidal()
+  blank = await startBlank({ BLANK_PREVIEW: '1' }, { tidal })
+  BASE = blank.base
+  sqlite = await blank.db()
 })
 
-after(() => { sqlite?.close(); server?.kill(); rmSync(data, { recursive: true, force: true }) })
+after(async () => {
+  await blank?.stop()
+  await tidal?.close()
+})
 
 test('everything but /api/me needs a sign-in', async () => {
   assert.equal((await call('GET', '/api/home')).status, 401)
@@ -57,19 +52,21 @@ test('everything but /api/me needs a sign-in', async () => {
 })
 
 test('cross-site writes are refused', async () => {
-  const r = await call('POST', '/api/preview/signin', {}, { 'Sec-Fetch-Site': 'cross-site' })
-  assert.equal(r.status, 403)
+  assert.equal((await call('POST', '/api/preview/sample', {}, { 'Sec-Fetch-Site': 'cross-site' })).status, 403)
+  assert.equal((await call('POST', '/api/preview/sample', {}, { Origin: 'https://evil.test' })).status, 403)
+  assert.equal(cookie, '')
 })
 
-test('preview sign-in opens the account seeded with the sample sky', async () => {
-  assert.equal((await call('POST', '/api/preview/signin', {})).status, 200)
+test('the sample sign-in opens a new account seeded with the sample sky', async () => {
+  assert.equal((await call('POST', '/api/preview/sample', {}, { 'cf-connecting-ip': visitor() })).status, 200)
+  const me = (await call('GET', '/api/me')).body
+  assert.equal(me.preview, true)
+  sampleId = Number(me.account.id.replace(/^sample-/, ''))
+  assert.ok(Number.isInteger(sampleId) && sampleId > 0)
   const home = await call('GET', '/api/home')
   assert.equal(home.status, 200)
   assert.deepEqual(home.body.subjects.map(s => s.code), ['CSC2031', 'CSC2032', 'CSC2035'])
   assert.equal(home.body.stars.length, 28)
-  // Signing in again keeps the same sky rather than seeding a second one.
-  assert.equal((await call('POST', '/api/preview/signin', {})).status, 200)
-  assert.equal((await call('GET', '/api/sky')).body.stars.length, 28)
 })
 
 const starNamed = (stars, name) => stars.find(s => s.name === name)
@@ -253,20 +250,21 @@ test('uploads take only PDFs and JPEGs, and files are private to their account',
   r = await fetch(`${BASE}/api/uploads?kind=pdf`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/pdf' }, body: '%PDF-1.4 test' })
   assert.equal(r.status, 201)
   const { file } = await r.json()
-  assert.match(file, /^1-[a-f0-9]{24}\.pdf$/)
+  assert.match(file, new RegExp(`^${sampleId}-[a-f0-9]{24}\\.pdf$`))
+  uploaded = file
   r = await fetch(`${BASE}/api/files/${file}`, { headers: { Cookie: cookie } })
   assert.equal(r.status, 200)
   assert.equal(await r.text(), '%PDF-1.4 test')
-  r = await fetch(`${BASE}/api/files/${file.replace(/^1-/, '2-')}`, { headers: { Cookie: cookie } })
+  r = await fetch(`${BASE}/api/files/${file.replace(/^\d+-/, `${sampleId + 1}-`)}`, { headers: { Cookie: cookie } })
   assert.equal(r.status, 404)
   r = await fetch(`${BASE}/api/files/..%2Fblank.db`, { headers: { Cookie: cookie } })
   assert.equal(r.status, 404)
 })
 
 test('topics and subjects from before the sky get a place the first time they are read', async () => {
-  const subjectId = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (1, 'CSC2033', 'Team project', '#fbbf24')`).run().lastInsertRowid)
+  const subjectId = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (?, 'CSC2033', 'Team project', '#fbbf24')`).run(sampleId).lastInsertRowid)
   const topicId = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)
-    values (1, ?, 'keyfacts', 'Scrum', 'null', '[{"id":"a","text":"Sprints","heading":"","kind":"text"}]', 1, 1)`).run(subjectId).lastInsertRowid)
+    values (?, ?, 'keyfacts', 'Scrum', 'null', '[{"id":"a","text":"Sprints","heading":"","kind":"text"}]', 1, 1)`).run(sampleId, subjectId).lastInsertRowid)
   const sky = (await call('GET', '/api/sky')).body
   const subject = sky.subjects.find(s => s.id === subjectId)
   assert.deepEqual(subject.sky, { cx: 760, cy: 160, r: 170 })
@@ -280,7 +278,7 @@ test('topics and subjects from before the sky get a place the first time they ar
 test("a topic whose subject is missing does not break the account's reads", async () => {
   sqlite.exec('pragma foreign_keys = off')
   const id = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)
-    values (1, 999999, 'keyfacts', 'Orphan', 'null', '[{"id":"a","text":"x","heading":"","kind":"text"}]', 1, 1)`).run().lastInsertRowid)
+    values (?, 999999, 'keyfacts', 'Orphan', 'null', '[{"id":"a","text":"x","heading":"","kind":"text"}]', 1, 1)`).run(sampleId).lastInsertRowid)
   sqlite.exec('pragma foreign_keys = on')
   try {
     for (const path of ['/api/home', '/api/sky', `/api/topics/${id}`]) assert.equal((await call('GET', path)).status, 200, path)
@@ -293,10 +291,7 @@ test("a topic whose subject is missing does not break the account's reads", asyn
 })
 
 test('another account can neither read nor change your stars, and its own empty sky reads as nothing yet', async () => {
-  const id = Number(sqlite.prepare(`insert into accounts (username, display_name, created) values ('other', 'Other', ?)`).run(Date.now()).lastInsertRowid)
-  const token = randomBytes(32).toString('base64url')
-  sqlite.prepare('insert into login_sessions (token, account_id, created, last_used) values (?, ?, ?, ?)').run(token, id, Date.now(), Date.now())
-  other = `blank_session=${token}`
+  other = await signInAs(blank, tidal, tidal.addAccount({ username: 'other' }).id)
 
   const mine = (await call('GET', '/api/sky')).body.stars
   const bf = starNamed(mine, 'Bellman-Ford')
@@ -309,6 +304,7 @@ test('another account can neither read nor change your stars, and its own empty 
   assert.equal((await asOther('POST', `/api/sittings/${open.body.id}/rounds`, { kind: 'full', mode: 'typed', results: { b1: 1 } })).status, 404)
   assert.equal((await asOther('POST', `/api/sittings/${open.body.id}/end`, { seconds: 1 })).status, 404)
   assert.equal((await asOther('POST', `/api/topics/${xss.id}/nova-seen`, {})).status, 404)
+  assert.equal((await asOther('GET', `/api/files/${uploaded}`)).status, 404)
   assert.equal((await call('GET', '/api/topics/999999')).status, 404)
   assert.equal(sqlite.prepare('select ended from sittings where id = ?').get(open.body.id).ended, null)
 
@@ -329,7 +325,9 @@ test('another account can neither read nor change your stars, and its own empty 
 })
 
 test('signing out ends the session', async () => {
-  await call('POST', '/api/signout', {})
-  cookie = ''
-  assert.equal((await call('GET', '/api/home')).status, 401)
+  const before = cookie
+  assert.equal((await call('POST', '/api/logout', {})).status, 200)
+  assert.equal(cookie, '')
+  assert.equal((await call('GET', '/api/home', undefined, {}, before)).status, 401)
+  assert.equal((await asOther('GET', '/api/home')).status, 200, "the other account's session is its own")
 })

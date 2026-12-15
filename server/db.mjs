@@ -1,20 +1,39 @@
-// SQLite through Node's built-in driver. One file, one connection, every statement prepared once.
+// SQLite through Node's built-in driver. One file, one connection, every statement prepared once. The file is for the
+// server's user only (mode 0600): it holds each account's grant from Tidal.
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import { join } from 'node:path'
 
-const SCHEMA = `
-create table if not exists accounts (
-  id integer primary key,
-  username text not null unique collate nocase,
+// Accounts are Tidal's (tidal_id, a lowercase UUID), apart from the preview's sample accounts (sample = 1, no Tidal id)
+// and the accounts of the first preview, from before Sign in with Tidal (no Tidal id, so no way in). The integer id is
+// what every other table and every uploaded file's name refers to; AUTOINCREMENT means it is never given out twice.
+// grant: Tidal's newest grant for the account, null once Tidal has ended it. role: Tidal's word, kept for the record
+// (Blank's admin is TIDAL_ADMIN_ACCOUNT_ID). ended_reason: why Tidal ended the account's access, until it signs in again.
+// deleted_at: when Tidal deleted it, once the sweep has seen it listed. See accounts.mjs.
+const ACCOUNTS = `(
+  id integer primary key autoincrement,
+  tidal_id text unique,
+  sample integer not null default 0,
+  username text not null,
   display_name text not null,
+  status text not null default 'pending' check (status in ('pending', 'approved', 'declined')),
+  role text not null default 'user' check (role in ('admin', 'user')),
+  grant text,
+  checked_at integer,
+  ended_reason text,
+  ended_at integer,
+  deleted_at integer,
   created integer not null
-);
-create table if not exists login_sessions (
-  token text primary key,
+)`
+
+const SCHEMA = `
+create table if not exists accounts ${ACCOUNTS};
+-- One row per signed-in device. Only the SHA-256 of the session token is kept; the token is in the browser's cookie.
+create table if not exists sessions (
+  hash text primary key,
   account_id integer not null references accounts(id) on delete cascade,
   created integer not null,
-  last_used integer not null
+  last_seen integer not null
 );
 -- Subjects and exams belong to Tidal. Blank keeps a read copy per account (the sample account's is made up).
 -- exam_date is no longer read: a subject's next exam comes from the exams table.
@@ -94,6 +113,7 @@ create index if not exists sittings_topic on sittings(topic_id);
 create index if not exists sittings_account on sittings(account_id);
 create index if not exists rounds_sitting on rounds(sitting_id);
 create index if not exists exams_account on exams(account_id);
+create index if not exists sessions_account on sessions(account_id);
 `
 
 // Columns added since the first preview, added to an older file when it opens. Sky positions never move once given;
@@ -104,16 +124,51 @@ const ADDED = {
   topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer']],
 }
 
-function upgrade(db) {
-  for (const [table, columns] of Object.entries(ADDED)) {
-    const have = new Set(db.prepare(`pragma table_info(${table})`).all().map(c => c.name))
-    for (const [name, type] of columns) if (!have.has(name)) db.exec(`alter table ${table} add column ${name} ${type}`)
+// The first preview's accounts had a unique username and no Tidal fields. SQLite can't drop a unique constraint, so the
+// table is built again in the new shape with the same ids, while foreign keys are off (so dropping the old table removes
+// none of the rows that point at it) and checked before the change is kept.
+function rebuildAccounts(db) {
+  db.exec('pragma foreign_keys = off')
+  try {
+    db.exec('begin')
+    try {
+      db.exec(`create table accounts_new ${ACCOUNTS}`)
+      db.exec('insert into accounts_new (id, username, display_name, created) select id, username, display_name, created from accounts')
+      db.exec('drop table accounts')
+      db.exec('alter table accounts_new rename to accounts')
+      if (db.prepare('pragma foreign_key_check').all().length) throw new Error('The accounts could not be moved to the new table.')
+      db.exec('commit')
+    } catch (e) {
+      db.exec('rollback')
+      throw e
+    }
+  } finally {
+    db.exec('pragma foreign_keys = on')
   }
 }
 
+function upgrade(db) {
+  const columns = table => new Set(db.prepare(`pragma table_info(${table})`).all().map(c => c.name))
+  if (!columns('accounts').has('tidal_id')) rebuildAccounts(db)
+  // The first preview kept each session's token itself; those sessions are dropped (their holders sign in again).
+  db.exec('drop table if exists login_sessions')
+  for (const [table, added] of Object.entries(ADDED)) {
+    const have = columns(table)
+    for (const [name, type] of added) if (!have.has(name)) db.exec(`alter table ${table} add column ${name} ${type}`)
+  }
+}
+
+/** Makes the database file (and the files SQLite keeps beside it) readable by this user only. */
+function ownerOnly(file) {
+  if (!existsSync(file)) closeSync(openSync(file, 'a', 0o600))
+  for (const each of [file, `${file}-wal`, `${file}-shm`]) if (existsSync(each)) chmodSync(each, 0o600)
+}
+
 export function openDb(dataDir) {
-  mkdirSync(dataDir, { recursive: true })
-  const db = new DatabaseSync(join(dataDir, 'blank.db'))
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  const file = join(dataDir, 'blank.db')
+  ownerOnly(file)
+  const db = new DatabaseSync(file)
   db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;')
   db.exec(SCHEMA)
   upgrade(db)

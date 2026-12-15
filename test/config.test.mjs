@@ -1,0 +1,90 @@
+// The server's settings: what each one means when it is left out, and the one-line refusal when one is wrong.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { readConfig } from '../server/config.mjs'
+import { startBlankRaw } from './testing/rig.mjs'
+
+const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const ADMIN = '3f2c9a10-7b1e-4d55-9c3a-0a1b2c3d4e5f'
+
+test('left out, the settings mean a local server on 8795 with Tidal off and no preview', () => {
+  const config = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN })
+  assert.equal(config.adminId, ADMIN)
+  assert.equal(config.port, 8795)
+  assert.equal(config.host, '127.0.0.1')
+  assert.equal(config.dataDir, path.join(REPO, 'data'))
+  assert.equal(config.distDir, path.join(REPO, 'dist'))
+  assert.equal(config.tidalUrl, '')
+  assert.equal(config.tidalPublicUrl, '')
+  assert.equal(config.appKey, '')
+  assert.equal(config.preview, false)
+  // An empty value is the same as one left out.
+  const empty = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_DATA: '', BLANK_DIST: '', PORT: '', HOST: '', BLANK_PREVIEW: '' })
+  assert.equal(empty.dataDir, path.join(REPO, 'data'))
+  assert.equal(empty.distDir, path.join(REPO, 'dist'))
+  assert.equal(empty.port, 8795)
+  assert.equal(empty.host, '127.0.0.1')
+  assert.equal(empty.preview, false)
+})
+
+test('given, each setting is used, and addresses lose their trailing slashes', () => {
+  const config = readConfig({
+    TIDAL_ADMIN_ACCOUNT_ID: ADMIN,
+    TIDAL_URL: 'http://127.0.0.1:8790/',
+    TIDAL_PUBLIC_URL: 'https://tidal.example//',
+    TIDAL_APP_KEY: 'k'.repeat(32),
+    BLANK_DATA: '/var/lib/blank',
+    BLANK_DIST: '/srv/blank/dist',
+    PORT: '8797',
+    HOST: '0.0.0.0',
+    BLANK_PREVIEW: '1',
+  })
+  assert.equal(config.tidalUrl, 'http://127.0.0.1:8790')
+  assert.equal(config.tidalPublicUrl, 'https://tidal.example')
+  assert.equal(config.appKey, 'k'.repeat(32))
+  assert.equal(config.dataDir, '/var/lib/blank')
+  assert.equal(config.distDir, '/srv/blank/dist')
+  assert.equal(config.port, 8797)
+  assert.equal(config.host, '0.0.0.0')
+  assert.equal(config.preview, true)
+  assert.equal(readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_PREVIEW: '0' }).preview, false)
+})
+
+test('a wrong setting is refused with one line that names it', () => {
+  const cases = [
+    [{}, 'TIDAL_ADMIN_ACCOUNT_ID'],
+    [{ TIDAL_ADMIN_ACCOUNT_ID: ADMIN.toUpperCase() }, 'TIDAL_ADMIN_ACCOUNT_ID'],
+    [{ TIDAL_ADMIN_ACCOUNT_ID: 'nathaniel' }, 'TIDAL_ADMIN_ACCOUNT_ID'],
+    [{ TIDAL_ADMIN_ACCOUNT_ID: ` ${ADMIN}` }, 'TIDAL_ADMIN_ACCOUNT_ID'],
+    [{ TIDAL_APP_KEY: 'k'.repeat(31) }, 'TIDAL_APP_KEY'],
+    [{ PORT: 'http' }, 'PORT'],
+    [{ PORT: '0' }, 'PORT'],
+    [{ PORT: '65536' }, 'PORT'],
+    [{ PORT: '8795.5' }, 'PORT'],
+    [{ TIDAL_URL: 'ftp://127.0.0.1:8790' }, 'TIDAL_URL'],
+    [{ TIDAL_URL: '127.0.0.1:8790' }, 'TIDAL_URL'],
+    [{ TIDAL_PUBLIC_URL: 'javascript:alert(1)' }, 'TIDAL_PUBLIC_URL'],
+    [{ TIDAL_PUBLIC_URL: 'https://someone:secret@tidal.example' }, 'TIDAL_PUBLIC_URL'],
+    [{ TIDAL_PUBLIC_URL: 'https://tidal.example/?next=x' }, 'TIDAL_PUBLIC_URL'],
+    [{ TIDAL_PUBLIC_URL: 'https://tidal.example/#top' }, 'TIDAL_PUBLIC_URL'],
+    [{ BLANK_PREVIEW: 'yes' }, 'BLANK_PREVIEW'],
+  ]
+  for (const [env, name] of cases) {
+    const settings = 'TIDAL_ADMIN_ACCOUNT_ID' in env || Object.keys(env).length === 0 ? env : { TIDAL_ADMIN_ACCOUNT_ID: ADMIN, ...env }
+    assert.throws(() => readConfig(settings), err => {
+      assert.ok(err.message.includes(name), `${JSON.stringify(env)}: ${err.message}`)
+      assert.ok(!err.message.includes('\n'), 'one line')
+      return true
+    }, JSON.stringify(env))
+  }
+})
+
+test('the server will not start on a wrong setting: it says why in one line and exits 78', async () => {
+  const started = await startBlankRaw({ TIDAL_ADMIN_ACCOUNT_ID: undefined })
+  assert.equal(await started.exited, 78)
+  const lines = started.output().trim().split('\n')
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /TIDAL_ADMIN_ACCOUNT_ID/)
+})

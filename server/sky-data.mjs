@@ -1,6 +1,7 @@
 // An account's sky as the pages read it from the database: its subjects with their regions and next exam dates, its
 // exams, and every topic with its sittings and the star they make. Places in the sky are given on first read and never
-// move after. Every function takes the handle from db.mjs and an account or topic id; nothing here knows about HTTP.
+// move after. Every function takes the handle from db.mjs and an account id, and reads that account's rows only; nothing
+// here knows about HTTP.
 import { subjectSlot, placeStar, lowestFreeSlot } from './sky.mjs'
 import { starState, sittingScore } from './stars.mjs'
 import { topicStats, dayStart, localDate } from './stats.mjs'
@@ -59,9 +60,11 @@ export function examsOf(db, accountId) {
 }
 
 // One topic's sittings (oldest first) and rounds in full, grouped by sitting, and each sitting as the star model reads it.
-export function topicHistory(db, topicId) {
-  const sittings = db.all('select * from sittings where topic_id = ? order by started', topicId)
-  const rounds = db.all(`select r.* from rounds r join sittings s on s.id = r.sitting_id where s.topic_id = ? order by r.sitting_id, r.n`, topicId)
+// Only the account's own: another account's topic id reads as a topic with no sittings.
+export function topicHistory(db, accountId, topicId) {
+  const sittings = db.all('select * from sittings where topic_id = ? and account_id = ? order by started', topicId, accountId)
+  const rounds = db.all(`select r.* from rounds r join sittings s on s.id = r.sitting_id where s.topic_id = ? and s.account_id = ?
+    order by r.sitting_id, r.n`, topicId, accountId)
   const bySitting = group(rounds, r => r.sitting_id)
   return { sittings, rounds, bySitting, scores: sittings.map(s => sittingScore(s, bySitting.get(s.id) || [])) }
 }
