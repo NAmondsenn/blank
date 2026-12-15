@@ -452,14 +452,18 @@ test('an entry whose time is unusable or cannot be right is skipped and logged, 
     new Date(T0 + 2 * DAY).toISOString(),
   ]
   // Handed to the sweep as they are (the fake's own 90-day filter would drop most of them before the sweep saw them).
-  const listing = deletedAt => ({ deletedAccounts: async () => ({ status: 200, body: { accounts: [{ id: user.id, deletedAt }] } }) })
+  const listing = (deletedAt, tidalId = user.id) => ({ deletedAccounts: async () => ({ status: 200, body: { accounts: [{ id: tidalId, deletedAt }] } }) })
   for (const deletedAt of unusable) {
-    lines.length = 0
     assert.deepEqual(await sweepDeletedAccounts({ client: listing(deletedAt), accounts, adminId: ADMIN_ID, now: T0 }), [], String(deletedAt))
-    assert.equal(lines.filter(line => line.includes(user.id) && line.includes('skipped')).length, 1, `${String(deletedAt)} is logged`)
   }
   assert.deepEqual(rowsOf(db, id), before)
   assert.equal(whose(accounts, token), user.id, 'not even signed out')
+  // Logged once for the account, however many sweeps (Tidal lists an entry for 90 days, and the sweep runs hourly) ...
+  assert.deepEqual(lines.filter(line => line.includes('skipped')), [`Tidal listed a deleted account (${user.id}) with a time that can't be right; it was skipped.`])
+  // ... and not at all for an account that never signed in to Blank.
+  const stranger = crypto.randomUUID()
+  assert.deepEqual(await sweepDeletedAccounts({ client: listing(Math.floor(T0 / 1000), stranger), accounts, adminId: ADMIN_ID, now: T0 }), [])
+  assert.equal(lines.filter(line => line.includes(stranger)).length, 0)
   // The edges that are usable: a day ahead (clocks differ a little) signs it out and keeps its data; the start of 2026 is
   // long enough ago to remove it.
   assert.deepEqual(await sweepDeletedAccounts({ client: listing(T0 + DAY), accounts, adminId: ADMIN_ID, now: T0 }), [])

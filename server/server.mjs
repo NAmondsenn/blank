@@ -50,7 +50,8 @@ try {
 }
 const client = tidalClient({ url: config.tidalUrl, appKey: config.appKey })
 const accounts = openAccounts(db, { adminId: config.adminId, client, filesDir: FILES, preview: PREVIEW })
-// In 15 minutes, each visitor (an IPv6 one by its /64, see rateKey) may start 30 sign-ins and make 5 sample accounts.
+// In 15 minutes, each visitor may start 30 sign-ins (an IPv6 visitor counted by their /64) and make 5 sample accounts (an
+// IPv6 visitor counted by their /56, a home line's usual size, so one line can't fill the sample's room). See rateKey.
 const startLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
 const sampleLimit = rateLimit({ windowMs: 15 * 60_000, max: 5 })
 const authContext = { config, flow, limit: startLimit, client, accounts }
@@ -185,7 +186,7 @@ route('POST', '/api/logout', (req, res) => {
 route('POST', '/api/preview/sample', (req, res) => {
   if (!PREVIEW) throw new HttpError(404, 'Not found')
   if (accounts.sampleCount() >= SAMPLE_MAX) throw new HttpError(503, 'The sample is full right now. Try again later.')
-  if (!sampleLimit.take(rateKey(addressOf(req)), now())) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
+  if (!sampleLimit.take(rateKey(addressOf(req), 56), now())) throw new HttpError(429, 'Too many sample accounts from here. Try again in a few minutes.')
   accounts.endSession(sessionToken(req))
   const token = accounts.startSample((id, at) => seedSample(db, id, at))
   res.setHeader('Set-Cookie', sessionCookie(req, token))

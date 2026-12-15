@@ -18,6 +18,26 @@ test('cookiesOf reads every cookie, keeping = inside a value, and the first of t
   assert.equal(found.get('blank_session'), 'x=y')
   assert.equal(found.get('b'), '')
   assert.equal(cookiesOf(req()).size, 0)
+  // Spaces and tabs around a cookie are not part of it.
+  assert.equal(cookiesOf(req({ cookie: 'a=1;\t blank_session=v \t' })).get('blank_session'), 'v')
+})
+
+test('cookiesOf reads a name only as it is, so a lookalike planted under another name never stands in for one', () => {
+  // Node reads header bytes as latin1: a raw 0xA0 before a name arrives as U+00A0, which a JavaScript trim would remove.
+  for (const odd of ['\u00a0', '\u000b', '\u000c', '\u0085', '\u00ff', '\u0000']) {
+    for (const cookie of [`${odd}__Host-blank_session=planted`, `a=1; ${odd}__Host-blank_session=planted`, `__Host-blank_session${odd}=planted`]) {
+      const found = cookiesOf(req({ cookie }))
+      assert.equal(found.get('__Host-blank_session'), undefined, JSON.stringify(cookie))
+      assert.equal([...found.keys()].some(name => name.includes('blank_session')), false, JSON.stringify(cookie))
+    }
+  }
+  // A planted lookalike first does not hide the real cookie after it.
+  assert.equal(cookiesOf(req({ cookie: '\u00a0__Host-blank_session=planted; __Host-blank_session=real' })).get('__Host-blank_session'), 'real')
+  // Names that are not RFC 6265 tokens are skipped; the ones that are, are read.
+  for (const name of ['', 'a b', 'a(b', 'a/b', 'a"b', 'a@b', 'a[b', 'a{b', 'a:b', 'a\\b', 'a?b', 'café']) {
+    assert.equal(cookiesOf(req({ cookie: `${name}=v` })).size, 0, JSON.stringify(name))
+  }
+  for (const name of ['__Host-blank_flow', "a!#$%&'*+-.^_`|~1"]) assert.equal(cookiesOf(req({ cookie: `${name}=v` })).get(name), 'v', name)
 })
 
 test('setCookie is HttpOnly and SameSite=Lax, Secure only over HTTPS, and never has a Domain', () => {
@@ -102,4 +122,15 @@ test('rateKey counts an IPv6 visitor by their /64, and an IPv4 one by the addres
   assert.equal(rateKey('::1'), rateKey('::2'))
   // Anything that is not an address is counted as it is.
   for (const odd of ['unknown', '1:2:3:4:5:6:7:8:9', '2001:db8:::1', 'g::1', '']) assert.equal(rateKey(odd), odd, odd)
+})
+
+test('rateKey can count an IPv6 visitor by their /56 instead, the usual size of a home line', () => {
+  const line = rateKey('2001:db8:7:100::1', 56)
+  for (const same of ['2001:db8:7:1ff::1', '2001:db8:7:180:ffff::', '2001:db8:7:100:1:2:3:4']) assert.equal(rateKey(same, 56), line, same)
+  for (const other of ['2001:db8:7:200::1', '2001:db8:7:ff::1', '2001:db8:8:100::1']) assert.notEqual(rateKey(other, 56), line, other)
+  // Each /64 of the line is still its own visitor at /64, and IPv4 does not change.
+  assert.notEqual(rateKey('2001:db8:7:100::1'), rateKey('2001:db8:7:1ff::1'))
+  assert.equal(rateKey('198.51.100.7', 56), '198.51.100.7')
+  assert.equal(rateKey('::ffff:198.51.100.7', 56), '198.51.100.7')
+  assert.equal(rateKey('unknown', 56), 'unknown')
 })

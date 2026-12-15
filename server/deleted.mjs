@@ -14,6 +14,15 @@ const EVERY_MS = 60 * 60 * 1000
 // as milliseconds, is January 1970) and would skip the seven days' grace, which could not be undone.
 const EARLIEST = Date.UTC(2026, 0, 1)
 
+// Tidal lists an entry for 90 days and the sweep runs hourly, so an entry that needs a line in the log gets one line for
+// as long as the server runs, not one an hour.
+const noted = new Set()
+function noteOnce(key, line) {
+  if (noted.has(key)) return
+  noted.add(key)
+  console.log(line)
+}
+
 /**
  * When Tidal deleted the account, in milliseconds (a number of ms or an ISO string), or null for anything that can't be
  * right: not a time, before 2026, or more than a day ahead of this server's clock (a little ahead is clocks differing).
@@ -49,19 +58,20 @@ export async function sweepDeletedAccounts({ client, accounts, adminId, now = Da
     const id = item?.id
     // Checked before the id is looked up anywhere, so nothing but a Tidal account id can match a row.
     if (typeof id !== 'string' || !ACCOUNT_ID.test(id)) continue
-    const deletedAt = deletedAtOf(item.deletedAt, now)
-    if (deletedAt === null) {
-      console.log(`Tidal listed a deleted account (${id}) with a time that can't be right; it was skipped.`)
-      continue
-    }
-    if (id === adminId) {
-      console.log("Tidal lists the admin account as deleted; Blank keeps the admin's data.")
-      continue
-    }
     try {
-      // Tidal lists an account for 90 days, so most sweeps meet one that is gone already (or never signed in here).
+      // Tidal lists an account for 90 days, so most sweeps meet one that is gone already (or never signed in here):
+      // nothing to do, and nothing to say.
       const row = accounts.byTidalId(id)
       if (!row) continue
+      const deletedAt = deletedAtOf(item.deletedAt, now)
+      if (deletedAt === null) {
+        noteOnce(`time ${id}`, `Tidal listed a deleted account (${id}) with a time that can't be right; it was skipped.`)
+        continue
+      }
+      if (id === adminId) {
+        noteOnce(`admin ${id}`, "Tidal lists the admin account as deleted; Blank keeps the admin's data.")
+        continue
+      }
       // Signed out from the first sweep that sees it, and before anything is removed.
       if (row.deleted_at === null) accounts.markDeleted(row.id, deletedAt)
       if (now - deletedAt < DELETE_AFTER_MS) continue

@@ -50,10 +50,14 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
   `SameSite=Lax`. The database keeps only a SHA-256 of it, and an account's newest 50 sessions. Signing in again, as
   anyone, ends the session the browser had.
 - The cookies' names depend on how the request came. Over HTTPS (the tunnel) they are `__Host-blank_session` and
-  `__Host-blank_flow`, both `Secure` with `Path=/`: a browser takes a `__Host-` cookie only from this very host, so a page
-  on another `amondsen.uk` subdomain can't plant a session or a sign-in here, and over HTTPS the plain names are never
-  read. Over plain HTTP (the LAN preview, development) they are `blank_session` (`Path=/`) and `blank_flow`
-  (`Path=/auth`). Changing between the two means signing in again.
+  `__Host-blank_flow`, both `Secure` with `Path=/` and no `Domain`. Browsers keep a cookie with a `__Host-` name only when
+  this host sets it so, and Blank reads a cookie only under exactly the name it set, made of the characters a cookie name
+  may have (around it only spaces and tabs are dropped). Over HTTPS the plain names are never read. So a cookie set from
+  another `amondsen.uk` subdomain, under a plain name or under a lookalike one such as `__Host-blank_session` behind an
+  invisible character, is not taken for Blank's session or sign-in. Over plain HTTP (the LAN preview, development) the
+  names are `blank_session` (`Path=/`) and `blank_flow` (`Path=/auth`), and that protection does not apply: anything
+  served from the same host name, on any port, can set cookies under those names. Changing between the two means
+  signing in again.
 - Accounts are Tidal's. A new Tidal account waits for the admin's approval: until then `/api/me` names it (status
   `pending`) and every other route answers 403. Blank asks Tidal about an account at most once a minute while it is used
   (`/api/me` waits up to 5 seconds for that answer). Only Tidal saying the account's access has ended (revoked, declined or
@@ -68,11 +72,11 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
   deleted. Such an account is signed out at once, and seven days after Tidal deleted it its rows and uploaded files are
   removed, so a mistake can still be put right from the backups in that week. Nothing else deletes a Tidal account's data.
   An entry whose time can't be right (before 2026, which is what a count of seconds looks like, or more than a day ahead)
-  is skipped and logged.
+  is skipped, and logged once while the server runs if the account has signed in here.
 - **The sample** (preview only): *Look around with sample data* (`POST /api/preview/sample`) makes a new sample account
   each time, with a made-up sky, and signs the browser in to it. It never calls Tidal. A sample account and its files are
   removed a day after it was made; at most 500 exist at once, and each visitor can make 5 in 15 minutes (an IPv6 visitor
-  counted by their /64). Its id on `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without
+  counted by their /56, the usual size of a home line). Its id on `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without
   `BLANK_PREVIEW=1` the route is 404 and sample sessions do not work.
 - The first preview's accounts (by username, from before Sign in with Tidal) are kept as they were but have no way in, and
   their sessions were dropped when the database was first opened by this version.

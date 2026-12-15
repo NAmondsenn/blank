@@ -28,16 +28,23 @@ function ipv6Groups(text) {
 }
 
 /**
- * What a rate limit counts a visitor by: an IPv4 address as it is, an IPv6 one by its /64, since a home or a server is
- * usually given a whole /64 and could otherwise be thousands of visitors. Anything that is not an address is used as it is.
+ * What a rate limit counts a visitor by: an IPv4 address as it is, an IPv6 one by its first `bits` bits (64 by default).
+ * One home or server is usually given a whole /64, and a home line in the UK usually a /56 (256 /64s), so counting single
+ * IPv6 addresses would let one visitor be thousands. Anything that is not an address is used as it is.
  */
-export function rateKey(address) {
+export function rateKey(address, bits = 64) {
   const text = String(address).toLowerCase()
   const mapped = text.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
   if (mapped) return mapped[1]
   if (!text.includes(':')) return String(address)
   const groups = ipv6Groups(text)
-  return groups ? `${groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':')}::/64` : String(address)
+  if (!groups) return String(address)
+  // Each 16-bit group keeps its share of the first `bits` bits; the groups after the prefix are left out.
+  const kept = groups.slice(0, Math.ceil(bits / 16)).map((g, i) => {
+    const drop = Math.max(0, 16 * (i + 1) - bits)
+    return ((parseInt(g, 16) >> drop) << drop).toString(16)
+  })
+  return `${kept.join(':')}::/${bits}`
 }
 
 /** Whether the request reached the proxy in front of this server over HTTPS. */
@@ -45,12 +52,20 @@ export function isHttps(req) {
   return req.headers['x-forwarded-proto'] === 'https' || String(req.headers['cf-visitor'] ?? '').includes('https')
 }
 
-/** The cookies that came with the request, by name (the first of two with one name). */
+// A cookie name as RFC 6265 allows it: a token, so no spaces, controls, separators or bytes beyond ASCII.
+const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
+
+/**
+ * The cookies that came with the request, by name (the first of two with one name). A name is read only exactly as it
+ * came: only spaces and tabs around a cookie are dropped (a JavaScript trim would also drop bytes such as 0xA0, which
+ * Node reads as U+00A0), and a name that is not a token is skipped. So a cookie another site could plant under a
+ * lookalike name, which the browser does not treat as one of ours, can never be read as one of ours.
+ */
 export function cookiesOf(req) {
   const found = new Map()
   for (const part of String(req.headers.cookie ?? '').split(';')) {
-    const [name, ...rest] = part.trim().split('=')
-    if (name && !found.has(name)) found.set(name, rest.join('='))
+    const [name, ...rest] = part.replace(/^[ \t]+|[ \t]+$/g, '').split('=')
+    if (COOKIE_NAME.test(name) && !found.has(name)) found.set(name, rest.join('='))
   }
   return found
 }

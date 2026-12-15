@@ -121,8 +121,8 @@ export function authStart(req, res, ctx) {
   const verifier = crypto.randomBytes(32).toString('base64url')
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url')
   const to = `${config.tidalPublicUrl}/connect?app=blank&state=${state}&code_challenge=${challenge}&via=${via}`
-  const { flow: name, flowPath: path } = names(req)
-  redirect(res, to, [setCookie(req, name, flow.make({ state, verifier }, now), { path, maxAgeSecs: FLOW_MS / 1000 })])
+  const { flow: flowName, flowPath } = names(req)
+  redirect(res, to, [setCookie(req, flowName, flow.make({ state, verifier }, now), { path: flowPath, maxAgeSecs: FLOW_MS / 1000 })])
 }
 
 /** The session token in the request's cookie (under this scheme's name only), if it has the shape of one. */

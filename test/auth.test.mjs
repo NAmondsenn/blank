@@ -272,6 +272,64 @@ test('over HTTPS a plain blank_session or blank_flow is never read, so one plant
   assert.equal((await api(shared, `__Host-blank_session=${mine}`, 'GET', '/me')).json.account, null)
 })
 
+/**
+ * One GET with a Cookie header written byte for byte as given (each character one byte, as Node writes header text), so
+ * a raw 0xA0 really goes out, as a browser sends a cookie whose name starts with that byte. Resolves to the status, the
+ * redirect and the body.
+ */
+function rawGet(base, route, cookie, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(`${base}${route}`, { headers: { ...headers, Cookie: cookie } }, res => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', d => (body += d))
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, setCookie: res.headers['set-cookie'] ?? [], body }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+test('over HTTPS a cookie named with a raw 0xA0 byte before __Host-blank_session or __Host-blank_flow is not read', async () => {
+  // First, that the byte really goes out: a server that shows what it got.
+  const echo = http.createServer((req, res) => res.end(JSON.stringify([...req.headers.cookie].map(c => c.charCodeAt(0)).slice(0, 2))))
+  await new Promise(resolve => echo.listen(0, '127.0.0.1', resolve))
+  try {
+    const seen = await rawGet(`http://127.0.0.1:${echo.address().port}`, '/', '\u00a0__Host-blank_session=x')
+    assert.deepEqual(JSON.parse(seen.body), [0xa0, 0x5f], 'the cookie header starts with the raw byte 0xA0, then the name')
+  } finally {
+    echo.close()
+  }
+
+  const victim = tidal.addAccount({ username: 'victim' })
+  const planter = tidal.addAccount({ username: 'planter' })
+  const mine = (await signInOverHttps(shared, victim.id)).token
+  const theirs = (await signInOverHttps(shared, planter.id)).token
+  const me = async cookie => JSON.parse((await rawGet(shared.base, '/api/me', cookie, HTTPS)).body).account?.username ?? null
+  // The planter's own valid session, under the lookalike name: alone it is nobody, and before or after the victim's own
+  // cookie it is ignored.
+  assert.equal(await me(`\u00a0__Host-blank_session=${theirs}`), null)
+  assert.equal(await me(`\u00a0__Host-blank_session=${theirs}; __Host-blank_session=${mine}`), 'victim')
+  assert.equal(await me(`__Host-blank_session=${mine}; \u00a0__Host-blank_session=${theirs}`), 'victim')
+  assert.equal((await rawGet(shared.base, '/api/home', `\u00a0__Host-blank_session=${theirs}`, HTTPS)).status, 401)
+
+  // The planter's own sign-in, started and signed by Blank, under the lookalike flow name: it does not finish.
+  const planted = await start(shared, 'via=password', { ...HTTPS, 'cf-connecting-ip': visitor() })
+  const to = new URL(planted.headers.get('location'))
+  const flow = cookiesSet(planted)['__Host-blank_flow']
+  const route = () => `/auth/callback?code=${tidal.issueCode(planter.id, to.searchParams.get('code_challenge'))}&state=${to.searchParams.get('state')}`
+  for (const cookie of [`\u00a0__Host-blank_flow=${flow}`, `\u00a0__Host-blank_flow=${flow}; __Host-blank_session=${mine}`]) {
+    const res = await rawGet(shared.base, route(), cookie, HTTPS)
+    assert.equal(res.status, 302)
+    assert.equal(res.location, '/?signin=failed', JSON.stringify(cookie.slice(0, 25)))
+    assert.equal(res.setCookie.some(line => line.startsWith('__Host-blank_session=') && !line.includes('Max-Age=0')), false)
+  }
+  assert.equal(await me(`__Host-blank_session=${mine}`), 'victim', 'the victim is still themselves')
+  // The same value under its real name does finish: the lookalike name was the only fault.
+  const real = await rawGet(shared.base, route(), `__Host-blank_flow=${flow}`, HTTPS)
+  assert.equal(real.location, '/')
+})
+
 test('over HTTPS a sliding session renews the __Host- cookie', async () => {
   const account = tidal.addAccount()
   const { token } = await signInOverHttps(shared, account.id)
@@ -838,7 +896,7 @@ test('a sample session made in the preview does not work once the server runs wi
   assert.equal((await api(blank, cookie, 'GET', '/home')).status, 401)
 })
 
-test('the sample sign-in allows 5 for each visitor in 15 minutes, an IPv6 visitor counted by their /64', async t => {
+test('the sample sign-in allows 5 for each visitor in 15 minutes, an IPv6 visitor counted by their /56', async t => {
   const blank = await withBlank(t, { BLANK_PREVIEW: '1' })
   const press = as => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })
   for (let i = 1; i <= 5; i++) assert.equal((await press('198.51.100.20')).status, 200, `press ${i}`)
@@ -847,9 +905,10 @@ test('the sample sign-in allows 5 for each visitor in 15 minutes, an IPv6 visito
   assert.deepEqual(busy.json, { error: 'Too many sample accounts from here. Try again in a few minutes.' })
   assert.equal(cookiesSet(busy).blank_session, undefined)
   assert.equal((await press('198.51.100.21')).status, 200, 'another visitor is not limited')
-  for (let i = 1; i <= 5; i++) assert.equal((await press(`2001:db8:5:5::${i}`)).status, 200, `IPv6 press ${i}`)
-  assert.equal((await press('2001:db8:5:5:abcd::1')).status, 429, 'a new address in the same /64 is the same visitor')
-  assert.equal((await press('2001:db8:5:6::1')).status, 200, 'the next /64 is another visitor')
+  // A home line usually has a /56, which holds 256 /64s: the whole /56 is one visitor here.
+  for (let i = 1; i <= 5; i++) assert.equal((await press(`2001:db8:5:${(0x100 + i * 0x33).toString(16)}::${i}`)).status, 200, `IPv6 press ${i}`)
+  assert.equal((await press('2001:db8:5:1ff:abcd::1')).status, 429, 'another /64 of the same /56 is the same visitor')
+  assert.equal((await press('2001:db8:5:200::1')).status, 200, 'the next /56 is another visitor')
   const db = await blank.db()
   assert.equal(db.prepare('select count(*) as n from accounts where sample = 1').get().n, 12)
 })
