@@ -129,10 +129,10 @@ create index if not exists sessions_account on sessions(account_id);
 // was deleted in Tidal; it and its stars stay. tidal_id: the subject's or exam's id in Tidal, which it is matched by
 // (null for the sample's made-up ones). A sitting's tidal is what Tidal said last: 'pending' until Tidal has answered,
 // then 'counting' while Tidal's timer counts it or 'off' when it doesn't; at the finish 'counted' or 'off'.
-// tidal_started: this sitting owns Tidal's timer (its own start started it, or it took the timer over or was handed it),
-// so the guarded stop is its to make; at most one sitting of an account per subject, and a finished one only while that
-// stop is under way (one that fails is owed in owed_stops). tidal_activity_at: when Blank last asked Tidal anything for
-// it. See tidal-sync.mjs.
+// tidal_started: this sitting owns Tidal's timer (its own start started it, or may have when Tidal never answered it, or
+// it took the timer over or was handed it), so the guarded stop is its to make; at most one sitting of an account per
+// subject besides those whose start went unanswered, and a finished one only while that stop is under way (one that
+// fails is owed in owed_stops). tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs.
 // elapsed: the page's clock, in seconds, as its last activity said; active_at: when someone was last at the sitting (its
 // start, an activity or a round), so an open one can be carried on and one left for 12 hours finished. See sittings.mjs.
 // point_count: a topic's number of points, and item_count: a source's number of slides, prompts or blocks, each written

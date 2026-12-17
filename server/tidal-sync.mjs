@@ -12,17 +12,19 @@
 // The timer (openSittingTimer). Starting a sitting never waits for Tidal: it is 'pending' while Blank, in the background,
 // starts Tidal's timer on the topic's subject with the topic's name, unless the timer already runs live there. A sitting
 // owns the timer when its own start was answered with Blank's timer on that subject, and then it alone of the account's
-// sittings does. Tidal's `stop` stops whatever timer runs, so Blank never sends one blind: it reads the timer first and
-// stops it only while it is Blank's own on the owning sitting's subject, and otherwise lets it be (the guarded stop).
-// That happens behind a finish (which never waits for Tidal), in the sweep of sittings left open, and before a star is
-// deleted. A stop that fails is owed on the account's subject, kept apart from the sitting so that a deleted star's is
-// still owed, and the hourly sweep tries it again for a day (as does a finish again on the subject). So is the stop of
-// a timer whose start was answered after its sitting had gone with its star, tried at once (settle). A sitting that
-// counted in Tidal without owning the timer (it carried on one another sitting started) takes it over at its finish when
-// no other sitting on the subject has been in use since it began; the mirror of that, the owner hands the timer to
-// another sitting on the subject in use with it (a second device: heard from since the owner began, and no more than two
-// minutes before someone was last at the owner, or later) instead of stopping it, and that sitting's finish stops it. So
-// a timer Blank started never runs on after the last sitting on it is done, nor stops under one still in use.
+// sittings does; a start Tidal never answered at all may have been made, so its sitting owns the timer too, beside any
+// other. Tidal's `stop` stops whatever timer runs, so Blank never sends one blind: it reads the timer first and stops it
+// only while it is Blank's own on the owning sitting's subject, and otherwise lets it be (the guarded stop, which also
+// finds out whether an unanswered start was made). That happens behind a finish (which never waits for Tidal), in the
+// sweep of sittings left open, and before a star is deleted. A stop that fails is owed on the account's subject, kept
+// apart from the sitting so that a deleted star's is still owed, and the hourly sweep tries it again for a day (as does
+// a finish again on the subject). So is the stop of a timer whose start landed, or went unanswered, after its sitting
+// had gone with its star, tried at once (settle). A sitting that counted in Tidal without owning the timer (it carried
+// on one another sitting started) takes it over at its finish when no other sitting on the subject has been in use
+// since it began; the mirror of that, the owner hands the timer to another sitting on the subject in use with it (a
+// second device: heard from since the owner began, and no more than two minutes before someone was last at the owner,
+// or later) instead of stopping it, and that sitting's finish stops it. So a timer Blank started never runs on after
+// the last sitting on it is done, nor stops under one still in use.
 // What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs, not paused, on the
 // sitting's subject. At most once a minute Blank passes activity on while it counts, and only looks while it is off.
 //
@@ -45,7 +47,8 @@ export const OWED_FOR_MS = 24 * 60 * 60_000
  * of it, or its star's delete), another sitting heard from within two minutes before someone was last at the owner counts
  * as in use with it, if it has been heard from since the owner began as well (stopOwned). That moment is the only one
  * with slack: a stop owed and tried again hands the timer only to a sitting heard from since (retryOwed), as one in use at
- * the stop itself was handed it then.
+ * the stop itself was handed it then. A start that lands after its sitting has gone owes the stop from that moment, with
+ * now taken as the gone sitting's last activity (settle).
  */
 export const IN_USE_SLACK_MS = 2 * 60_000
 
@@ -398,14 +401,18 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
   /**
    * Asks Tidal where the timer is and starts it on the sitting's subject unless it runs live there already (a paused one
    * is resumed by the start). Nothing is started for a sitting that has finished meanwhile, and a stop of the account's
-   * still out goes first. The sitting owns the timer only when its own start was answered with Blank's timer on its
+   * still out goes first. The sitting owns the timer when its own start was answered with Blank's timer on its
    * subject, and then it alone of the account's sittings does. That holds even if it finished while the start was out,
    * in which case it stops the timer itself, so a Done pressed during the settle never leaves Tidal's timer running. If
    * the sitting has gone meanwhile (its star deleted, its number perhaps given again), the timer its start began is
-   * nobody's unless an open sitting on the subject has it: the stop is owed from the sitting's start and tried at once
-   * (retryOwed), so a sitting on the subject begun since is handed the timer and otherwise it is stopped. A start
-   * answered 404 (Tidal no longer has the subject) is off for good. Until Tidal has answered at all, the sitting stays
-   * 'pending', and a later activity tries again.
+   * nobody's unless an open sitting on the subject has it: the stop is owed and tried at once (retryOwed), so a sitting
+   * on the subject heard from in the two minutes before (IN_USE_SLACK_MS), and since the gone one began, is handed the
+   * timer and otherwise it is stopped. A start Tidal never answered at all (a timeout, or the connection dropped once it
+   * was sent) may have been made, so it is taken as made, though the sitting stays 'pending': the sitting owns the timer
+   * beside any other (nothing is known to have replaced theirs, so they keep it, and any stop owed stays owed), and the
+   * guarded stop finds out at its finish or its star's delete, or at once if it has finished or gone by then (a start
+   * never made leaves no Blank timer to stop). A start answered 404 (Tidal no longer has the subject) is off for good.
+   * Until Tidal has answered at all, the sitting stays 'pending', and a later activity tries again.
    */
   async function settle(sittingId, accountId, link) {
     const { grant, subject, detail, started } = link
@@ -414,6 +421,7 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     let timer = await ask(accountId, grant, 'read the timer', () => client.timer(grant))
     if (!timer) return
     let owned = false
+    let unanswered = false
     if (!counts(timer, subject)) {
       if (!isOpen(sittingId, accountId, started)) return
       const reply = await call(accountId, grant, 'start the timer', () => client.timerAction(grant, { action: 'start', subjectId: subject, detail }), [404])
@@ -422,28 +430,30 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
         settled(sittingId, accountId, started, 'off')
         return
       }
-      if (!reply.timer) return
-      timer = reply.timer
-      owned = blanksOn(timer, subject)
+      if (reply.timer) {
+        timer = reply.timer
+        owned = blanksOn(timer, subject)
+      } else if (reply.status === null) owned = unanswered = true
+      else return
     }
     let orphaned = false
     db.tx(() => {
       // Ownership passes to this sitting only if it is still there (its star may have been deleted while the start was
-      // out, and its number given to a new sitting since), and only then leaves the account's other sittings (a finished
-      // one whose stop is under way included), and any stop owed is dropped: a newer start has replaced or resumed the
-      // timer they were about.
+      // out, and its number given to a new sitting since). After an answered start it then leaves the account's other
+      // sittings (a finished one whose stop is under way included), and any stop owed is dropped: a newer start has
+      // replaced or resumed the timer they were about.
       const taken = owned && db.run('update sittings set tidal_started = 1 where id = ? and account_id = ? and started = ?', sittingId, accountId, started).changes > 0
-      if (taken) {
+      if (taken && !unanswered) {
         db.run('update sittings set tidal_started = 0 where account_id = ? and id != ? and tidal_started = 1', accountId, sittingId)
         db.run('delete from owed_stops where account_id = ?', accountId)
       }
       // Gone, and no open sitting on the subject has the timer (a finished one's stop may have been made before this
-      // start landed): the stop is owed from this sitting's start, so the retry hands the timer to a sitting begun
-      // since, as this sitting's own stop would have, and to none left before it. Not once the grant has ended, as
-      // nothing can stop it then.
+      // start landed): the stop is owed, dated as this sitting's own stop would date it with its last activity taken as
+      // now (stopOwned), so the retry hands the timer only to a sitting heard from in the slack before now and since
+      // this one began, and to none left before. Not once the grant has ended, as nothing can stop it then.
       orphaned = owned && !taken && !heldOn(accountId, subject) && !!accounts.tidalGrant(accounts.get(accountId))
-      if (orphaned) owe(accountId, subject, started)
-      settled(sittingId, accountId, started, counts(timer, subject) ? 'counting' : 'off')
+      if (orphaned) owe(accountId, subject, Math.max(now() - IN_USE_SLACK_MS, started))
+      if (!unanswered) settled(sittingId, accountId, started, counts(timer, subject) ? 'counting' : 'off')
     })
     if (orphaned) await retryOwed(accountId, subject)
     else if (owned && !isOpen(sittingId, accountId, started)) await stopOwned(sittingId, accountId, started)

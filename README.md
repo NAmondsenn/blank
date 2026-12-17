@@ -122,10 +122,14 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A start Tidal answers with 404
     (it no longer has the subject) makes the sitting `'off'` for good, as does a read that finds the subject deleted in
     Tidal. A sitting owns the timer when its own start was answered with Blank's timer on that subject, and then it
-    alone of the account's sittings does. One that carried on a timer another sitting started takes it over at its
-    finish, so its Done stops it, when no other sitting on the subject has been in use since it began: the owner is
-    finished, deleted, or has sent nothing since (Back, then another star of the subject). While the PC is in use on the
-    subject, the phone's Done leaves the timer to it. The mirror of that: the owner's Done, while another open sitting
+    alone of the account's sittings does. A start Tidal never answered at all (a timeout, or the connection dropped once
+    it was sent) may have been made, so the sitting owns the timer too, beside any other, and stays `'pending'`: its
+    finish (the sweep's included) or its star's delete makes the guarded stop, at once if it has finished or gone by the
+    time the call ends, and a start never made leaves no Blank timer to stop. A sitting that carried on a timer another
+    sitting started takes it over at its finish, so its Done stops it, when no other sitting on the subject has been in
+    use since it began: the owner is finished, deleted, or has sent nothing since (Back, then another star of the
+    subject). While the PC is in use on the subject, the phone's Done leaves the timer to it. The mirror of that:
+    the owner's Done, while another open sitting
     on the subject has been in use since the owner began and since someone was last at the owner (heard from no more
     than two minutes before that, as pages are heard from about once a minute), hands that sitting the timer instead of
     stopping it, and that sitting's Done stops it. So the phone's time still counts after the PC's Done, while a sitting
@@ -161,7 +165,8 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     count as in use). The delete waits for that, each call to Tidal within two seconds, and goes ahead whatever Tidal
     says: a stop that fails is owed, as at a finish, and outlives the star. It does not wait for a sitting's start still
     out to Tidal: when that answer lands, unless an open sitting on the subject already has the timer, the timer it
-    began is handed to a sitting on the subject begun since, or else stopped (owed, as at a finish, if that fails).
+    began is handed to a sitting on the subject heard from since the gone one began and in the two minutes before the
+    answer landed, or else stopped (owed, as at a finish, if that fails).
   - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
     `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
     (its `tidal` is Tidal's live word, not how it will finish). A sample account's is always `'none'`.
