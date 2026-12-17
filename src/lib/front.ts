@@ -112,3 +112,6 @@ export function skySummary(data: PreviewData): string {
 
 /** A sample account (the preview's "Look around with sample data") has an id of `sample-<number>`. */
 export const isSample = (account: Me['account']) => !!account && account.id.startsWith('sample-')
+
+/** Who the waiting card thanks: the display name, trimmed, or the username when it is blank, as Tidal's card does. */
+export const waitingName = (account: { displayName?: string | null; username: string }) => account.displayName?.trim() || account.username

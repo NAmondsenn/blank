@@ -4,7 +4,7 @@ import { api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { useMedia, useScrollFade, useSize } from '../lib/hooks'
 import { NO_SUBJECTS, SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
-import { brightFigure, chipText, examFigure, healedFigure, leftParts, leftText, needLine, urgentSubject, weekFigure } from '../lib/tonight'
+import { brightFigure, chipText, examFigure, healedFigure, leftParts, leftText, momentStar, needLine, urgentSubject, weekFigure } from '../lib/tonight'
 import type { HomeData, SkyStar, Subject } from '../lib/types'
 import { Constellations } from '../components/stars/Constellations'
 import { Figure } from '../components/stars/Figure'
@@ -51,8 +51,8 @@ export function TonightPage({ tidalUrl }: { tidalUrl: string }) {
         lastLoad.current = Date.now()
         setError('')
         setLoaded({ home, at: lastLoad.current })
-        // The newest supernova he hasn't been shown, once, on load.
-        setNova(open => open ?? home.novaUnseen[0] ?? null)
+        // The newest supernova he hasn't been shown, once, on load; never a star reignited since.
+        setNova(open => momentStar(open, home))
       })
       .catch(e => setError(errorText(e)))
   }, [])

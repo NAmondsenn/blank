@@ -77,7 +77,7 @@ const ends = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
 
 /** The next exam: how far off, then its name, when it is, and where with its notes ("Add them in Tidal" with none). */
 export function examFigure(exam: HomeData['nextExam']): FigureText {
-  const label = 'Next exam'
+  const label = 'Next exam:' // with the colon, as his note 4 has it (pages M8)
   if (!exam) return { label, value: 'None yet', title: 'No exams in Tidal yet', time: '', detail: 'Add them in Tidal and they show here.', empty: true }
   const place = exam.location.trim()
   const notes = exam.notes.trim()
@@ -205,6 +205,15 @@ export function needLine(code: string, star: StarState, now: number, first: bool
 }
 
 /** The supernova moment's words: when it was last tested and how it went, then what happens next. */
+/** The supernova the moment plays: one already open while its star is still a supernova or a remnant, or else the newest
+ * unseen one that still is. A star reignited since (in another tab, before a reload) keeps its novaAt, so it is still
+ * unseen, but it shines: it never gets the moment, and an open one closes. */
+export function momentStar(open: number | null, home: { novaUnseen: readonly number[]; stars: readonly { id: number; star: { stage: Stage } }[] }): number | null {
+  const lost = (id: number) => home.stars.some(s => s.id === id && (s.star.stage === 'nova' || s.star.stage === 'remnant'))
+  if (open != null) return lost(open) ? open : null
+  return home.novaUnseen.find(lost) ?? null
+}
+
 export function novaText(star: StarState, now: number): string {
   const next = "What's left of it will fade over the next few weeks unless you reignite it."
   if (star.lastTested == null) return next

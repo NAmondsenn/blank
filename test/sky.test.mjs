@@ -6,6 +6,7 @@ import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
   cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement, needYouText, scaleLabels,
+  lineZoom,
 } from '../src/lib/sky.ts'
 import { placeStar, subjectSlot } from '../server/sky.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
@@ -631,6 +632,9 @@ test('what a screen reader hears as the view changes, one full stop to each sent
   assert.equal(viewAnnouncement(flow, null, [flow], NOW), 'Network flow: remnant. Went supernova 9 days ago. Fading.')
   const bf = { ...skyStar(3, 'dying', { daysLeft: 2, life: 0.1 }), name: 'Bellman-Ford' }
   assert.equal(viewAnnouncement(bf, null, [bf], NOW), 'Bellman-Ford: dying. Goes supernova in about 2 days.')
+  // A supernova's countdown names its stage already, so "supernova" is said once (a deferred minor of Task 4).
+  const tries = { ...skyStar(4, 'nova', { novaAt: NOW - 2 * DAY }), name: 'Tries' }
+  assert.equal(viewAnnouncement(tries, null, [tries], NOW), 'Tries: went supernova 2 days ago.')
   const sub = { id: 1, code: 'CSC2032', name: 'Algorithms', colour: '#45e6cf', examDate: null, gone: false, sky: { cx: 0, cy: 0, r: 1 } }
   assert.equal(viewAnnouncement(null, sub, [bf, heaps], NOW), 'Showing CSC2032 Algorithms. 1 in trouble, 1 not lit.')
   assert.equal(viewAnnouncement(null, { ...sub, name: '' }, [], NOW), 'Showing CSC2032. No stars here yet.')
@@ -755,4 +759,12 @@ test('with larger labels and codes alone, across random skies no two labels over
 test('how many stars need him, as the sky card and Tonight say it', () => {
   assert.equal(needYouText(1), '1 star needs you')
   assert.equal(needYouText(7), '7 stars need you')
+})
+
+test("the dotted lines keep the width they had at rest while the camera moves, and take the new one once it settles", () => {
+  // Pages I1: nothing inside the moving world is drawn again each frame; the lines snap sharp at the end, as the stars do.
+  assert.equal(lineZoom(null, 0.8, false), 0.8)
+  assert.equal(lineZoom(null, 0.8, true), 0.8, 'the first camera is taken as it is, moving or not')
+  assert.equal(lineZoom(0.8, 1.6, true), 0.8, 'an ease or a pinch under way keeps the width it had at rest')
+  assert.equal(lineZoom(0.8, 1.6, false), 1.6, 'settled, the lines are drawn for the new zoom')
 })

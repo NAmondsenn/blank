@@ -332,11 +332,23 @@ function MostMissed({ topic }: { topic: TopicFull }) {
 function Points({ topic, onSaved }: { topic: TopicFull; onSaved: (t: TopicFull) => void }) {
   const [tidy, setTidy] = useState(false)
   const [error, setError] = useState('')
+  const tidyRef = useRef<HTMLButtonElement>(null)
+  // After "Save the points" or "Cancel", focus goes back to "Tidy the points" rather than to the page (a deferred minor).
+  const backToTidy = useRef(false)
+  useEffect(() => {
+    if (tidy || !backToTidy.current) return
+    backToTidy.current = false
+    tidyRef.current?.focus()
+  }, [tidy])
+  const close = () => {
+    backToTidy.current = true
+    setTidy(false)
+  }
   const save = async (points: Point[]) => {
     setError('')
     try {
       const saved = await api.put<TopicFull>(`/api/topics/${topic.id}`, { points })
-      setTidy(false)
+      close()
       onSaved(saved)
     } catch (e) {
       setError(errorText(e))
@@ -346,10 +358,10 @@ function Points({ topic, onSaved }: { topic: TopicFull; onSaved: (t: TopicFull) 
     <section className="topic-panel topic-points" aria-labelledby="topic-points-title">
       <div className="topic-panel-head">
         <h2 id="topic-points-title">{topic.points.length === 1 ? '1 point' : `${topic.points.length} points`}</h2>
-        {!tidy && <button type="button" className="pill-glass topic-small" onClick={() => setTidy(true)}>Tidy the points</button>}
+        {!tidy && <button ref={tidyRef} type="button" className="pill-glass topic-small" onClick={() => setTidy(true)}>Tidy the points</button>}
       </div>
       {tidy
-        ? <PointTidy points={topic.points} saveLabel="Save the points" onSave={save} onCancel={() => { setTidy(false); setError('') }} />
+        ? <PointTidy points={topic.points} saveLabel="Save the points" onSave={save} onCancel={() => { close(); setError('') }} />
         : <PointList points={topic.points} />}
       {error && <p className="topic-error" role="alert">{error}</p>}
     </section>
@@ -391,9 +403,10 @@ function Delete({ topic }: { topic: TopicFull }) {
   }
   return (
     <div className="topic-delete topic-asking" role="group" aria-labelledby={error ? 'topic-delete-error' : 'topic-delete-q'}>
+      {/* Keyed, so the alert is a new element and is read out, not the question's paragraph changed. */}
       {error
-        ? <p id="topic-delete-error" className="topic-error" role="alert">{error}</p>
-        : <p id="topic-delete-q"><b>Delete {topic.name}?</b> Its sittings and history go with it, and it can't be brought back.</p>}
+        ? <p key="error" id="topic-delete-error" className="topic-error" role="alert">{error}</p>
+        : <p key="ask" id="topic-delete-q"><b>Delete {topic.name}?</b> Its sittings and history go with it, and it can't be brought back.</p>}
       <div className="topic-delete-go">
         {!error && <button type="button" className="topic-danger topic-danger-go" disabled={busy} onClick={() => void remove()}>Delete it</button>}
         <button ref={keepRef} type="button" className="pill-glass" onClick={keep}>{error ? 'Close' : 'Keep it'}</button>

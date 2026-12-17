@@ -42,18 +42,19 @@
 .sm[data-moving] .sm-world { will-change: transform; }
 .sm-svg { display: block; overflow: visible; }
 
-.sm-con { transition: opacity 0.5s ease; }
-/* The other constellations while one is in focus: still there, shadowed out, without colour, quiet. */
+/* The other constellations while one is in focus: still there, shadowed out, without colour, quiet. The dim is at once
+   (pages I1): a fade, theirs or their lines', would draw every dimmed constellation again under its plane-wide filter
+   each frame, while the camera eases. */
 .sm-dim { opacity: 0.22; filter: url(#st-mute); }
 .sm-dim :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift) { animation-play-state: paused; }
-/* Dotted lines a steady hairline wide at any zoom. */
+/* Dotted lines a steady hairline wide at any zoom: drawn for the zoom the camera settles at (--line-z, set by the map
+   only once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. */
 .sm-lines {
   fill: none;
   stroke-opacity: 0.6;
-  stroke-width: calc(0.95px / var(--cam-z));
-  stroke-dasharray: calc(1.4px / var(--cam-z)) calc(4.2px / var(--cam-z));
+  stroke-width: calc(0.95px / var(--line-z, var(--cam-z)));
+  stroke-dasharray: calc(1.4px / var(--line-z, var(--cam-z))) calc(4.2px / var(--line-z, var(--cam-z)));
   stroke-linecap: round;
-  transition: opacity 0.5s ease;
 }
 .sm-dim .sm-lines { opacity: 0.3; }
 .sm-glow { transition: opacity 0.7s ease; }
@@ -201,6 +202,6 @@ div.sm-star { pointer-events: none; }
 .sm-zoom button:focus-visible { outline-offset: -4px; border-radius: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sm, .sm-con, .sm-lines, .sm-glow, .sm-sel { transition: none; }
+  .sm, .sm-glow, .sm-sel { transition: none; }
   .sm-sel::before { animation: none; }
 }

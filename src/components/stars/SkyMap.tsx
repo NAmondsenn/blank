@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
-import { CORE_R, LABEL_R, PLANE, constellationLines, mapKeyTarget, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
+import { CORE_R, LABEL_R, PLANE, constellationLines, lineZoom, mapKeyTarget, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
 import type { Box, CameraMode, Inset, LabelMode, LabelType, Point, TagMode } from '../../lib/sky'
 import { useSize } from '../../lib/hooks'
 import { StarMark } from './Star'
@@ -132,6 +132,11 @@ export function SkyMap({
   const avoid = useMemo(() => (zoomBox ? [zoomBox] : []), [zoomBox])
   const view = useSkyCamera({ rootRef, size, inset, mode: camera, all: stars, focus: focusPoints, focusZoom, movable, avoid })
   const { cam, settled, limits } = view
+  // The lines' width follows the camera only once it settles (pages I1): while it moves, the world is a layer the
+  // compositor carries and nothing in it is drawn again each frame. Kept from render to render, as React allows.
+  const [lineZ, setLineZ] = useState<number | null>(null)
+  const nextLineZ = cam ? lineZoom(lineZ, cam.z, view.moving) : lineZ
+  if (nextLineZ !== lineZ) setLineZ(nextLineZ)
   useLayoutEffect(() => {
     const el = zoomRef.current
     const root = rootRef.current
@@ -295,7 +300,7 @@ export function SkyMap({
   const atMax = !!cam && cam.z >= limits.max - 1e-6
   const atMin = !!cam && cam.z <= limits.min + 1e-6
   const style = {
-    ...(cam ? { '--cam-x': `${cam.tx}px`, '--cam-y': `${cam.ty}px`, '--cam-z': cam.z } : {}),
+    ...(cam ? { '--cam-x': `${cam.tx}px`, '--cam-y': `${cam.ty}px`, '--cam-z': cam.z, '--line-z': nextLineZ } : {}),
     '--sm-name': `${type.name}px`, '--sm-name-line': `${type.nameLine}px`, '--sm-sub': `${type.sub}px`, '--sm-sub-line': `${type.subLine}px`,
     '--sm-code': `${type.code}px`, '--sm-code-line': `${type.codeLine}px`, '--sm-full': `${type.full}px`, '--sm-full-line': `${type.fullLine}px`,
   } as CSSProperties

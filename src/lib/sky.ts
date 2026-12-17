@@ -333,6 +333,11 @@ export function frame(points: readonly Point[], view: Size, inset: Inset = NO_IN
 }
 
 /** The camera at zoom z, keeping the plane's point under the screen point `at` where it is. */
+/** The zoom the dotted lines are drawn for (pages I1): the camera's own once it settles; while it moves (an ease, a pinch)
+ * the one it had at rest, so nothing inside the moving world is drawn again each frame. The lines snap sharp at the end,
+ * as the stars do. */
+export const lineZoom = (atRest: number | null, z: number, moving: boolean) => (moving && atRest != null ? atRest : z)
+
 export function zoomAt(cam: Camera, z: number, at: Point): Camera {
   const x = (at.x - cam.tx) / cam.z
   const y = (at.y - cam.ty) / cam.z
@@ -562,7 +567,8 @@ export function viewAnnouncement(picked: { name: string; star: StarState } | nul
   if (picked) {
     const stage = stageLabel(picked.star.stage)
     const said = sentence(countdownText(picked.star, now))
-    return said.startsWith(stage) ? `${picked.name}: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : `${picked.name}: ${stage.toLowerCase()}. ${said}`
+    const named = said.toLowerCase().includes(stage.toLowerCase()) // "Went supernova 2 days ago" names its stage already
+    return named ? `${picked.name}: ${said.charAt(0).toLowerCase()}${said.slice(1)}` : `${picked.name}: ${stage.toLowerCase()}. ${said}`
   }
   if (subject) {
     const counts = countsText(skyCounts(stars.filter(s => s.subjectId === subject.id)))

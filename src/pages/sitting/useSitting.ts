@@ -176,6 +176,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     document.addEventListener('visibilitychange', seen)
     window.addEventListener('pagehide', hide)
     return () => {
+      // Left inside the app (the browser's Back, the back gesture), no pagehide comes: the owed one goes now (pages M4).
+      hide()
       events.forEach(e => window.removeEventListener(e, touch, { capture: true }))
       clearInterval(every)
       document.removeEventListener('visibilitychange', seen)

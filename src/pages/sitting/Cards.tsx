@@ -47,10 +47,12 @@ export function CardsOffer({ s, sent, onSent }: { s: Sitting; sent: string | nul
       <ul>
         {cards.map((c, i) => (
           <li key={c.id} data-off={!c.on || undefined}>
-            <input type="checkbox" checked={c.on} disabled={!c.on && !canChooseCard(ticked)} aria-label="Send this card" onChange={e => edit(i, { on: e.target.checked })} />
+            <label className="sit-cards-tick">
+              <input type="checkbox" checked={c.on} disabled={!c.on && !canChooseCard(ticked)} aria-label={`Send card ${i + 1}`} onChange={e => edit(i, { on: e.target.checked })} />
+            </label>
             <div className="sit-cards-fields">
-              <textarea rows={2} value={c.front} aria-label="Front" onChange={e => edit(i, { front: e.target.value })} />
-              <textarea rows={2} value={c.back} aria-label="Back" onChange={e => edit(i, { back: e.target.value })} />
+              <textarea rows={2} value={c.front} aria-label={`Card ${i + 1}, front`} onChange={e => edit(i, { front: e.target.value })} />
+              <textarea rows={2} value={c.back} aria-label={`Card ${i + 1}, back`} onChange={e => edit(i, { back: e.target.value })} />
             </div>
           </li>
         ))}
@@ -58,7 +60,7 @@ export function CardsOffer({ s, sent, onSent }: { s: Sitting; sent: string | nul
       {error && <p className="sit-error" role="alert">{error}</p>}
       <div className="sit-cards-go">
         <button type="button" className="pill-glass" onClick={() => setOpen(false)}>Not now</button>
-        <button type="button" className="pill" disabled={!chosen.length || busy} onClick={send}>{busy ? 'Sending…' : `Send ${chosen.length}`}</button>
+        <button type="button" className="pill" disabled={!chosen.length || busy} onClick={send}>{busy ? 'Sending…' : `Send ${chosen.length} ${chosen.length === 1 ? 'card' : 'cards'}`}</button>
       </div>
     </section>
   )

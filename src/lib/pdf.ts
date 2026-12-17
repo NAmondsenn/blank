@@ -122,7 +122,13 @@ export function slideImage(file: string, index: number, width: number): Promise<
   if (!p) {
     p = (async () => {
       let d = docs.get(file)
-      if (!d) { d = load(`/api/files/${file}`).promise; docs.set(file, d) }
+      if (!d) {
+        const opening = load(`/api/files/${file}`).promise
+        docs.set(file, opening)
+        // A load that fails (a blip on a bus) is forgotten, so the next slide tries again (pages M2).
+        opening.catch(() => { if (docs.get(file) === opening) docs.delete(file) })
+        d = opening
+      }
       const doc = await d!
       const page = await doc.getPage(index + 1)
       const natural = page.getViewport({ scale: 1 })

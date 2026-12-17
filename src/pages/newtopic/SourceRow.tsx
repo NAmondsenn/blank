@@ -27,9 +27,10 @@ export function SourceRow({ item, icon, detail, goes, onOpen, onRemoved }: {
       </div>
       {asking && (
         <div className="nt-ask" role="group" aria-label={`Remove ${item.title}`}>
+          {/* Keyed, so the alert is a new element and is read out, not the question's paragraph changed. */}
           {error
-            ? <p role="alert">{error}</p>
-            : <p><b>Remove {item.title}?</b> {goes}</p>}
+            ? <p key="error" role="alert">{error}</p>
+            : <p key="ask"><b>Remove {item.title}?</b> {goes}</p>}
           <div className="nt-go">
             {!error && <button type="button" className="nt-danger" disabled={busy} onClick={() => void remove()}>Remove it</button>}
             <button ref={keepRef} type="button" className="pill-glass" onClick={keep}>{error ? 'Close' : 'Keep it'}</button>

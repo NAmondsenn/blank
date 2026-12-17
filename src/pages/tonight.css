@@ -64,8 +64,6 @@
 
 .tn-figures { position: relative; padding: 8px 0 30px; }
 .tn-cons { position: relative; padding-top: 12px; }
-.tn-nosubjects h3 { font-size: 22px; line-height: 1.2; font-weight: 400; }
-.tn-nosubjects p { max-width: 36em; margin-top: 6px; color: var(--dim); }
 
 /* ---------- below a wide screen (from 1100 px): the window goes under the words, full width ---------- */
 

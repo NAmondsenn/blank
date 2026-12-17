@@ -1,6 +1,6 @@
 /* A star's own page (Topic.tsx): the star large in its stage beside its name, constellation and countdown, the life chart
    across the page, the sittings and the most missed points side by side, the points, and deleting it. On a phone it all
-   stacks, the star centred over its name. Tidying points (PointTidy) is styled here too; a new star uses it. */
+   stacks, the star centred over its name. Tidying points (PointTidy) is styled with it, in src/components/tidy.css. */
 
 .topic { position: relative; max-width: 1180px; margin: 0 auto; padding: 4px 44px 56px; }
 .topic-back { margin: 2px 0 6px -4px; padding: 0 16px 0 12px; font-size: 14.5px; }

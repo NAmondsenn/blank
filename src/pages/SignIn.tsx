@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { navigate } from '../lib/router'
-import { previewFigures, previewSky, signinMessage, skySummary, withoutSignin } from '../lib/front'
+import { previewFigures, previewSky, signinMessage, skySummary, waitingName, withoutSignin } from '../lib/front'
 import type { PreviewFigures } from '../lib/front'
 import { SKY_INTRO } from '../lib/sky'
 import type { Me, PreviewData } from '../lib/types'
@@ -49,7 +49,7 @@ export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
         </div>
         <div className="fp-cardslot">
           {waiting
-            ? <WaitingCard name={waiting.displayName || waiting.username} onMe={onMe} />
+            ? <WaitingCard name={waitingName(waiting)} onMe={onMe} />
             : <SignInCard preview={me.preview} message={message} onMe={onMe} />}
         </div>
       </main>
@@ -143,15 +143,19 @@ function SignInCard({ preview, message, onMe }: { preview: boolean; message: str
   )
 }
 
-/** Waiting for approval, in Notes' words; Blank asks again every 30 seconds and opens once the answer is anything but
- * still waiting (approved opens Blank; signed out or declined shows the plain front page). */
+/** Waiting for approval, in Notes' words; Blank asks again every 30 seconds while the page is visible, and at once when it
+ * comes back, and opens once the answer is anything but still waiting (approved opens Blank; signed out or declined shows
+ * the plain front page). As Tidal's card does (pages M6). */
 function WaitingCard({ name, onMe }: { name: string; onMe: (me: Me) => void }) {
+  // The words go in after mount, so the live region announces them.
+  const [shown, setShown] = useState(false)
+  useEffect(() => setShown(true), [])
   useEffect(() => {
     let live = true
     // A slow answer is not stacked on by the next check.
     let asking = false
-    const timer = window.setInterval(async () => {
-      if (asking) return
+    const check = async () => {
+      if (!live || asking || document.visibilityState !== 'visible') return
       asking = true
       try {
         const next = await api.get<Me>('/api/me')
@@ -165,19 +169,27 @@ function WaitingCard({ name, onMe }: { name: string; onMe: (me: Me) => void }) {
       } finally {
         asking = false
       }
-    }, CHECK_EVERY)
+    }
+    const timer = window.setInterval(() => void check(), CHECK_EVERY)
+    const onVisible = () => void check()
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       live = false
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [onMe])
 
   return (
-    <section className="fp-card fp-waiting" aria-label="Waiting for approval" aria-live="polite">
-      <p>
-        Thanks for signing up, {name}. New sign-ups require admin approval. You will be signed in automatically once your
-        account has been approved. In the meantime, you can view the live preview.
-      </p>
+    <section className="fp-card fp-waiting" aria-label="Waiting for approval">
+      <div role="status">
+        {shown && (
+          <p>
+            Thanks for signing up, {name}. New sign-ups require admin approval. You will be signed in automatically once
+            your account has been approved. In the meantime, you can view the live preview.
+          </p>
+        )}
+      </div>
     </section>
   )
 }

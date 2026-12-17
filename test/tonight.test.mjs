@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   durationText, minutesText, dayWord, examWhenText, examDaysText, listText, examFigure, brightFigure, weekFigure,
-  healedFigure, listOrder, leftText, leftParts, needLine, novaText, urgentSubject, chipText,
+  healedFigure, listOrder, leftText, leftParts, needLine, novaText, urgentSubject, chipText, momentStar,
 } from '../src/lib/tonight.ts'
 
 process.env.TZ = 'Europe/London'
@@ -71,7 +71,7 @@ const EXAM = {
 
 test('next exam: how far off, then its name, its time and where it is with its notes', () => {
   const f = examFigure(EXAM)
-  assert.equal(f.label, 'Next exam')
+  assert.equal(f.label, 'Next exam:', 'with the colon, as his note 4 has it (pages M8)')
   assert.equal(f.value, '30 days')
   assert.equal(f.title, 'CSC2032 written exam')
   assert.equal(f.time, 'Thursday 14 January, 9:30 to 11:30')
@@ -90,7 +90,7 @@ test('next exam details: a place that already ends a sentence, a place alone, no
 
 test('no exam: an invitation to add them in Tidal, not an empty box', () => {
   assert.deepEqual(examFigure(null), {
-    label: 'Next exam', value: 'None yet', title: 'No exams in Tidal yet', time: '', detail: 'Add them in Tidal and they show here.', empty: true,
+    label: 'Next exam:', value: 'None yet', title: 'No exams in Tidal yet', time: '', detail: 'Add them in Tidal and they show here.', empty: true,
   })
 })
 
@@ -265,4 +265,14 @@ test("a constellation chip says how many of its stars need him, without a zero",
   assert.equal(chipText([star(1, 'nova'), star(2, 'shining')]), '1 needs you')
   assert.equal(chipText([star(1, 'shining'), star(2, 'remnant')]), 'Nothing needs you')
   assert.equal(chipText([]), 'No stars yet')
+})
+
+test("the supernova moment plays only for a star still lost: one reignited before a reload never gets it", () => {
+  // A deferred minor of Task 5: reignited in another tab, the star stays in novaUnseen (its novaAt is kept) but shines.
+  const at = (id, stage) => ({ id, star: { stage } })
+  const home = { novaUnseen: [3, 2, 1], stars: [at(1, 'remnant'), at(2, 'nova'), at(3, 'shining')] }
+  assert.equal(momentStar(null, home), 2, 'the newest unseen one that is still a supernova')
+  assert.equal(momentStar(1, home), 1, 'one already open stays while it is still lost')
+  assert.equal(momentStar(3, home), null, 'one reignited since closes')
+  assert.equal(momentStar(null, { novaUnseen: [3], stars: [at(3, 'shining')] }), null)
 })

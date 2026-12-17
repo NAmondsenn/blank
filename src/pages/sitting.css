@@ -448,9 +448,12 @@
 .sit-cards h3 { font-size: 17px; font-weight: 600; letter-spacing: 0; }
 .sit-cards-say { margin-top: 4px; font-size: 14px; color: var(--dim); }
 .sit-cards ul { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; }
-.sit-cards li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; }
+.sit-cards li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px; align-items: start; }
 .sit-cards li[data-off] .sit-cards-fields { opacity: 0.45; }
-.sit-cards input[type='checkbox'] { width: 20px; height: 20px; margin: 10px 0 0; accent-color: #cfe0ff; }
+/* Each box's target is 44 px square (pages I2), reaching into the panel's padding so the box stays where it was. */
+.sit-cards-tick { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -12px; cursor: pointer; }
+.sit-cards-tick:has(input:disabled) { cursor: default; }
+.sit-cards input[type='checkbox'] { width: 20px; height: 20px; margin: 0; accent-color: #cfe0ff; cursor: inherit; }
 .sit-cards-fields { display: grid; gap: 6px; }
 .sit-cards textarea {
   width: 100%;
@@ -580,6 +583,13 @@
   .sit-done-title { font-size: 34px; }
   .sit-done-star { width: 170px; height: 170px; }
   .sit-done .hl-go { width: 100%; }
+}
+
+/* A 360 px phone with Go until 100% and the reading timer running: tighter pills keep the row on the screen (pages M1;
+   at 390 px dropping "left" from the timer is enough). */
+@media (max-width: 380px) {
+  .sit-settings { gap: 4px; }
+  .sit-set { gap: 4px; padding: 0 9px; }
 }
 
 /* With reduced motion the blank is a plain fade of the whole (Blanking.tsx), so its pieces keep still. */

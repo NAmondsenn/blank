@@ -3,7 +3,7 @@
 // here with Node's type stripping, like test/sky.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { signinMessage, withoutSignin, previewSky, previewFigures, skySummary, isSample } from '../src/lib/front.ts'
+import { signinMessage, withoutSignin, previewSky, previewFigures, skySummary, isSample, waitingName } from '../src/lib/front.ts'
 
 const counts = (over = {}) => ({ new: 0, shining: 0, cooling: 0, giant: 0, dying: 0, nova: 0, remnant: 0, ...over })
 const empty = { stars: [], counts: counts(), healedThisWeek: 0, minutesThisWeek: 0, sittingsThisWeek: 0 }
@@ -131,4 +131,11 @@ test('a sample account is told apart by its id', () => {
   assert.equal(isSample(account('sample-12')), true)
   assert.equal(isSample(account('3f2a7c1e-0000-4000-8000-000000000001')), false)
   assert.equal(isSample(null), false)
+})
+
+test("the waiting card thanks him by his display name, trimmed, or by his username when it is blank (as Tidal's does)", () => {
+  // Pages M6: Tidal trims the display name before falling back to the username.
+  assert.equal(waitingName({ displayName: '  Nathaniel ', username: 'nat' }), 'Nathaniel')
+  assert.equal(waitingName({ displayName: '   ', username: 'nat' }), 'nat')
+  assert.equal(waitingName({ displayName: null, username: 'nat' }), 'nat')
 })
