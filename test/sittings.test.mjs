@@ -173,6 +173,7 @@ test('a stop that failed at the finish is owed: the next hourly sweep makes it, 
   const { tidal, db, clock, timer, tidalAccount, sitting, row } = await unit(t)
   const mine = await tidalAccount()
   const actions = () => tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action)
+  const owed = () => db.all('select subject from owed_stops where account_id = ?', mine.id).map(o => o.subject)
   const done = async s => {
     timer.start(s, mine.id)
     assert.equal(await timer.activity(s, mine.id), 'counting')
@@ -181,7 +182,8 @@ test('a stop that failed at the finish is owed: the next hourly sweep makes it, 
     tidal.fail = 500
     assert.equal(await timer.end(s, mine.id, true), 'counted')
     tidal.fail = null
-    assert.equal(row(s).tidal_started, 1, 'the stop is owed')
+    assert.deepEqual(owed(), [mine.subject.id], 'the stop is owed, kept apart from the sitting')
+    assert.equal(row(s).tidal_started, 0)
     assert.equal(tidal.studyOf(mine.user.id).timer.active, true)
   }
   const first = sitting(mine.id, mine.topic)
@@ -189,7 +191,7 @@ test('a stop that failed at the finish is owed: the next hourly sweep makes it, 
   clock.at += HOUR
   assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [], 'nothing left open to finish')
   assert.equal(tidal.studyOf(mine.user.id).timer.active, false, 'the sweep made the stop')
-  assert.equal(row(first).tidal_started, 0)
+  assert.deepEqual(owed(), [])
   assert.deepEqual(actions(), ['start', 'stop'])
 
   // Owed for more than a day: given up, and nothing is sent.
@@ -199,7 +201,55 @@ test('a stop that failed at the finish is owed: the next hourly sweep makes it, 
   const calls = tidal.seen.length
   await sweepIdleSittings({ db, timer, now: clock.at })
   assert.equal(tidal.seen.length, calls)
-  assert.equal(row(second).tidal_started, 0)
+  assert.deepEqual(owed(), [], 'given up')
+})
+
+test("a stop that failed as a star was deleted is still owed: the sweep makes it while the timer is still Blank's own on that subject, and leaves one that is not", async t => {
+  const { tidal, db, clock, timer, tidalAccount, sitting } = await unit(t)
+  const mine = await tidalAccount()
+  const other = tidal.addSubject(mine.user.id, { name: 'CSC2031 Security' })
+  const subjectHere = db.get('select id from subjects where tidal_id = ?', mine.subject.id).id
+  const actions = () => tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action)
+  const owed = () => db.all('select subject from owed_stops where account_id = ?', mine.id).map(o => o.subject)
+  const now = () => tidal.studyOf(mine.user.id).timer
+  // A star whose sitting starts the timer, deleted as the route deletes one (the guarded stop first) while Tidal is down.
+  const deletedWhileDown = async () => {
+    const star = addTopic(db, mine.id, subjectHere)
+    const s = sitting(mine.id, star)
+    timer.start(s, mine.id)
+    assert.equal(await timer.activity(s, mine.id), 'counting')
+    tidal.fail = 'network'
+    await timer.beforeDelete(star, mine.id)
+    db.run('delete from topics where id = ? and account_id = ?', star, mine.id)
+    tidal.fail = null
+    assert.equal(db.get('select count(*) as n from sittings where id = ?', s).n, 0, 'the sitting went with its star')
+    assert.deepEqual([now().active, now().source, now().subjectId], [true, 'blank', mine.subject.id], 'the stop did not reach Tidal')
+    assert.deepEqual(owed(), [mine.subject.id], 'the stop is owed all the same')
+  }
+
+  // Tidal is up again by the sweep, and the timer is still Blank's own on that subject: stopped.
+  await deletedWhileDown()
+  clock.at += HOUR
+  await sweepIdleSittings({ db, timer, now: clock.at })
+  assert.equal(now().active, false, 'the sweep made the stop')
+  assert.deepEqual(owed(), [])
+  assert.deepEqual(actions(), ['start', 'stop'])
+
+  // By the sweep, Tidal's own timer runs on the subject, or Blank's on another subject: left running, and the stop dropped.
+  for (const [what, replace] of [
+    ["Tidal's own on the subject", () => tidal.startTimer(mine.user.id, mine.subject.id, { detail: 'Paper' })],
+    ["Blank's on another subject", () => tidal.startTimer(mine.user.id, other.id, { source: 'blank', detail: 'Hashing' })],
+  ]) {
+    tidal.timer(mine.user.id, 'blank', { action: 'stop' })
+    await deletedWhileDown()
+    replace()
+    const before = { ...now() }
+    clock.at += HOUR
+    await sweepIdleSittings({ db, timer, now: clock.at })
+    assert.deepEqual({ ...now() }, before, `${what} runs on`)
+    assert.deepEqual(owed(), [], `${what}: nothing left owed`)
+  }
+  assert.deepEqual(actions(), ['start', 'stop', 'start', 'start'], 'no stop was sent for either')
 })
 
 test('the sweep runs a minute after the start and then every hour, never twice at once, and stops when told', async t => {

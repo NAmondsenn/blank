@@ -135,6 +135,17 @@ function own(table, id, accountId) {
   return row
 }
 
+/**
+ * Sitting `s`, looked up before the body was read, as it is now: by its account and its start too, since a sitting
+ * deleted meanwhile with its star may have given its number to a new sitting, another account's or this one's. Gone, it
+ * is a 404.
+ */
+function sameSitting(s, accountId) {
+  const row = db.get('select * from sittings where id = ? and account_id = ? and started = ?', s.id, accountId, s.started)
+  if (!row) throw new HttpError(404, 'Not found.')
+  return row
+}
+
 /** The account's subject, for something new in it: one deleted in Tidal keeps its stars but takes nothing new. */
 function openSubject(id, accountId) {
   const subject = own('subjects', id, accountId)
@@ -558,14 +569,17 @@ route('PUT', '/api/topics/:id', async (req, res, { account, params }) => {
 
 // A star goes with its sittings and rounds, and its rounds' photos with them once nothing of the account names them.
 // Tidal's timer, if one of its sittings has it, is stopped first as a finish would stop it (tidal-sync.mjs), while the
-// rows that say whose it is are still there.
+// rows that say whose it is are still there. The star is looked up again after that wait: deleted meanwhile (a second
+// Delete), its number may be a new star's by now, which stays.
 route('DELETE', '/api/topics/:id', async (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
   await timer.beforeDelete(t.id, account.id)
-  const photos = db.all(`select distinct r.photo from rounds r join sittings s on s.id = r.sitting_id
-    where s.topic_id = ? and s.account_id = ? and r.photo is not null`, t.id, account.id).map(r => r.photo)
-  db.run('delete from topics where id = ? and account_id = ?', t.id, account.id)
-  storage.removeUnused(account.id, photos)
+  if (db.get('select 1 from topics where id = ? and account_id = ? and created = ?', t.id, account.id, t.created)) {
+    const photos = db.all(`select distinct r.photo from rounds r join sittings s on s.id = r.sitting_id
+      where s.topic_id = ? and s.account_id = ? and r.photo is not null`, t.id, account.id).map(r => r.photo)
+    db.run('delete from topics where id = ? and account_id = ?', t.id, account.id)
+    storage.removeUnused(account.id, photos)
+  }
   send(res, 200, { ok: true })
 })
 
@@ -602,20 +616,21 @@ route('POST', '/api/sittings', async (req, res, { account }) => {
 // Either may be left out; a bad one is a 400 and nothing changes. Tidal hears of it at most once a minute. Always
 // { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
-  const s = own('sittings', params.id, account.id)
+  const held = own('sittings', params.id, account.id)
   const b = await readJson(req)
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const target = b.target === undefined ? undefined : goUntilOf(b.target)
+  const s = sameSitting(held, account.id)
   keepActivity(db, account.id, s.id, now(), { elapsed, target })
   send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id) })
 })
 
 // A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.
-// The sitting and its star are looked up once the body has arrived: the star may have been deleted meanwhile (a 404).
+// The sitting and its star are looked up again once the body has arrived: the star may have been deleted meanwhile (a 404).
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
-  own('sittings', params.id, account.id)
+  const held = own('sittings', params.id, account.id)
   const b = await readJson(req)
-  const s = own('sittings', params.id, account.id)
+  const s = sameSitting(held, account.id)
   const t = db.get('select points from topics where id = ? and account_id = ?', s.topic_id, account.id)
   if (!t) throw new HttpError(404, 'Not found.')
   if (s.ended != null) throw new HttpError(409, 'This sitting has already ended.')
@@ -659,14 +674,15 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
 // double tap, a retry) gets the same answer and changes nothing, but tries a stop that failed again. It takes the
 // page's clock at the finish (`seconds`), checked as an activity's: a bad or missing one is a 400 and finishes nothing.
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
-  const s = own('sittings', params.id, account.id)
+  const held = own('sittings', params.id, account.id)
   const b = await readJson(req)
   const seconds = clockOf(b.seconds)
-  const first = db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id).changes > 0
+  // Its star may have been deleted (and the sitting with it) while the body was read.
+  const s = sameSitting(held, account.id)
+  const first = db.run('update sittings set ended = ?, seconds = ? where id = ? and account_id = ? and started = ? and ended is null',
+    now(), seconds, s.id, account.id, s.started).changes > 0
   const tidal = timer.finish(s.id, account.id, first).word
-  // Its topic may have been deleted (and the sitting with it) while the body was read.
-  const done = db.get('select ended, seconds from sittings where id = ?', s.id)
-  if (!done) throw new HttpError(404, 'Not found.')
+  const done = db.get('select ended, seconds from sittings where id = ? and account_id = ? and started = ?', s.id, account.id, s.started)
   const h = topicHistory(db, account.id, s.topic_id)
   const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
   const { before, after, healed, firstLight } = sittingEffect(h.scores, score)

@@ -208,6 +208,31 @@ test('topics and sources keep their counts, filled in once for an older file how
   db.raw.close()
 })
 
+test('stops owed on the sitting rows of an older file become stops owed on their subjects, once, however often it opens', () => {
+  const dir = freshDir()
+  openDb(dir).raw.close()
+  // The file as it was before owed_stops: finished sittings that still own Tidal's timer, their stops owed.
+  const old = new DatabaseSync(join(dir, 'blank.db'))
+  old.exec(`
+    drop table owed_stops;
+    insert into accounts (id, username, display_name, created) values (1, 'nathaniel', 'Nathaniel', 1);
+    insert into subjects (id, account_id, code, name, colour, tidal_id) values (1, 1, 'CSC2032', 'Algorithms', '#45e6cf', 'tidal-subject'),
+      (2, 1, 'OWN1001', '', '#ffffff', null);
+    insert into topics (id, account_id, subject_id, source_kind, name, selection, points, created, updated) values
+      (1, 1, 1, 'keyfacts', 'Bellman-Ford', 'null', '[]', 1, 1), (2, 1, 2, 'keyfacts', 'Own', 'null', '[]', 1, 1);
+    insert into sittings (id, account_id, topic_id, started, ended, tidal_started) values
+      (1, 1, 1, 100, 200, 1), (2, 1, 1, 300, 400, 1), (3, 1, 1, 500, null, 1), (4, 1, 2, 600, 700, 1);`)
+  old.close()
+  for (let i = 0; i < 2; i++) {
+    const db = openDb(dir)
+    assert.deepEqual(db.all('select account_id, subject, since from owed_stops').map(r => ({ ...r })), [{ account_id: 1, subject: 'tidal-subject', since: 400 }],
+      'one stop owed on the subject, since the later end')
+    assert.deepEqual(db.all('select id, tidal_started from sittings order by id').map(r => [r.id, r.tidal_started]), [[1, 0], [2, 0], [3, 1], [4, 0]],
+      'the sitting that goes on keeps its timer')
+    db.raw.close()
+  }
+})
+
 test('a subject crowded with stars places its next one near its region, never by scanning the whole plane', () => {
   const db = openDb(freshDir())
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)

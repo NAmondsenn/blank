@@ -468,6 +468,31 @@ test('a source, star or sitting removed while a change to it was on its way is a
   assert.deepEqual([round.status, round.body], [404, { error: 'Not found.' }])
 })
 
+test("a sitting's number given to another account's new sitting while a finish or activity was on its way changes nothing of that sitting: a 404", async () => {
+  // Sitting numbers are given again once the newest is deleted with its star, so the other account's next sitting takes it.
+  const theirSubject = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (?, 'CSC9997', 'Theirs', '#123456')`).run(otherId()).lastInsertRowid)
+  const theirStar = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
+    values (?, ?, 'keyfacts', 'Theirs', 'null', '[{"id":"z","text":"Their point"}]', 1, 1, 100, 100)`).run(otherId(), theirSubject).lastInsertRowid)
+  try {
+    for (const [path, body] of [['end', { seconds: 43_200 }], ['activity', { seconds: 43_200, target: 50 }]]) {
+      const star = (await call('POST', '/api/topics', { subjectId: await subjectOf(), name: 'Going', selection: null, points: [{ id: 'a', text: 'A' }] })).body
+      const mine = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
+      let theirs
+      const held = await heldBack('POST', `/api/sittings/${mine}/${path}`, body, async () => {
+        await call('DELETE', `/api/topics/${star.id}`)
+        theirs = (await asOther('POST', '/api/sittings', { topicId: theirStar })).body.id
+      })
+      assert.equal(theirs, mine, 'the number was given again')
+      assert.deepEqual([held.status, held.body], [404, { error: 'Not found.' }], path)
+      const row = sqlite.prepare('select account_id, ended, seconds, elapsed, target from sittings where id = ?').get(theirs)
+      assert.deepEqual({ ...row }, { account_id: otherId(), ended: null, seconds: 0, elapsed: 0, target: null }, `${path}: their sitting is untouched`)
+      sqlite.prepare('delete from sittings where id = ?').run(theirs)
+    }
+  } finally {
+    sqlite.prepare('delete from subjects where id = ?').run(theirSubject)
+  }
+})
+
 test('a star that goes supernova at the end of its own sitting is marked seen, so Tonight does not play the moment for it', async () => {
   const star = (await call('POST', '/api/topics', { subjectId: await subjectOf(), name: 'Nova at once', selection: null, points: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }] })).body
   const sitting = (await call('POST', '/api/sittings', { topicId: star.id })).body.id

@@ -108,6 +108,14 @@ create table if not exists cards (
   back text not null,
   created integer not null
 );
+-- A stop of Tidal's timer that failed (Tidal down or slow), owed on the account's subject (Tidal's id for it) since then.
+-- Kept apart from the sittings, so one whose star is deleted is still owed. See tidal-sync.mjs.
+create table if not exists owed_stops (
+  account_id integer not null references accounts(id) on delete cascade,
+  subject text not null,
+  since integer not null,
+  primary key (account_id, subject)
+);
 create index if not exists topics_account on topics(account_id);
 create index if not exists sittings_topic on sittings(topic_id);
 create index if not exists sittings_account on sittings(account_id);
@@ -121,9 +129,10 @@ create index if not exists sessions_account on sessions(account_id);
 // was deleted in Tidal; it and its stars stay. tidal_id: the subject's or exam's id in Tidal, which it is matched by
 // (null for the sample's made-up ones). A sitting's tidal is what Tidal said last: 'pending' until Tidal has answered,
 // then 'counting' while Tidal's timer counts it or 'off' when it doesn't; at the finish 'counted' or 'off'.
-// tidal_started: this sitting owns Tidal's timer (its own start started it, or it took the timer over at its finish), so
-// the guarded stop is its to make; at most one sitting of an account per subject, and still set on a finished one while
-// its stop is owed (for a day). tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs.
+// tidal_started: this sitting owns Tidal's timer (its own start started it, or it took the timer over or was handed it),
+// so the guarded stop is its to make; at most one sitting of an account per subject, and a finished one only while that
+// stop is under way (one that fails is owed in owed_stops). tidal_activity_at: when Blank last asked Tidal anything for
+// it. See tidal-sync.mjs.
 // elapsed: the page's clock, in seconds, as its last activity said; active_at: when someone was last at the sitting (its
 // start, an activity or a round), so an open one can be carried on and one left for 12 hours finished. See sittings.mjs.
 // point_count: a topic's number of points, and item_count: a source's number of slides, prompts or blocks, each written
@@ -185,6 +194,18 @@ function upgrade(db) {
   db.exec(`update sources set item_count = case when not json_valid(content) then 0
     else coalesce(json_array_length(content, case kind when 'pdf' then '$.slides' when 'template' then '$.prompts' else '$.blocks' end), 0) end
     where item_count is null`)
+  // Stops owed on the sitting row, from before owed_stops (or a stop cut short by a restart): a finished sitting that still
+  // has Tidal's timer. Each becomes a stop owed on its subject since its end, and the sitting gives the timer up, so
+  // opening the file again finds nothing more to move.
+  db.exec(`begin;
+    insert or ignore into owed_stops (account_id, subject, since)
+      select x.account_id, j.tidal_id, max(x.ended) from sittings x
+      join topics t on t.id = x.topic_id and t.account_id = x.account_id
+      join subjects j on j.id = t.subject_id and j.account_id = t.account_id
+      where x.ended is not null and x.tidal_started = 1 and j.tidal_id is not null and j.gone = 0
+      group by x.account_id, j.tidal_id;
+    update sittings set tidal_started = 0 where ended is not null and tidal_started = 1;
+    commit;`)
 }
 
 /** Makes the database file (and the files SQLite keeps beside it) readable by this user only. */

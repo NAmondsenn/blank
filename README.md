@@ -125,7 +125,10 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     alone of the account's sittings does. One that carried on a timer another sitting started takes it over at its
     finish, so its Done stops it, when no other sitting on the subject has been in use since it began: the owner is
     finished, deleted, or has sent nothing since (Back, then another star of the subject). While the PC is in use on the
-    subject, the phone's Done leaves the timer to it.
+    subject, the phone's Done leaves the timer to it. The mirror of that: the owner's Done, while another open sitting
+    on the subject has been in use since someone was last at the owner (heard from no more than two minutes before it,
+    as pages are heard from about once a minute), hands that sitting the timer instead of stopping it, and that
+    sitting's Done stops it. So the phone's time still counts after the PC's Done.
   - `POST /api/sittings/:id/activity` takes `{ seconds, target }`, each optional: the page's clock in whole seconds
     (kept to 12 hours) and its go until target, a whole percentage from 1 to 100 or 0 for none. Anything else (null,
     true, "60", 2.5, 101) is a 400 and changes nothing. It answers `{ ok: true, tidal }`, `tidal` being `'pending'`
@@ -149,11 +152,13 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     own on the sitting's subject, running or paused; one replaced in Tidal meanwhile (his own, another app's, another
     subject's) is left running and the sitting gives it up. Nor does the finish wait for a start still settling, which
     starts nothing once the sitting has finished and stops a timer it started too late itself. Finishing again gives the
-    same answer and changes nothing, but tries a stop that failed again. A stop that failed is owed: the hourly sweep
-    tries it again for a day after the finish, then gives it up.
+    same answer and changes nothing, but tries a stop owed on its subject again. A stop that failed is owed on the
+    account's subject, kept apart from the sitting: the hourly sweep tries it again (the guarded stop, or the timer
+    handed to a sitting on the subject in use since) for a day, then gives it up.
   - `DELETE /api/topics/:id` takes the star's sittings with it, so first it makes the guarded stop for any of them that
-    owns the timer (an open one that counted takes it over first, as a finish would). The delete waits for that, each
-    call to Tidal within two seconds, and goes ahead whatever Tidal says.
+    owns the timer (an open one that counted takes it over first, as a finish would; the star's own sittings never
+    count as in use). The delete waits for that, each call to Tidal within two seconds, and goes ahead whatever Tidal
+    says: a stop that fails is owed, as at a finish, and outlives the star.
   - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
     `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
     (its `tidal` is Tidal's live word, not how it will finish). A sample account's is always `'none'`.
