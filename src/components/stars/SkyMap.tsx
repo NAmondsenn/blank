@@ -14,7 +14,7 @@ import './skymap.css'
 // zoom and never collide (skyLabels). Tab reaches the map once; the arrow keys go from star to star, and Page Up and
 // Page Down, Home and End through all of them in reading order.
 //
-// Used by the expanded sky, the home window, the phone's hero and the visitors' anonymous sky (no labels, no buttons).
+// Used by the expanded sky, the home window, the phone's hero and the visitors' made-up sky (no buttons).
 
 export type SkyLabels = LabelMode
 export type SkyCamera = CameraMode

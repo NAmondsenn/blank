@@ -1,57 +1,44 @@
-// What a visitor who has not signed in sees of Blank (GET /api/preview, type PreviewData): the admin's sky as anonymous
-// stars, each only a place, a stage, how far it has faded, its subject's colour and which constellation it is in, with how
-// many stars are in each stage and three numbers for this week. Nothing that names or contains a topic, point, source,
-// subject or exam leaves this file: every value is a number worked out here, a stage from the star model's own list, or a
-// colour checked to be #rrggbb (anything else is swapped for a plain one, so no text stored as a colour can pass). The
-// constellation is a small number counted here (ruling R28), never a subject's id.
+// What a visitor who has not signed in sees of Blank (GET /api/preview, type PreviewData): a made-up sky and made-up
+// numbers for this week, never any account's (his look, 17 December). It is the sample's sky (seed.mjs), seeded afresh
+// into a database in memory as it stands at that moment, so it always reads as a sky in use: about 28 topics in three
+// subjects across every stage. Since none of it is real, its names show. Nothing here is handed the server's database,
+// so no account's rows can reach a visitor.
+import { openMemoryDb } from './db.mjs'
+import { seedSample } from './seed.mjs'
 import { STAGES } from './stars.mjs'
-import { COLOUR, accountTopics } from './sky-data.mjs'
+import { accountTopics, skyStar, subjectsOf } from './sky-data.mjs'
 import { weekFigures } from './stats.mjs'
 
-// The mockups' dim text colour, for a subject whose colour is not one.
-const PLAIN = '#a3a8cf'
 const PREVIEW_MS = 60_000
 
-/**
- * The preview of account `accountId` (the admin's) at `now`; zeros and an empty sky for null (an admin who has never
- * signed in) or an account with no stars.
- */
-export function previewData(db, accountId, now) {
-  const counts = Object.fromEntries(STAGES.map(stage => [stage, 0]))
-  if (accountId === null || accountId === undefined) return { stars: [], counts, healedThisWeek: 0, minutesThisWeek: 0, sittingsThisWeek: 0 }
-  const colours = new Map(db.all('select id, colour from subjects where account_id = ?', accountId).map(s => [s.id, s.colour]))
-  const topics = accountTopics(db, accountId, now)
-  const placed = []
-  for (const topic of topics) {
-    const stage = STAGES.find(each => each === topic.star.stage)
-    if (!stage || !Number.isFinite(topic.x) || !Number.isFinite(topic.y)) continue
-    counts[stage] += 1
-    const colour = colours.get(topic.subjectId)
-    placed.push({
-      subjectId: topic.subjectId,
-      x: topic.x,
-      y: topic.y,
-      stage,
-      fade: Math.round(topic.star.fade * 1000) / 1000,
-      colour: typeof colour === 'string' && COLOUR.test(colour) ? colour.toLowerCase() : PLAIN,
-    })
+/** The made-up sky at `now`: its subjects and stars as the map draws them, how many stars are in each stage, and this
+ * week's stars healed, minutes and sittings. */
+export function previewData(now) {
+  const db = openMemoryDb()
+  try {
+    const id = Number(db.run(`insert into accounts (username, display_name, status, sample, created) values ('preview', 'Preview', 'approved', 1, ?)`,
+      now).lastInsertRowid)
+    seedSample(db, id, now)
+    const topics = accountTopics(db, id, now)
+    const counts = Object.fromEntries(STAGES.map(stage => [stage, 0]))
+    for (const t of topics) counts[t.star.stage] += 1
+    const { week, healed } = weekFigures(topics, now)
+    return {
+      subjects: subjectsOf(db, id, now),
+      stars: topics.map(skyStar),
+      counts,
+      healedThisWeek: healed.count,
+      minutesThisWeek: Math.round(week.seconds / 60),
+      sittingsThisWeek: week.sittings,
+    }
+  } finally {
+    db.raw.close()
   }
-  // By place, so the order says nothing about when each was made; then each subject's stars are one constellation,
-  // numbered 1, 2, 3 as each first appears in that order (ruling R28), so two subjects in one colour stay two and the
-  // number carries no id. The subject's id stays here.
-  placed.sort((a, b) => a.x - b.x || a.y - b.y)
-  const groups = new Map()
-  const stars = placed.map(({ subjectId, ...star }) => {
-    if (!groups.has(subjectId)) groups.set(subjectId, groups.size + 1)
-    return { ...star, group: groups.get(subjectId) }
-  })
-  const { week, healed } = weekFigures(topics, now)
-  return { stars, counts, healedThisWeek: healed.count, minutesThisWeek: Math.round(week.seconds / 60), sittingsThisWeek: week.sittings }
 }
 
 /**
  * `compute(at)` worked out at most once a minute: the answer is kept for `ttlMs` and shared by every visitor in that time,
- * so a crowd costs one pass over the admin's sky. An answer that throws is not kept.
+ * so a crowd costs one made-up sky a minute. An answer that throws is not kept.
  */
 export function previewCache({ compute, ttlMs = PREVIEW_MS, now = Date.now }) {
   let kept = null

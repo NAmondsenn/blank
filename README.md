@@ -196,11 +196,12 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
 
 ## Visitors and files
 
-- **The front page's numbers** (`GET /api/preview`, no sign-in): the admin's sky as anonymous stars (where each is, its
-  stage, how far it has faded and its subject's colour) with how many stars are in each stage, the stars healed, the
-  minutes and the sittings this week. Never a name or any text: every value is a number, a stage or a `#rrggbb` colour. It
-  is worked out at most once a minute and may be cached by anyone for that minute (`Cache-Control: public, max-age=60`).
-  Before the admin has signed in to Blank it is all zeros.
+- **The front page's sky** (`GET /api/preview`, no sign-in): a made-up sky, never any account's (not the admin's, not
+  anyone's), in the preview and live alike. It is the sample's sky (`server/seed.mjs`: 28 topics in three subjects across
+  every stage), seeded afresh into a database in memory, with how many stars are in each stage, the stars healed, the
+  minutes and the sittings this week. Since none of it is real, its names show. Nothing that makes it is handed the
+  server's database. It is worked out at most once a minute and may be cached by anyone for that minute
+  (`Cache-Control: public, max-age=60`).
 - **Room for files.** Each account's uploads add up to at most `BLANK_FILES_LIMIT_BYTES` (a sample's to
   `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), its uploads still arriving included; past that an upload is
   refused (507) before any of it is written, with how to make room. Nobody but the admin adds a file that would leave the

@@ -65,8 +65,8 @@ const storage = openStorage({
   filesDir: FILES, adminId: config.adminId, db,
   userLimit: config.filesLimitBytes, sampleLimit: config.sampleFilesLimitBytes, minFree: config.minFreeBytes,
 })
-// The admin's sky for visitors, worked out at most once a minute (Blank's admin is TIDAL_ADMIN_ACCOUNT_ID).
-const preview = previewCache({ compute: at => previewData(db, accounts.byTidalId(config.adminId)?.id ?? null, at) })
+// The made-up sky for visitors, worked out at most once a minute.
+const preview = previewCache({ compute: previewData })
 // In 15 minutes, each visitor may start 30 sign-ins (an IPv6 visitor counted by their /64) and make 5 sample accounts (an
 // IPv6 visitor counted by their /56, a home line's usual size). See rateKey. Across everyone, at most 60 sample accounts
 // are made in an hour, so however many addresses are used, filling the sample's 500 takes over eight hours. That bounds
@@ -267,9 +267,9 @@ route('POST', '/api/preview/sample', (req, res) => {
   send(res, 200, { ok: true })
 }, { auth: false })
 
-// For visitors who have not signed in (type PreviewData): the admin's sky as anonymous stars and this week's numbers,
-// the same for everyone and worked out once a minute, so caches may keep it for that minute. No session is read, so the
-// reply never sets a cookie.
+// For visitors who have not signed in (type PreviewData): a made-up sky and this week's made-up numbers, never any
+// account's (preview.mjs), the same for everyone and worked out once a minute, so caches may keep it for that minute. No
+// session is read, so the reply never sets a cookie.
 route('GET', '/api/preview', (req, res) => send(res, 200, preview(), { 'Cache-Control': 'public, max-age=60' }), { auth: false })
 
 // The pages that show subjects or exams first read them from Tidal when a read is due (study.refresh, at most about two

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { navigate } from '../lib/router'
-import { previewFigures, previewSky, signinMessage, skySummary, waitingName, withoutSignin } from '../lib/front'
+import { previewFigures, signinMessage, skySummary, waitingName, withoutSignin } from '../lib/front'
 import type { PreviewFigures } from '../lib/front'
 import { SKY_INTRO } from '../lib/sky'
 import type { Me, PreviewData } from '../lib/types'
@@ -11,9 +11,9 @@ import { SkyMap } from '../components/stars/SkyMap'
 import { StarIcon } from '../components/stars/Star'
 import './front.css'
 
-// The front page, like Tidal's: what a visitor sees before signing in. The admin's sky, live, as anonymous stars (rulings
-// R4 and R28: places, stages, colours and numbered constellations, no names, no labels) with its numbers, and where the
-// main content starts the sign-in card: Sign in with Tidal, Google when Tidal offers it, a new Tidal account, and in the
+// The front page, like Tidal's: what a visitor sees before signing in. A made-up sky, drawn as a signed-in one is (its
+// names show, since none of it is real; never any account's: GET /api/preview), with its numbers, and where the main
+// content starts the sign-in card: Sign in with Tidal, Google when Tidal offers it, a new Tidal account, and in the
 // preview the sample. An account waiting for approval sees the waiting card in its place, in Notes' words, and Blank
 // opens by itself once Tidal approves it. A declined account is never named (ruling R10): it sees the plain front page.
 
@@ -40,7 +40,7 @@ export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
       </header>
       <main className="fp-hero">
         <div className="fp-title">
-          <p className="fp-eyebrow"><i aria-hidden="true" />Live preview · read only</p>
+          <p className="fp-eyebrow"><i aria-hidden="true" />Preview · made-up data</p>
           <h1>Blank</h1>
           <p className="fp-line">{SKY_INTRO}</p>
         </div>
@@ -58,7 +58,7 @@ export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
   )
 }
 
-/** The admin's sky and numbers from GET /api/preview, loaded once. */
+/** The made-up sky and its numbers from GET /api/preview, loaded once. */
 function usePreview() {
   const [data, setData] = useState<PreviewData | null>(null)
   const [failed, setFailed] = useState(false)
@@ -72,17 +72,17 @@ function usePreview() {
   return { data, failed }
 }
 
-/** The sky's window: the anonymous stars, a quiet clear sky while there are none, or a line while it loads or can't. */
+/** The sky's window: the made-up sky with its dying stars and supernovas named, a quiet clear sky while there are no
+ * stars, or a line while it loads or can't. */
 function SkyWindow({ data, failed }: { data: PreviewData | null; failed: boolean }) {
-  const sky = useMemo(() => (data ? previewSky(data) : null), [data])
-  if (!data || !sky) {
+  if (!data) {
     return (
       <div className="fp-window">
-        <p className="fp-wait-line" aria-live="polite">{failed ? 'The live preview is not available right now.' : 'Loading the live preview…'}</p>
+        <p className="fp-wait-line" aria-live="polite">{failed ? 'The preview is not available right now.' : 'Loading the preview…'}</p>
       </div>
     )
   }
-  if (!sky.stars.length) {
+  if (!data.stars.length) {
     return (
       <div className="fp-window">
         <p className="fp-clear">No stars in this sky yet.</p>
@@ -91,7 +91,7 @@ function SkyWindow({ data, failed }: { data: PreviewData | null; failed: boolean
   }
   return (
     <div className="fp-window">
-      <SkyMap stars={sky.stars} subjects={sky.subjects} interactive={false} camera="fixed" labels="none" tags="none" label={skySummary(data)} />
+      <SkyMap stars={data.stars} subjects={data.subjects} interactive={false} camera="fixed" labels="urgent" tags="code" label={skySummary(data)} />
     </div>
   )
 }

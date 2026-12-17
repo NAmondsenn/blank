@@ -456,6 +456,27 @@ const VERB: Record<Stage, string> = {
   new: 'Light', shining: 'Test', cooling: 'Heal', giant: 'Heal', dying: 'Heal', nova: 'Reignite', remnant: 'Reignite',
 }
 
+/** A star's life in order, from not lit to remnant: the order the key and the front page's numbers list the stages. */
+export const LIFE_ORDER: Stage[] = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
+
+// What each stage means in plain words, and what to do about it (his look, 17 December: the names alone said nothing).
+// True to the star model (server/stars.mjs): not lit has no full round yet; a star shines while its life is at least
+// three quarters, cools to a half, swells to a red giant to a quarter and dies below it; at none it goes supernova,
+// and two days later it is a remnant, fading. Testing it in a full round lights, heals or reignites it.
+const MEANS: Record<Stage, string> = {
+  new: 'Never tested', shining: 'Remembered', cooling: 'Starting to fade', giant: 'Fading fast', dying: 'Nearly forgotten',
+  nova: 'Forgotten', remnant: 'Forgotten a while ago',
+}
+const TO_DO: Record<Stage, string> = {
+  new: 'Test it to light it', shining: 'Nothing to do yet', cooling: 'Test it soon', giant: 'Test it to heal it', dying: 'Test it now',
+  nova: 'Test it to reignite it', remnant: 'Test it to reignite it',
+}
+
+/** What a stage means: "Never tested", "Remembered", "Starting to fade". */
+export const stageMeans = (stage: Stage) => MEANS[stage]
+/** What to do about a star in that stage: "Test it soon", "Nothing to do yet". */
+export const stageToDo = (stage: Stage) => TO_DO[stage]
+
 /** What the sky is, as the pages say it where there is room. */
 export const SKY_INTRO = 'Every topic is a star. Test it and it shines. Leave it and it cools, swells and goes supernova.'
 /** Where constellations come from, for an account with no subjects yet (a topic needs one, ruling R17). */

@@ -71,10 +71,9 @@ export type Me = {
   preview: boolean
 }
 
-/** GET /api/preview, for visitors: numbers only. A star's group is its constellation, numbered 1, 2, 3 as each first
- * appears in the stars' place order (ruling R28): never an id. */
-export type PreviewData = {
-  stars: { x: number; y: number; stage: Stage; fade: number; colour: string; group: number }[]
+/** GET /api/preview, for visitors: a made-up sky as the map draws it (the sample's, never any account's) and its
+ * numbers for this week. */
+export type PreviewData = SkyData & {
   counts: Record<Stage, number>
   healedThisWeek: number
   minutesThisWeek: number
