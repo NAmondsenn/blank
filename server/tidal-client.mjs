@@ -65,8 +65,9 @@ export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 
     authOptions: () => call('GET', '/api/auth-options', { key: false }),
     /** The account's subjects and exams: { subjects: [{ id, name, color }], exams: [...] }. */
     study: grant => call('GET', '/internal/study/blank', { grant, timeout: shortTimeoutMs }),
-    /** Makes the subject `name` in the account's Tidal, or gives back the one of that name: { subject: { id, name, color } }. */
-    addSubject: (grant, name) => call('POST', '/internal/subjects/blank', { grant, body: { name }, timeout: shortTimeoutMs }),
+    /** Makes the subject `name` in the account's Tidal, or gives back the one of that name: { subject: { id, name, color } }. The
+     * normal 10 s: a button press he waits on, and a timed-out add that Tidal made would wrongly read as not added (review M1). */
+    addSubject: (grant, name) => call('POST', '/internal/subjects/blank', { grant, body: { name } }),
     /** The account's timer as Blank sees it. */
     timer: grant => call('GET', '/internal/timer?app=blank', { grant, timeout: shortTimeoutMs }),
     /** An action on the timer ({ action, subjectId?, detail? }). The app is always Blank: a body never names another. */
