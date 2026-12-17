@@ -64,6 +64,21 @@
 
 .tn-figures { position: relative; padding-top: 72px; }
 
+/* ---------- a tall screen: the page reaches the bottom (his look, 17 December) ---------- */
+
+/* Tonight fills the screen under the header: the hero takes the spare height, the sky's window grows into it (the map
+   frames whatever box it gets), and the figures sit at the foot. A screen too short for all of it scrolls as before. */
+@media (min-width: 761px) {
+  .tn { display: flex; flex-direction: column; min-height: calc(100vh - 84px); min-height: calc(100dvh - 84px); padding-bottom: 64px; }
+  .tn-hero { flex: 1 0 auto; }
+  .tn-sky { flex: 1 0 auto; }
+  .tn-window { flex: 1 0 auto; }
+}
+/* Side by side, the words sit level with the sky's middle rather than above an empty foot. */
+@media (min-width: 1100px) {
+  .tn-lead { align-self: center; padding-bottom: 62px; }
+}
+
 /* ---------- below a wide screen (from 1100 px): the window goes under the words, full width ---------- */
 
 @media (max-width: 1099px) {
