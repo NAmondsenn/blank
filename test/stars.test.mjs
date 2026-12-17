@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { starState, replay, heals, sittingEffect, sittingScore, lifeLine, STAGES } from '../server/stars.mjs'
-import { placeStar, subjectSlot, lowestFreeSlot, PLANE } from '../server/sky.mjs'
+import { placeStar, subjectSlot, lowestFreeSlot, PLANE, SCAN_UNTIL } from '../server/sky.mjs'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -172,6 +172,20 @@ test('placeStar keeps 90 apart while there is room and never stacks stars, even 
       full.push(p)
     }
   }
+})
+
+test("a crowded subject's new star takes its best place near its region instead of scanning the whole plane", () => {
+  const region = subjectSlot(8)
+  const centre = { x: region.cx, y: region.cy }
+  // Stars every 30 px over the region and well past its widest try: nowhere near it is 40 from them all.
+  const taken = []
+  for (let x = region.cx - 250; x <= region.cx + 250; x += 30) for (let y = region.cy - 250; y <= region.cy + 250; y += 30) taken.push({ x, y })
+  const scanned = placeStar(region, taken, 7)
+  assert.ok(dist(scanned, centre) > region.r * 1.75, 'with room on the plane, the scan finds it away from the region')
+  const crowded = placeStar(region, taken, 7, { inSubject: SCAN_UNTIL })
+  assert.ok(dist(crowded, centre) <= region.r * 1.15 ** 4 + 1, 'past the subject\'s cap, the best place in its widest region')
+  assert.ok(insidePlane(crowded))
+  assert.deepEqual(placeStar(region, taken, 7, { inSubject: SCAN_UNTIL - 1 }), scanned, 'under the cap, the scan as before')
 })
 
 test('placeStar gives the same answer for the same seed and whole-number positions', () => {

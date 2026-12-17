@@ -40,12 +40,15 @@ export function ensureSky(db, accountId) {
       const { cx, cy, r } = subjectSlot(slot)
       db.run('update subjects set slot = ?, sky_cx = ?, sky_cy = ?, sky_r = ? where id = ?', slot, cx, cy, r, s.id)
     }
-    const taken = db.all('select sky_x as x, sky_y as y from topics where account_id = ? and sky_x is not null', accountId)
+    const taken = db.all('select subject_id, sky_x as x, sky_y as y from topics where account_id = ? and sky_x is not null', accountId)
+    const inSubject = new Map()
+    for (const p of taken) inSubject.set(p.subject_id, (inSubject.get(p.subject_id) ?? 0) + 1)
     for (const t of unplaced) {
       const region = db.get('select sky_cx as cx, sky_cy as cy, sky_r as r from subjects where id = ? and account_id = ?', t.subject_id, accountId)
       if (!region) continue
-      const at = placeStar(region, taken, t.id)
+      const at = placeStar(region, taken, t.id, { inSubject: inSubject.get(t.subject_id) ?? 0 })
       taken.push(at)
+      inSubject.set(t.subject_id, (inSubject.get(t.subject_id) ?? 0) + 1)
       db.run('update topics set sky_x = ?, sky_y = ? where id = ?', at.x, at.y, t.id)
     }
   })
@@ -70,12 +73,14 @@ export function examsOf(db, accountId) {
   }))
 }
 
-// One topic's sittings (oldest first) and rounds in full, grouped by sitting, and each sitting as the star model reads it.
-// Only the account's own: another account's topic id reads as a topic with no sittings.
+// One topic's sittings (oldest first) and rounds, grouped by sitting, and each sitting as the star model reads it: only
+// the columns the pages use, never a round's attempt (up to 100,000 characters) or photo (ruling R30). Only the
+// account's own: another account's topic id reads as a topic with no sittings.
 export function topicHistory(db, accountId, topicId) {
-  const sittings = db.all('select * from sittings where topic_id = ? and account_id = ? order by started', topicId, accountId)
-  const rounds = db.all(`select r.* from rounds r join sittings s on s.id = r.sitting_id where s.topic_id = ? and s.account_id = ?
-    order by r.sitting_id, r.n`, topicId, accountId)
+  const sittings = db.all('select id, started, ended, seconds, target from sittings where topic_id = ? and account_id = ? order by started',
+    topicId, accountId)
+  const rounds = db.all(`select r.sitting_id, r.n, r.kind, r.mode, r.got, r.total, r.created, r.results from rounds r
+    join sittings s on s.id = r.sitting_id where s.topic_id = ? and s.account_id = ? order by r.sitting_id, r.n`, topicId, accountId)
   const bySitting = group(rounds, r => r.sitting_id)
   return { sittings, rounds, bySitting, scores: sittings.map(s => sittingScore(s, bySitting.get(s.id) || [])) }
 }
@@ -90,7 +95,9 @@ export function accountTopics(db, accountId, at) {
   const sittings = group(db.all('select id, topic_id, started, ended, seconds, tidal from sittings where account_id = ? order by started', accountId), s => s.topic_id)
   const bySitting = group(db.all(`select r.sitting_id, r.n, r.kind, r.got, r.total, r.created from rounds r join sittings s on s.id = r.sitting_id
     where s.account_id = ? order by r.sitting_id, r.n`, accountId), r => r.sitting_id)
-  const topics = db.all(`select t.id, t.subject_id, t.name, t.sky_x, t.sky_y, t.nova_seen_at, json_array_length(t.points) as point_count
+  // A star's number of points is kept with them (point_count), so the sky never parses every star's points to count them.
+  const topics = db.all(`select t.id, t.subject_id, t.name, t.sky_x, t.sky_y, t.nova_seen_at,
+    coalesce(t.point_count, case when json_valid(t.points) then json_array_length(t.points) else 0 end) as point_count
     from topics t join subjects s on s.id = t.subject_id and s.account_id = t.account_id where t.account_id = ? order by t.id`, accountId)
   return topics.map(t => {
     const rows = sittings.get(t.id) || []

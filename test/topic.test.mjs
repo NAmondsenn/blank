@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   lifeChart, litBeforeWindow, lifeSaid, sittingWords, openSittingWords, missedText, pointText, missedPointText, canJoin, joinPoints,
-  rangeLabel, starName, slidesName, noteName, uploadErrorText, NAME_MAX,
+  rangeLabel, starName, slidesName, noteName, uploadErrorText, NAME_MAX, POINTS_MAX, tooManyPoints,
 } from '../src/lib/topic.ts'
 import { PdfReadError } from '../src/lib/pdf-error.ts'
 import { ApiError, UNREACHABLE } from '../src/lib/api.ts'
@@ -222,4 +222,12 @@ test("a PDF's failures read as sentences, never pdf.js's or the browser's own wo
   assert.equal(uploadErrorText(new Error('Invalid PDF structure.')), "That PDF couldn't be read. Try saving it again as a PDF.")
   assert.equal(uploadErrorText(new TypeError('Failed to fetch')), "That PDF couldn't be read. Try saving it again as a PDF.")
   assert.equal(uploadErrorText('nonsense'), "That PDF couldn't be read. Try saving it again as a PDF.")
+})
+
+test("a new star stops at the server's 2,000 points with a plain line, and never sends more", () => {
+  // Server M3: the page holds Continue (and Add the star) back past the cap, so the server's sentence is never needed.
+  assert.equal(POINTS_MAX, 2000)
+  assert.equal(tooManyPoints(1), '')
+  assert.equal(tooManyPoints(2000), '')
+  assert.equal(tooManyPoints(2001), 'A topic can have up to 2,000 points. Pick fewer to go on.')
 })

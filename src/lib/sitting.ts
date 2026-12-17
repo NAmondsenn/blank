@@ -132,6 +132,18 @@ export function cardFront(p: Pick<Point, 'heading' | 'text'>): string {
   return `${p.heading}: ${cue}`
 }
 
+/** The most cards sent at once, as the server takes them: the offer starts with the first of them chosen and stops there. */
+export const CARDS_AT_ONCE = 200
+export const TOO_MANY_CARDS = 'Up to 200 cards can be sent at once.'
+export type OfferedCard = { id: string; on: boolean; front: string; back: string }
+
+/** The missed points offered as cards: each a draft (cardFront), the first CARDS_AT_ONCE chosen. */
+export const offeredCards = (missed: readonly Point[]): OfferedCard[] =>
+  missed.map((p, i) => ({ id: p.id, on: i < CARDS_AT_ONCE, front: cardFront(p), back: p.text }))
+
+/** Whether another card can be chosen, with `chosen` chosen already. */
+export const canChooseCard = (chosen: number) => chosen < CARDS_AT_ONCE
+
 /** What the end confirmation says is saved. */
 export function endText(rounds: number): string {
   if (!rounds) return 'Nothing has been marked yet, so nothing is saved.'
@@ -298,11 +310,19 @@ export function stripPlan(box: { x: number; y: number; w: number; h: number }, s
 
 // ---------- carrying on after a reload ----------
 
-/** What the browser keeps for sitting `id` among `keys`: its round in progress and each round's draft. A sitting's number
- * can be one a deleted star's sitting had, so a new sitting clears these first. */
-export function sittingKeys(id: number, keys: readonly string[]): string[] {
-  return keys.filter(k => k === `blank:round:${id}` || k.startsWith(`blank:draft:${id}:`))
+/** Where the browser keeps sitting `id`'s round under way, and round `n`'s draft, for `account` (the signed-in account's
+ * id): keyed by the account as well as the sitting, so another account on this browser is never shown them. */
+export const roundKey = (account: string, id: number) => `blank:round:${account}:${id}`
+export const draftKey = (account: string, id: number, n: number) => `blank:draft:${account}:${id}:${n}`
+
+/** What the browser keeps for the account's sitting `id` among `keys`: its round in progress and each round's draft. A
+ * sitting's number can be one a deleted star's sitting had, so a new sitting clears these first. */
+export function sittingKeys(account: string, id: number, keys: readonly string[]): string[] {
+  return keys.filter(k => k === roundKey(account, id) || k.startsWith(`blank:draft:${account}:${id}:`))
 }
+
+/** Everything Blank keeps in this browser among `keys`, any account's: signing out removes it all. */
+export const blankKeys = (keys: readonly string[]) => keys.filter(k => k.startsWith('blank:'))
 
 /** The round under way, as the page keeps it in the browser so a reload carries on where it was (and never shows the
  * material again in the middle of a blank), with the name of the photo of his page if he sent one. */

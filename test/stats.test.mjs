@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { topicStats, suggestions, mostMissed, sittingSummary, weekFigures } from '../server/stats.mjs'
 import { sittingScore } from '../server/stars.mjs'
 
+process.env.TZ = 'Europe/London'
+
 const DAY = 86_400_000
 const round = (kind, got, total, created) => ({ kind, got, total, created, results: '{}' })
 
@@ -46,6 +48,16 @@ test('suggestions: a near exam points at the weakest topic, then weak, stale and
   assert.deepEqual(out.map(s => s.topicId), [2, 3, 4])
   assert.equal(out[1].title, 'Scrum not tested for 2 weeks')
   assert.equal(out[2].title, 'Git never tested')
+})
+
+test("suggestions count an exam's days by the local day, as Tonight does, in summer time too", () => {
+  // Half past midnight on 10 June in London is still 9 June in UTC.
+  const today = new Date(2026, 5, 10, 0, 30)
+  const topics = [{ id: 7, subjectId: 1, name: 'Graphs', stats: { latest: 0.9, daysSince: 1, lastTested: 1 } }]
+  const exam = examDate => suggestions([{ id: 1, code: 'CSC2032', examDate }], topics, today)[0].title
+  assert.equal(exam('2026-06-11'), 'CSC2032 exam in 1 day')
+  assert.equal(exam('2026-06-10'), 'CSC2032 exam today')
+  assert.equal(exam('2026-07-15'), 'CSC2032 exam in 35 days')
 })
 
 test('most missed counts partly as half a miss', () => {

@@ -4,12 +4,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { startFakeTidal } from './testing/fake-tidal.mjs'
 import { ADMIN_ID, startBlank, signInAs, sampleSignIn, api } from './testing/rig.mjs'
 import { newFileName } from '../server/accounts.mjs'
+import { openDb } from '../server/db.mjs'
 import { openStorage, describeSize } from '../server/storage.mjs'
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const GB = 1024 ** 3
 const MB = 1024 ** 2
@@ -133,14 +137,128 @@ test("a disk whose free space can't be read counts as roomy, and says so once", 
 
 /* ---------- The upload route ---------- */
 
+// What a PDF and a JPEG start with: an upload is what its first bytes say it is.
+const START = { pdf: Buffer.from('%PDF-'), photo: Buffer.from([0xff, 0xd8, 0xff]) }
+
+/** An upload of `bytes` bytes of the kind, starting as that kind does. */
 async function upload(blank, cookie, bytes, kind = 'pdf') {
   const res = await fetch(`${blank.base}/api/uploads?kind=${kind}`, {
     method: 'POST',
     headers: { Cookie: cookie, 'Content-Type': kind === 'pdf' ? 'application/pdf' : 'image/jpeg' },
-    body: Buffer.alloc(bytes, 'x'),
+    body: Buffer.concat([START[kind], Buffer.alloc(bytes - START[kind].length, 'x')]),
   })
   return { status: res.status, json: await res.json() }
 }
+
+test('an upload is typed by its first bytes: anything that does not start as a PDF or a JPEG does is refused with a sentence, and nothing is kept', async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1' })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const send = (kind, body) => fetch(`${blank.base}/api/uploads?kind=${kind}`, {
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': kind === 'pdf' ? 'application/pdf' : 'image/jpeg' }, body,
+  })
+  const NOT_PDF = { error: "That file isn't a PDF." }
+  const NOT_JPEG = { error: "That photo isn't a JPEG." }
+  for (const [kind, body, said] of [
+    ['pdf', '<html><script>alert(1)</script></html>', NOT_PDF],
+    ['pdf', '%PD', NOT_PDF],
+    ['pdf', Buffer.from([0xff, 0xd8, 0xff, 0xe0]), NOT_PDF],
+    ['photo', 'GIF89a and the rest', NOT_JPEG],
+    ['photo', '%PDF-1.7', NOT_JPEG],
+  ]) {
+    const res = await send(kind, body)
+    assert.equal(res.status, 415, String(body))
+    assert.deepEqual(await res.json(), said, String(body))
+  }
+  assert.deepEqual(fs.readdirSync(blank.filesDir), [])
+  assert.equal((await send('pdf', '%PDF-1.7\nthe slides')).status, 201)
+  assert.equal((await send('photo', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]))).status, 201)
+  assert.equal(fs.readdirSync(blank.filesDir).length, 2)
+})
+
+test('an upload arrives under a .part name and takes its own only once it is whole; one cut short leaves nothing', async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1' })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const body = Buffer.concat([START.pdf, Buffer.alloc(4000, 'x')])
+  const begin = () => {
+    const req = http.request(`${blank.base}/api/uploads?kind=pdf`, {
+      method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/pdf', 'Content-Length': body.length },
+    })
+    const reply = new Promise(resolve => {
+      req.on('response', res => {
+        let text = ''
+        res.on('data', d => (text += d))
+        res.on('end', () => resolve({ status: res.statusCode, text }))
+      })
+      req.on('error', () => resolve(null))
+    })
+    req.write(body.subarray(0, 100))
+    return { req, reply }
+  }
+  const arrived = async n => {
+    let names = []
+    for (let i = 0; i < 100 && names.length < n; i++) {
+      await sleep(20)
+      names = fs.readdirSync(blank.filesDir)
+    }
+    return names
+  }
+
+  const whole = begin()
+  const names = await arrived(1)
+  assert.equal(names.length, 1)
+  assert.match(names[0], /^\d+-[a-f0-9]{24}\.pdf\.part$/)
+  whole.req.end(body.subarray(100))
+  const { status, text } = await whole.reply
+  assert.equal(status, 201)
+  assert.deepEqual(fs.readdirSync(blank.filesDir), [JSON.parse(text).file])
+
+  const cut = begin()
+  assert.equal((await arrived(2)).length, 2)
+  cut.req.destroy()
+  for (let i = 0; i < 100 && fs.readdirSync(blank.filesDir).length > 1; i++) await sleep(20)
+  assert.deepEqual(fs.readdirSync(blank.filesDir), [JSON.parse(text).file])
+})
+
+test('the hourly sweep removes the files no row names once they are a day old, and the pieces of uploads cut short', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blank-sweep-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const filesDir = path.join(dir, 'files')
+  fs.mkdirSync(filesDir)
+  const db = openDb(dir)
+  const storage = openStorage({ filesDir, adminId: ADMIN_ID, db, minFree: 0 })
+  const NOW = Date.now()
+  const DAY = 24 * 60 * 60 * 1000
+  const me = Number(db.run(`insert into accounts (tidal_id, username, display_name, status, created) values ('1b2c3d4e-0000-4000-8000-000000000001', 'm', 'M', 'approved', 1)`).lastInsertRowid)
+  const subject = Number(db.run(`insert into subjects (account_id, code, name, colour) values (?, 'CSC2032', 'Algorithms', '#7c9cff')`, me).lastInsertRowid)
+  const named = { pdf: newFileName(me, '.pdf'), photo: newFileName(me, '.jpg'), point: newFileName(me, '.jpg') }
+  db.run(`insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'pdf', 'Slides', ?, 1, 1)`,
+    me, subject, JSON.stringify({ file: named.pdf, slides: [] }))
+  const topic = Number(db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated) values (?, ?, 'keyfacts', 'T', 'null', ?, 1, 1)`,
+    me, subject, JSON.stringify([{ id: 'a', text: 'x', heading: '', kind: 'whole', image: named.point }])).lastInsertRowid)
+  const sitting = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, 1)', me, topic).lastInsertRowid)
+  db.run(`insert into rounds (sitting_id, n, kind, mode, photo, results, got, total, created) values (?, 1, 'full', 'paper', ?, '{}', 0, 1, 1)`, sitting, named.photo)
+
+  const files = {
+    ...named,
+    unnamed: newFileName(me, '.jpg'),
+    fresh: newFileName(me, '.pdf'),
+    gone: newFileName(me + 50, '.pdf'),
+    cut: `${newFileName(me, '.pdf')}.part`,
+    arriving: `${newFileName(me, '.jpg')}.part`,
+    other: 'notes.txt',
+  }
+  for (const [what, name] of Object.entries(files)) {
+    const file = path.join(filesDir, name)
+    fs.writeFileSync(file, 'x')
+    const at = (what === 'fresh' || what === 'arriving' ? NOW - DAY / 2 : NOW - 2 * DAY) / 1000
+    fs.utimesSync(file, at, at)
+  }
+  assert.equal(storage.removeUnnamed(NOW), 3)
+  assert.deepEqual(fs.readdirSync(filesDir).sort(), [named.pdf, named.photo, named.point, files.fresh, files.arriving, 'notes.txt'].sort())
+  assert.equal(storage.removeUnnamed(NOW), 0, 'a second sweep finds nothing more')
+})
 
 test('the upload route keeps to the limits: refused with the reason, and nothing left behind', async t => {
   const tidal = await startFakeTidal()
@@ -160,9 +278,9 @@ test('the upload route keeps to the limits: refused with the reason, and nothing
   assert.equal((await upload(blank, user, 5, 'photo')).status, 201)
   assert.equal(files().length, 2)
 
+  // A sample's rows count against its limit with its files (ruling R30): its seeded sky alone is more than 10 bytes.
   const sample = await sampleSignIn(blank)
-  assert.deepEqual((await upload(blank, sample, 11)).json, { error: `There isn't room for this in the sample's 10 bytes for files. ${MAKE_ROOM}` })
-  assert.equal((await upload(blank, sample, 10)).status, 201)
+  assert.deepEqual((await upload(blank, sample, 5)).json, { error: `There isn't room for this in the sample's 10 bytes for files. ${MAKE_ROOM}` })
 
   const admin = await signInAs(blank, tidal, ADMIN_ID)
   assert.equal((await upload(blank, admin, 1000)).status, 201)
@@ -235,4 +353,136 @@ test('removing a star removes the photos only it used; a source goes once no sta
   // A note or a template says what it is.
   const note = (await api(blank, cookie, 'GET', '/sources')).json.sources.find(s => s.title === 'Week 6: Shortest paths')
   assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 stars.' })
+})
+
+/* ---------- Room for rows (ruling R30) ---------- */
+
+/** Rows put straight into the server's database, `n` times, for a test that needs an account near a cap. */
+function fill(db, n, sql, ...args) {
+  const insert = db.prepare(sql)
+  db.exec('begin')
+  for (let i = 0; i < n; i++) insert.run(...args)
+  db.exec('commit')
+}
+const FILLER_TOPIC = `insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
+  values (?, ?, 'keyfacts', 'Filler', 'null', '[]', 1, 1, 100, 100)`
+const FILLER_SOURCE = `insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'note', 'Filler', '{"blocks":[]}', 1, 1)`
+const FILLER_CARD = `insert into cards (account_id, subject_id, front, back, created) values (?, ?, 'Front', 'Back', 1)`
+const cardsOf = n => Array.from({ length: n }, (_, i) => ({ front: `Front ${i}`, back: `Back ${i}` }))
+
+test("a sample's 101st star is refused with a sentence, as are its 51st PDF, note or template, a sitting's 201st round and its 201st card", async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1' })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const db = await blank.db()
+  const me = db.prepare('select id from accounts where sample = 1').get().id
+  const subjectId = db.prepare('select id from subjects where account_id = ? order by id limit 1').get(me).id
+  const count = table => db.prepare(`select count(*) as n from ${table} where account_id = ?`).get(me).n
+  const star = name => api(blank, cookie, 'POST', '/topics', { subjectId, name, selection: null, points: [{ id: 'a', text: 'A point' }] })
+
+  fill(db, 99 - count('topics'), FILLER_TOPIC, me, subjectId)
+  const hundredth = await star('The hundredth')
+  assert.equal(hundredth.status, 201)
+  const topic = await star('One too many')
+  assert.equal(topic.status, 507)
+  assert.deepEqual(topic.json, { error: 'The sample can have up to 100 stars. Delete one to make room.' })
+
+  fill(db, 49 - count('sources'), FILLER_SOURCE, me, subjectId)
+  const note = () => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Notes', content: { blocks: [] } })
+  assert.equal((await note()).status, 201)
+  const source = await note()
+  assert.equal(source.status, 507)
+  assert.deepEqual(source.json, { error: 'The sample can keep up to 50 PDFs, notes and templates. Remove one to make room.' })
+
+  const sitting = (await api(blank, cookie, 'POST', '/sittings', { topicId: hundredth.json.id })).json.id
+  fill(db, 199, `insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 0, 'hints', 'typed', '{}', 0, 1, 1)`, sitting)
+  const round = () => api(blank, cookie, 'POST', `/sittings/${sitting}/rounds`, { kind: 'full', mode: 'typed', results: { a: 1 } })
+  assert.equal((await round()).status, 201)
+  const over = await round()
+  assert.equal(over.status, 507)
+  assert.deepEqual(over.json, { error: 'A sitting can have up to 200 rounds. Finish this one and start another.' })
+
+  const cards = n => api(blank, cookie, 'POST', '/cards', { subjectId, cards: cardsOf(n) })
+  assert.equal((await cards(150)).status, 201)
+  const past = await cards(51)
+  assert.equal(past.status, 507)
+  assert.deepEqual(past.json, { error: 'The sample can keep up to 200 cards, and these would go past that.' })
+  assert.equal((await cards(50)).status, 201)
+  assert.equal(count('cards'), 200)
+})
+
+test('everyone but the admin keeps to the caps: 1,000 stars, 500 PDFs, notes and templates, and 5,000 cards', async t => {
+  const tidal = await startFakeTidal()
+  t.after(() => tidal.close())
+  tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel' })
+  const blank = await startBlank({}, { tidal })
+  t.after(() => blank.stop())
+  const db = await blank.db()
+  for (const [tidalId, capped] of [[tidal.addAccount().id, true], [ADMIN_ID, false]]) {
+    tidal.addSubject(tidalId, { name: 'CSC2032 Algorithms' })
+    const cookie = await signInAs(blank, tidal, tidalId)
+    const subjectId = (await api(blank, cookie, 'GET', '/home')).json.subjects[0].id
+    const me = db.prepare('select id from accounts where tidal_id = ?').get(tidalId).id
+    fill(db, 999, FILLER_TOPIC, me, subjectId)
+    fill(db, 499, FILLER_SOURCE, me, subjectId)
+    fill(db, 4999, FILLER_CARD, me, subjectId)
+    const star = () => api(blank, cookie, 'POST', '/topics', { subjectId, name: 'Star', selection: null, points: [{ id: 'a', text: 'A point' }] })
+    const note = () => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Notes', content: { blocks: [] } })
+    const card = () => api(blank, cookie, 'POST', '/cards', { subjectId, cards: cardsOf(1) })
+    assert.equal((await star()).status, 201)
+    assert.equal((await note()).status, 201)
+    assert.equal((await card()).status, 201)
+    const [s, n, c] = [await star(), await note(), await card()]
+    if (capped) {
+      assert.deepEqual([s.status, s.json], [507, { error: 'You can have up to 1,000 stars. Delete one to make room.' }])
+      assert.deepEqual([n.status, n.json], [507, { error: 'You can keep up to 500 PDFs, notes and templates. Remove one to make room.' }])
+      assert.deepEqual([c.status, c.json], [507, { error: 'Blank can keep up to 5,000 cards for you, and these would go past that.' }])
+    } else {
+      assert.deepEqual([s.status, n.status, c.status], [201, 201, 201], 'the admin has no caps')
+    }
+  }
+})
+
+test('at the free-space minimum every change by anyone but the admin is refused with a sentence; reads, removals and signing out go on', async t => {
+  const tidal = await startFakeTidal()
+  t.after(() => tidal.close())
+  tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel' })
+  // More free space than any disk has, so the disk is always at the minimum.
+  const blank = await startBlank({ BLANK_PREVIEW: '1', BLANK_MIN_FREE_BYTES: String(2 ** 52) }, { tidal })
+  t.after(() => blank.stop())
+  const SHORT_FOR_CHANGES = { error: "The server is short of space, so changes can't be saved right now." }
+  const user = await signInAs(blank, tidal, tidal.addAccount().id)
+  for (const [method, route, body] of [
+    ['POST', '/topics', { subjectId: 1 }], ['PUT', '/topics/1', {}], ['POST', '/topics/1/nova-seen', {}], ['POST', '/sources', {}],
+    ['PUT', '/sources/1', {}], ['POST', '/sittings', { topicId: 1 }], ['POST', '/sittings/1/activity', {}], ['POST', '/sittings/1/rounds', {}],
+    ['POST', '/sittings/1/end', { seconds: 1 }], ['POST', '/cards', {}],
+  ]) {
+    const res = await api(blank, user, method, route, body)
+    assert.deepEqual([res.status, res.json], [507, SHORT_FOR_CHANGES], `${method} ${route}`)
+  }
+  const sample = await api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': '198.18.9.9' })
+  assert.deepEqual([sample.status, sample.json], [507, SHORT_FOR_CHANGES])
+  assert.equal((await api(blank, user, 'GET', '/home')).status, 200)
+  assert.equal((await api(blank, user, 'DELETE', '/topics/999')).status, 404, 'a removal is never refused for room')
+  const admin = await signInAs(blank, tidal, ADMIN_ID)
+  assert.equal((await api(blank, admin, 'POST', '/topics', { subjectId: 999 })).status, 404, "the admin's change goes on to its own checks")
+  assert.equal((await api(blank, user, 'POST', '/logout', {})).status, 200)
+})
+
+test("a sample's rows count against its 25 MB together with its files", async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1', BLANK_SAMPLE_FILES_LIMIT_BYTES: '300000' })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const subjectId = (await api(blank, cookie, 'GET', '/home')).json.subjects[0].id
+  const note = bytes => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Big', content: { blocks: [{ type: 'text', text: 'x'.repeat(bytes) }] } })
+  // The seeded sky is well under 100 kB, so one 100 kB note fits and another 200 kB does not.
+  assert.equal((await note(100_000)).status, 201)
+  const big = await note(200_000)
+  assert.equal(big.status, 507)
+  assert.deepEqual(big.json, { error: "There isn't room for this in the sample's 293 KB. Remove a star or a note to make room." })
+  // An upload that would fit beside the files alone doesn't fit beside the rows.
+  const photo = await upload(blank, cookie, 150_000, 'photo')
+  assert.equal(photo.status, 507)
+  assert.deepEqual(photo.json, { error: `There isn't room for this in the sample's 293 KB for files. ${MAKE_ROOM}` })
+  assert.deepEqual(fs.readdirSync(blank.filesDir), [])
 })

@@ -6,8 +6,8 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { weekFigures, brightFigures, nextExam, novaUnseen } from '../server/stats.mjs'
-import { subjectSlot } from '../server/sky.mjs'
-import { accountTopics, examsOf, skyStar, topicHistory } from '../server/sky-data.mjs'
+import { subjectSlot, SCAN_UNTIL } from '../server/sky.mjs'
+import { accountTopics, ensureSky, examsOf, skyStar, topicHistory } from '../server/sky-data.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 import './testing/warnings.mjs'
 
@@ -150,6 +150,81 @@ test("a topic's history is read for its own account only", () => {
   assert.equal(mine.rounds.length, 6)
   const theirs = topicHistory(db, other, topic)
   assert.deepEqual([theirs.sittings.length, theirs.rounds.length, theirs.bySitting.size, theirs.scores.length], [0, 0, 0, 0])
+  db.raw.close()
+})
+
+test("a topic's history reads only what the pages use: never a round's attempt or photo", () => {
+  const db = openDb(freshDir())
+  const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
+  seedSample(db, owner, Date.now())
+  const topic = db.get(`select id from topics where account_id = ? and name = 'Bellman-Ford'`, owner).id
+  db.run(`update rounds set attempt = ?, photo = ? where sitting_id in (select id from sittings where topic_id = ?)`, 'x'.repeat(100_000), `${owner}-${'a'.repeat(24)}.jpg`, topic)
+  const { sittings, rounds } = topicHistory(db, owner, topic)
+  assert.deepEqual(Object.keys(rounds[0]).sort(), ['created', 'got', 'kind', 'mode', 'n', 'results', 'sitting_id', 'total'])
+  assert.deepEqual(Object.keys(sittings[0]).sort(), ['ended', 'id', 'seconds', 'started', 'target'])
+  db.raw.close()
+})
+
+test('topics and sources keep their counts, filled in once for an older file however often it opens, and the sky reads the kept count', () => {
+  const dir = freshDir()
+  const old = new DatabaseSync(join(dir, 'blank.db'))
+  old.exec(`
+    create table accounts (id integer primary key, username text not null unique collate nocase, display_name text not null, created integer not null);
+    create table subjects (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
+      code text not null, name text not null, colour text not null, exam_date text);
+    create table sources (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
+      subject_id integer not null references subjects(id) on delete cascade, kind text not null check (kind in ('note', 'pdf', 'template')),
+      title text not null, content text not null, created integer not null, updated integer not null);
+    create table topics (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
+      subject_id integer not null references subjects(id) on delete cascade, source_id integer, source_kind text not null,
+      name text not null, selection text not null, points text not null, created integer not null, updated integer not null);
+    insert into accounts values (1, 'nathaniel', 'Nathaniel', 1);
+    insert into subjects values (1, 1, 'CSC2031', 'Security Programming', '#f472b6', null);
+    insert into sources values (1, 1, 1, 'pdf', 'Slides', '{"file":"1-aaaaaaaaaaaaaaaaaaaaaaaa.pdf","slides":[{},{}]}', 1, 1);
+    insert into sources values (2, 1, 1, 'template', 'Template', '{"prompts":[{},{},{}]}', 1, 1);
+    insert into sources values (3, 1, 1, 'note', 'Notes', '{"blocks":[{},{},{},{}]}', 1, 1);
+    insert into sources values (4, 1, 1, 'note', 'Broken', 'not JSON', 1, 1);
+    insert into topics values (1, 1, 1, null, 'keyfacts', 'Hashing', 'null', '[{"id":"a"},{"id":"b"},{"id":"c"}]', 1, 1);
+    insert into topics values (2, 1, 1, null, 'keyfacts', 'Broken', 'null', 'not JSON', 1, 1);`)
+  old.close()
+
+  for (let i = 0; i < 2; i++) {
+    const db = openDb(dir)
+    assert.deepEqual(db.all('select id, point_count from topics order by id').map(r => [r.id, r.point_count]), [[1, 3], [2, 0]])
+    assert.deepEqual(db.all('select id, item_count from sources order by id').map(r => [r.id, r.item_count]), [[1, 2], [2, 3], [3, 4], [4, 0]])
+    db.raw.close()
+  }
+  const db = openDb(dir)
+  db.run('delete from topics where id = 2')
+  db.run('update topics set point_count = 99 where id = 1')
+  assert.equal(accountTopics(db, 1, Date.now()).find(t => t.id === 1).pointCount, 99, 'the kept count, not the points parsed')
+
+  const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('s', 'S', 1)`).lastInsertRowid)
+  seedSample(db, owner, Date.now())
+  assert.equal(db.get('select count(*) as n from topics where account_id = ? and point_count = json_array_length(points)', owner).n,
+    db.get('select count(*) as n from topics where account_id = ?', owner).n, "the sample's stars keep their counts")
+  assert.equal(db.get(`select count(*) as n from sources where account_id = ? and item_count = coalesce(json_array_length(content, '$.blocks'), json_array_length(content, '$.prompts'))`, owner).n,
+    db.get('select count(*) as n from sources where account_id = ?', owner).n, "the sample's notes and templates keep their counts")
+  db.raw.close()
+})
+
+test('a subject crowded with stars places its next one near its region, never by scanning the whole plane', () => {
+  const db = openDb(freshDir())
+  const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
+  const region = subjectSlot(8)
+  const subject = Number(db.run(`insert into subjects (account_id, code, name, colour, slot, sky_cx, sky_cy, sky_r) values (?, 'CSC2032', 'Algorithms', '#7c9cff', 8, ?, ?, ?)`,
+    owner, region.cx, region.cy, region.r).lastInsertRowid)
+  // The subject's stars every 30 px out from its centre, as many as the cap: nowhere near the region is 40 from them all.
+  const grid = []
+  for (let x = region.cx - 300; x <= region.cx + 300; x += 30) for (let y = region.cy - 300; y <= region.cy + 300; y += 30) grid.push({ x, y })
+  grid.sort((a, b) => Math.hypot(a.x - region.cx, a.y - region.cy) - Math.hypot(b.x - region.cx, b.y - region.cy))
+  const topic = (x, y) => Number(db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
+    values (?, ?, 'keyfacts', 'Star', 'null', '[]', 1, 1, ?, ?)`, owner, subject, x, y).lastInsertRowid)
+  for (const p of grid.slice(0, SCAN_UNTIL)) topic(p.x, p.y)
+  const fresh = topic(null, null)
+  ensureSky(db, owner)
+  const at = db.get('select sky_x as x, sky_y as y from topics where id = ?', fresh)
+  assert.ok(Math.hypot(at.x - region.cx, at.y - region.cy) <= region.r * 1.15 ** 4 + 1, `placed at ${at.x}, ${at.y}`)
   db.raw.close()
 })
 

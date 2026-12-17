@@ -30,6 +30,10 @@ const ROOM = 90 // the spacing it aims for
 const NEVER = 40 // closer than this never happens while the plane has room
 const CANDIDATES = 40
 const WIDENINGS = 4
+// Stars in a subject past which its region, widened, is where its next star goes, as close as it must be: the scan of
+// the whole plane costs its 13,261 points times every star there is, too much to run for each new star of a crowded
+// subject (ruling R30).
+export const SCAN_UNTIL = 150
 
 // A small seeded generator (mulberry32), so the same seed always gives the same star.
 function seeded(seed) {
@@ -74,8 +78,9 @@ function scan(region, taken) {
 }
 
 // 40 seeded candidates in the region, keeping the one farthest from its nearest star; under 90 apart, the circle widens
-// by 15% and it tries again, up to four times.
-export function placeStar(region, taken, seed) {
+// by 15% and it tries again, up to four times. Under 40 apart even then, the plane is scanned for room, unless the
+// subject already has SCAN_UNTIL stars (`inSubject`).
+export function placeStar(region, taken, seed, { inSubject = 0 } = {}) {
   const rnd = seeded(seed)
   let best = null
   let r = region.r
@@ -88,6 +93,6 @@ export function placeStar(region, taken, seed) {
     }
     if (best && best.d >= ROOM) break
   }
-  if (!best || best.d < NEVER) best = scan(region, taken)
+  if (!best || (best.d < NEVER && inSubject < SCAN_UNTIL)) best = scan(region, taken)
   return { x: best.x, y: best.y }
 }

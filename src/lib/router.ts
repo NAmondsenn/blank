@@ -20,6 +20,9 @@ export function usePath() {
   return path
 }
 
+/** The parts of `path` named in `pattern` (`/topic/:id`), decoded, or null when it doesn't match. A part that can't be
+ * decoded (a stray % in a pasted address) matches nothing, so the address is one the app doesn't know, never an error
+ * that empties the page. */
 export function match(path: string, pattern: string): Record<string, string> | null {
   const [pathname] = path.split('?')
   const a = pathname.split('/').filter(Boolean)
@@ -27,8 +30,9 @@ export function match(path: string, pattern: string): Record<string, string> | n
   if (a.length !== b.length) return null
   const out: Record<string, string> = {}
   for (let i = 0; i < b.length; i++) {
-    if (b[i].startsWith(':')) out[b[i].slice(1)] = decodeURIComponent(a[i])
-    else if (b[i] !== a[i]) return null
+    if (b[i].startsWith(':')) {
+      try { out[b[i].slice(1)] = decodeURIComponent(a[i]) } catch { return null }
+    } else if (b[i] !== a[i]) return null
   }
   return out
 }

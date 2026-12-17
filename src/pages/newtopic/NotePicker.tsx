@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { BookOpen, Check } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { headingRanges, notePoints } from '../../lib/points'
-import { noteName } from '../../lib/topic'
+import { noteName, tooManyPoints } from '../../lib/topic'
 import type { SourceListItem, Subject } from '../../lib/types'
 import { Elsewhere } from './Elsewhere'
 import type { Kind, NoteSource, Pick } from './kinds'
@@ -43,6 +43,7 @@ export function NotePicker({ subject, notes, onPick, onKind }: { subject: Subjec
 
   const sections = headingRanges(note.content.blocks).filter(r => r.level <= 2)
   const points = notePoints(note.title, note.content.blocks, chosen)
+  const tooMany = tooManyPoints(points.length)
   const toggle = (text: string) => setChosen(c => {
     const now = c ?? []
     const next = now.includes(text) ? now.filter(x => x !== text) : [...now, text]
@@ -60,8 +61,9 @@ export function NotePicker({ subject, notes, onPick, onKind }: { subject: Subjec
           <span className="nt-box" aria-hidden="true"><Check size={14} /></span>{s.text}
         </button>
       ))}
+      {tooMany && <p className="nt-quiet">{tooMany}</p>}
       <div className="nt-go">
-        <button type="button" className="pill" disabled={!points.length} onClick={() => onPick({
+        <button type="button" className="pill" disabled={!points.length || !!tooMany} onClick={() => onPick({
           name: noteName(note.title, chosen),
           from: chosen?.length ? `${note.title}: ${chosen.join(', ')}` : note.title,
           sourceId: note.id, selection: { note: note.id, headings: chosen }, points,

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { navigate } from '../../lib/router'
-import { NAME_MAX } from '../../lib/topic'
+import { NAME_MAX, tooManyPoints } from '../../lib/topic'
 import type { Subject, TopicFull } from '../../lib/types'
 import { PointTidy } from '../../components/PointTidy'
 import type { Draft } from './kinds'
@@ -28,12 +28,13 @@ export function NameIt({ subject, draft, onDraft }: { subject: Subject; draft: D
   }
 
   const count = draft.points.length
+  const tooMany = tooManyPoints(count)
   return (
     <div className="nt-name">
       <label className="nt-label" htmlFor="nt-name-field">Its name</label>
       <input id="nt-name-field" className="nt-field nt-name-field" value={draft.name} maxLength={NAME_MAX}
         onChange={e => onDraft({ ...draft, name: e.target.value })} />
-      <p className="nt-quiet">{count === 1 ? '1 point' : `${count} points`} to recall.</p>
+      <p className="nt-quiet">{count === 1 ? '1 point' : `${count} points`} to recall.{tooMany && ` ${tooMany}`}</p>
       {tidying
         ? <PointTidy points={draft.points} saveLabel="Use these points" onCancel={() => setTidying(false)}
             onSave={points => { onDraft({ ...draft, points }); setTidying(false) }} />
@@ -41,7 +42,7 @@ export function NameIt({ subject, draft, onDraft }: { subject: Subject; draft: D
       {error && <p className="nt-error" role="alert">{error}</p>}
       {!tidying && (
         <div className="nt-go nt-add-star">
-          <button type="button" className="pill" disabled={busy || !draft.name.trim() || !count} onClick={() => void add()}>Add the star</button>
+          <button type="button" className="pill" disabled={busy || !draft.name.trim() || !count || !!tooMany} onClick={() => void add()}>Add the star</button>
         </div>
       )}
     </div>

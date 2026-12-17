@@ -126,9 +126,12 @@ create index if not exists sessions_account on sessions(account_id);
 // its stop is owed (for a day). tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs.
 // elapsed: the page's clock, in seconds, as its last activity said; active_at: when someone was last at the sitting (its
 // start, an activity or a round), so an open one can be carried on and one left for 12 hours finished. See sittings.mjs.
+// point_count: a topic's number of points, and item_count: a source's number of slides, prompts or blocks, each written
+// with what it counts, so lists never parse whole contents to count them (ruling R30).
 const ADDED = {
   subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0'], ['tidal_id', 'text']],
-  topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer']],
+  topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer'], ['point_count', 'integer']],
+  sources: [['item_count', 'integer']],
   exams: [['tidal_id', 'text']],
   sittings: [['tidal', 'text'], ['tidal_started', 'integer not null default 0'], ['tidal_activity_at', 'integer'], ['elapsed', 'integer not null default 0'],
     ['active_at', 'integer']],
@@ -175,6 +178,13 @@ function upgrade(db) {
     for (const [name, type] of added) if (!have.has(name)) db.exec(`alter table ${table} add column ${name} ${type}`)
   }
   db.exec(ADDED_INDEXES)
+  // The counts of rows from before they were kept, once: only rows without one, so opening the file again changes
+  // nothing. Contents that can't be read count 0 rather than stopping the server.
+  db.exec(`update topics set point_count = case when json_valid(points) then coalesce(json_array_length(points), 0) else 0 end
+    where point_count is null`)
+  db.exec(`update sources set item_count = case when not json_valid(content) then 0
+    else coalesce(json_array_length(content, case kind when 'pdf' then '$.slides' when 'template' then '$.prompts' else '$.blocks' end), 0) end
+    where item_count is null`)
 }
 
 /** Makes the database file (and the files SQLite keeps beside it) readable by this user only. */

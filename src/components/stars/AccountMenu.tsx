@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { ExternalLink, LogOut } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { isSample } from '../../lib/front'
+import { blankKeys } from '../../lib/sitting'
 import type { Me } from '../../lib/types'
 
 // The account menu behind the avatar in the header: who is signed in and how, a way to Tidal, and signing this device
@@ -50,6 +51,11 @@ export function AccountMenu({ account, tidalUrl, onSignedOut }: { account: Accou
     setError('')
     try {
       await api.post('/api/logout')
+      // What this browser kept for Blank (rounds under way and their drafts, any account's) goes too, so the next person
+      // on a shared device finds nothing of his.
+      try {
+        for (const key of blankKeys(Object.keys(localStorage))) localStorage.removeItem(key)
+      } catch { /* storage off */ }
       onSignedOut()
     } catch (e) {
       setError(errorText(e))

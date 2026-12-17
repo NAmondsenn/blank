@@ -39,7 +39,7 @@ status 78, which a service unit can be told not to retry (`RestartPreventExitSta
 | `BLANK_PREVIEW` | `1` for the preview: the front page offers *Look around with sample data*. Leave it out (or `0`) live. |
 | `BLANK_FILES_LIMIT_BYTES` | How much one account may keep in uploaded files (PDFs and photos), in bytes. Default `1073741824` (1 GB). The admin has no limit. |
 | `BLANK_SAMPLE_FILES_LIMIT_BYTES` | The same for each of the preview's sample accounts. Default `26214400` (25 MB). |
-| `BLANK_MIN_FREE_BYTES` | Nobody but the admin uploads a file that would leave the disk holding the uploaded files (`files/` in `BLANK_DATA`) with less than this free, counting uploads still arriving. Default `1073741824` (1 GB). |
+| `BLANK_MIN_FREE_BYTES` | Nobody but the admin uploads a file that would leave the disk holding the uploaded files (`files/` in `BLANK_DATA`) with less than this free, counting uploads still arriving, or saves any change while it has less than this free. Default `1073741824` (1 GB). |
 
 Without `TIDAL_URL`, `TIDAL_PUBLIC_URL` and `TIDAL_APP_KEY` the server still starts, says so in the log, and nobody can sign
 in. Tidal must know Blank too: its own `TIDAL_BLANK_URL` (Blank's public address) and `TIDAL_BLANK_KEY` are the other half.
@@ -77,7 +77,9 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
   (`/api/me` waits up to 5 seconds for that answer). Only Tidal saying the account's access has ended (revoked, declined or
   deleted) signs it out, on every device; Tidal being down, slow or answering oddly signs nobody out, and new sign-ins say
   Tidal can't be reached. Whether an account is the admin is `TIDAL_ADMIN_ACCOUNT_ID`, never Tidal's word.
-- *Sign out* (`POST /api/logout`) ends this device's session only. Sign out everywhere is Tidal's.
+- *Sign out* (`POST /api/logout`) ends this device's session only. Sign out everywhere is Tidal's. Its reply tells the
+  browser to clear what it cached (`Clear-Site-Data: "cache"`), and the page removes every `blank:` key it kept in the
+  browser (a sitting's answer drafts, kept per account and sitting).
 - Sign-in starts are limited to 30 per visitor in 15 minutes: behind the tunnel the visitor's address (the header that
   carries it is believed only from this machine), an IPv6 address counted by its /64. Every change (`POST`, `PUT`,
   `PATCH`, `DELETE`) must come from Blank's own page: another `Origin`, or `Sec-Fetch-Site` other than `same-origin`, is
@@ -178,7 +180,26 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
 - **Room for files.** Each account's uploads add up to at most `BLANK_FILES_LIMIT_BYTES` (a sample's to
   `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), its uploads still arriving included; past that an upload is
   refused (507) before any of it is written, with how to make room. Nobody but the admin adds a file that would leave the
-  disk the files go to with less than `BLANK_MIN_FREE_BYTES` free, counting everyone's uploads still arriving.
+  disk the files go to with less than `BLANK_MIN_FREE_BYTES` free, counting everyone's uploads still arriving. A sample's
+  rows (its sources, stars, rounds and cards, as stored) count against its limit together with its files.
+- **Room for everything else** (ruling R30). Nobody but the admin saves any change (every POST, PUT or PATCH under
+  `/api` but signing out and uploads, which have their own check) while the disk has less than `BLANK_MIN_FREE_BYTES`
+  free: 507, "The server is short of space, so changes can't be saved right now.". Each account keeps at most 1,000
+  stars, 500 sources (PDFs, notes and templates) and 5,000 cards (a sample 100, 50 and 200), and a sitting has at most
+  200 rounds; past one, 507 with a sentence saying what to remove. A star has at most 2,000 points and a send at most
+  200 cards (400, each with its sentence); the page stops at both before it sends. A star's point count and a source's
+  item count are kept in their rows (`point_count`, `item_count`, filled in for older rows at start), so lists never read
+  whole contents.
+- **Uploads.** A PDF must start `%PDF-` and a photo with a JPEG's first bytes, or it is refused (415, "That file isn't a
+  PDF." or "That photo isn't a JPEG."). Each is written to a `.part` file and renamed once whole, so a file named in a
+  row is always complete. An hourly sweep removes uploaded files no row names (and `.part` files left behind) once they
+  are a day old.
+- **Serving.** Files are streamed; one that is gone gives 404 and a reader who leaves part-way leaves nothing open. A
+  photo of his pages is never cached (`no-store`); a PDF is (`private`, a year). The page's own files come only from the
+  build folder: an address that can't be decoded or holds a NUL is 400, "That address could not be read.", one that
+  reaches outside the folder is 404, and an `/api` address never gets the page (404 JSON). Every reply carries the
+  content security policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
+  `X-Frame-Options: DENY`, and over HTTPS `Strict-Transport-Security` (a year).
 - **Removing files.** `DELETE /api/topics/:id` removes a star with its sittings and rounds, and its rounds' photos once
   nothing else of the account names them. `DELETE /api/sources/:id` removes a source no star is made from (otherwise 409,
   "This PDF is used by 2 stars."), and its PDF once nothing else names the file. Both act on the account's own rows only.

@@ -2,6 +2,7 @@
 // folder each run. The sample account has the sample sky; a second account signs in through the fake Tidal.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import http from 'node:http'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 import { startFakeTidal } from './testing/fake-tidal.mjs'
 import { startBlank, signInAs, cookiesSet, visitor } from './testing/rig.mjs'
@@ -276,7 +277,7 @@ test('uploads take only PDFs and JPEGs, and files are private to their account',
 
 test("a PDF source and a round's photo can name only the account's own uploads", async () => {
   const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
-  const r = await fetch(`${BASE}/api/uploads?kind=photo`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'image/jpeg' }, body: 'jpeg bytes' })
+  const r = await fetch(`${BASE}/api/uploads?kind=photo`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'image/jpeg' }, body: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('jpeg bytes')]) })
   assert.equal(r.status, 201)
   const photo = (await r.json()).file
   assert.match(photo, new RegExp(`^${sampleId}-[a-f0-9]{24}\\.jpg$`))
@@ -358,6 +359,132 @@ test('another account can neither read nor change your stars, and its own empty 
   assert.deepEqual(home.novaUnseen, [])
   assert.deepEqual(home.suggestions, [])
   assert.equal((await asOther('GET', '/api/sky')).body.stars.length, 0)
+})
+
+const subjectOf = async () => (await call('GET', '/api/home')).body.subjects[0].id
+const otherId = () => sqlite.prepare(`select id from accounts where username = 'other'`).get().id
+
+test("another account can't reach your sources, key facts, cards, stars or sittings by their numbers", async () => {
+  const subjectId = await subjectOf()
+  const note = (await call('GET', '/api/sources')).body.sources.find(s => s.kind === 'note')
+  const star = starNamed((await call('GET', '/api/sky')).body.stars, 'Requirements')
+  const sitting = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
+  const points = [{ id: 'a', text: 'A point' }]
+  const theirs = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (?, 'CSC9999', 'Theirs', '#123456')`).run(otherId()).lastInsertRowid)
+  for (const [method, path, body] of [
+    ['GET', `/api/sources/${note.id}`], ['PUT', `/api/sources/${note.id}`, { title: 'Mine now' }], ['DELETE', `/api/sources/${note.id}`],
+    ['GET', `/api/keyfacts/${subjectId}`], ['POST', '/api/cards', { subjectId, cards: [{ front: 'Front', back: 'Back' }] }],
+    ['PUT', `/api/topics/${star.id}`, { name: 'Mine now' }], ['DELETE', `/api/topics/${star.id}`],
+    ['POST', '/api/topics', { subjectId, name: 'In your sky', selection: null, points }],
+    ['POST', '/api/topics', { subjectId: theirs, sourceId: note.id, name: 'From your notes', selection: null, points }],
+    ['POST', `/api/sittings/${sitting}/activity`, { seconds: 5 }],
+  ]) {
+    const res = await asOther(method, path, body)
+    assert.deepEqual([res.status, res.body], [404, { error: 'Not found.' }], `${method} ${path}`)
+  }
+  assert.equal((await call('GET', `/api/sources/${note.id}`)).body.title, note.title)
+  assert.equal((await call('GET', `/api/topics/${star.id}`)).body.topic.name, 'Requirements')
+  assert.equal(sqlite.prepare('select elapsed from sittings where id = ?').get(sitting).elapsed, 0)
+  assert.equal(sqlite.prepare('select count(*) as n from cards where subject_id = ?').get(subjectId).n, 0)
+  assert.equal((await call('POST', `/api/sittings/${sitting}/end`, { seconds: 1 })).status, 200)
+  sqlite.prepare('delete from subjects where id = ?').run(theirs)
+})
+
+test("reads by number keep to the account even where a row names another account's", async () => {
+  const theirSubject = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (?, 'CSC9998', 'Theirs', '#123456')`).run(otherId()).lastInsertRowid)
+  const theirSource = Number(sqlite.prepare(`insert into sources (account_id, subject_id, kind, title, content, created, updated)
+    values (?, ?, 'note', 'Their notes', '{"blocks":[]}', 1, 1)`).run(otherId(), theirSubject).lastInsertRowid)
+  const theirStar = Number(sqlite.prepare(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
+    values (?, ?, 'keyfacts', 'Theirs', 'null', '[{"id":"z","text":"Their point"}]', 1, 1, 100, 100)`).run(otherId(), theirSubject).lastInsertRowid)
+  // Rows no route can make: your star naming their source, and your sitting on their star.
+  const mine = (await call('POST', '/api/topics', { subjectId: await subjectOf(), name: 'Pointing away', selection: null, points: [{ id: 'a', text: 'A' }] })).body
+  sqlite.prepare('update topics set source_id = ? where id = ?').run(theirSource, mine.id)
+  assert.equal((await call('GET', `/api/topics/${mine.id}`)).body.source, null, 'their source is never read as your star\'s')
+  const sitting = Number(sqlite.prepare('insert into sittings (account_id, topic_id, started, active_at) values (?, ?, ?, ?)').run(sampleId, theirStar, Date.now(), Date.now()).lastInsertRowid)
+  const round = await call('POST', `/api/sittings/${sitting}/rounds`, { kind: 'full', mode: 'typed', results: { z: 1 } })
+  assert.deepEqual([round.status, round.body], [404, { error: 'Not found.' }])
+  assert.equal(sqlite.prepare('select count(*) as n from rounds where sitting_id = ?').get(sitting).n, 0)
+  sqlite.prepare('delete from sittings where id = ?').run(sitting)
+  sqlite.prepare('delete from topics where id in (?, ?)').run(mine.id, theirStar)
+  sqlite.prepare('delete from subjects where id = ?').run(theirSubject)
+})
+
+test('the caps say so in their own words: a topic of 2,001 points, and 201 cards at once', async () => {
+  const subjectId = await subjectOf()
+  const points = n => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, text: `Point ${i}` }))
+  const many = await call('POST', '/api/topics', { subjectId, name: 'Too many', selection: null, points: points(2001) })
+  assert.deepEqual([many.status, many.body], [400, { error: 'A topic can have up to 2,000 points.' }])
+  const none = await call('POST', '/api/topics', { subjectId, name: 'None', selection: null, points: [] })
+  assert.deepEqual([none.status, none.body], [400, { error: 'A topic needs at least one point.' }])
+  const cards = n => call('POST', '/api/cards', { subjectId, cards: Array.from({ length: n }, (_, i) => ({ front: `F${i}`, back: `B${i}` })) })
+  const lots = await cards(201)
+  assert.deepEqual([lots.status, lots.body], [400, { error: 'Up to 200 cards can be sent at once.' }])
+  assert.deepEqual((await cards(0)).body, { error: 'There are no cards to send.' })
+})
+
+test('a null where a point, a prompt, a block or a card belongs is a 400 with a sentence, not a 500', async () => {
+  const subjectId = await subjectOf()
+  const point = { id: 'a', text: 'A point' }
+  const star = await call('POST', '/api/topics', { subjectId, name: 'Nulls', selection: null, points: [point, null] })
+  assert.deepEqual([star.status, star.body], [400, { error: 'A point could not be read.' }])
+  const made = (await call('POST', '/api/topics', { subjectId, name: 'Nulls', selection: null, points: [point] })).body
+  assert.deepEqual((await call('PUT', `/api/topics/${made.id}`, { points: [null] })).body, { error: 'A point could not be read.' })
+  const template = await call('POST', '/api/sources', { subjectId, kind: 'template', title: 'T', content: { prompts: [{ prompt: 'Q', answer: 'A' }, null] } })
+  assert.deepEqual([template.status, template.body], [400, { error: 'That template could not be read.' }])
+  const note = await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'N', content: { blocks: [null] } })
+  assert.deepEqual([note.status, note.body], [400, { error: 'That note could not be read.' }])
+  const cards = await call('POST', '/api/cards', { subjectId, cards: [{ front: 'Front', back: 'Back' }, null] })
+  assert.deepEqual([cards.status, cards.body], [400, { error: 'A card could not be read.' }])
+  assert.equal((await call('DELETE', `/api/topics/${made.id}`)).status, 200)
+})
+
+/** A change whose body is held back until `meanwhile` has run, as a slow connection holds it. */
+function heldBack(method, path, body, meanwhile) {
+  const text = JSON.stringify(body)
+  return new Promise((resolve, reject) => {
+    const req = http.request(BASE + path, { method, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), Cookie: cookie } }, res => {
+      let out = ''
+      res.on('data', d => (out += d))
+      res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(out) }))
+    })
+    req.on('error', reject)
+    req.write(text.slice(0, 1))
+    setTimeout(() => meanwhile().then(() => req.end(text.slice(1)), reject), 100)
+  })
+}
+
+test('a source, star or sitting removed while a change to it was on its way is a 404 with a sentence, not a 500', async () => {
+  const subjectId = await subjectOf()
+  const note = (await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'Going', content: { blocks: [] } })).body
+  const put = await heldBack('PUT', `/api/sources/${note.id}`, { title: 'Renamed' }, () => call('DELETE', `/api/sources/${note.id}`))
+  assert.deepEqual([put.status, put.body], [404, { error: 'Not found.' }])
+  const star = async () => (await call('POST', '/api/topics', { subjectId, name: 'Going', selection: null, points: [{ id: 'a', text: 'A' }] })).body
+  const first = await star()
+  const rename = await heldBack('PUT', `/api/topics/${first.id}`, { name: 'Renamed' }, () => call('DELETE', `/api/topics/${first.id}`))
+  assert.deepEqual([rename.status, rename.body], [404, { error: 'Not found.' }])
+  const second = await star()
+  const sitting = (await call('POST', '/api/sittings', { topicId: second.id })).body.id
+  const round = await heldBack('POST', `/api/sittings/${sitting}/rounds`, { kind: 'full', mode: 'typed', results: { a: 1 } }, () => call('DELETE', `/api/topics/${second.id}`))
+  assert.deepEqual([round.status, round.body], [404, { error: 'Not found.' }])
+})
+
+test('a star that goes supernova at the end of its own sitting is marked seen, so Tonight does not play the moment for it', async () => {
+  const star = (await call('POST', '/api/topics', { subjectId: await subjectOf(), name: 'Nova at once', selection: null, points: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }] })).body
+  const sitting = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
+  assert.equal((await call('POST', `/api/sittings/${sitting}/rounds`, { kind: 'full', mode: 'typed', results: { a: 0, b: 0 } })).status, 201)
+  const end = await call('POST', `/api/sittings/${sitting}/end`, { seconds: 60 })
+  assert.equal(end.body.after.stage, 'nova')
+  assert.ok(!(await call('GET', '/api/home')).body.novaUnseen.includes(star.id))
+  assert.equal((await call('DELETE', `/api/topics/${star.id}`)).status, 200)
+})
+
+test('the sources list counts slides, prompts or blocks from the kept count, never reading the contents', async () => {
+  const note = (await call('GET', '/api/sources')).body.sources.find(s => s.kind === 'note')
+  sqlite.prepare('update sources set item_count = 77 where id = ?').run(note.id)
+  const again = (await call('GET', '/api/sources')).body.sources.find(s => s.id === note.id)
+  assert.deepEqual(again.meta, { blocks: 77 })
+  assert.equal(again.content, undefined)
+  sqlite.prepare("update sources set item_count = json_array_length(content, '$.blocks') where id = ?").run(note.id)
 })
 
 test('signing out ends the session', async () => {

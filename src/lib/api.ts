@@ -27,8 +27,12 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: { typ
   }
   let res: Response
   try { res = await fetch(path, init) } catch { throw new ApiError(0, UNREACHABLE) }
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(res.status, typeof data.error === 'string' && data.error ? data.error : WENT_WRONG)
+  let data: { error?: unknown } | null = null
+  try { data = await res.json() } catch { /* not JSON */ }
+  if (!res.ok) throw new ApiError(res.status, typeof data?.error === 'string' && data.error ? data.error : WENT_WRONG)
+  // Blank answers every call with a JSON object: a reply that says all is well but isn't one (a page from a proxy, or an
+  // address that reached the page) is no answer, and says what a 500 says.
+  if (data === null || typeof data !== 'object') throw new ApiError(res.status, WENT_WRONG)
   return data as T
 }
 

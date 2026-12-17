@@ -1,20 +1,22 @@
 import { useMemo, useState } from 'react'
 import { Check, Send } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
-import { cardFront, stillMissed } from '../../lib/sitting'
+import { CARDS_AT_ONCE, TOO_MANY_CARDS, canChooseCard, offeredCards, stillMissed } from '../../lib/sitting'
 import type { Sitting } from './useSitting'
 
 // The points still missed, offered as GetFlashed cards (as before): drafts with the heading and the opening words as the
 // cue and the whole point on the back, each editable and each left out with its box, sent in one go to the subject's
-// deck. Once sent, the sitting says so wherever it is offered.
+// deck. Once sent, the sitting says so wherever it is offered. Up to CARDS_AT_ONCE go at once (the server's cap): past
+// it the first are chosen, a plain line says so, and no further box can be ticked.
 export function CardsOffer({ s, sent, onSent }: { s: Sitting; sent: string | null; onSent: (said: string) => void }) {
   const missed = useMemo(() => stillMissed(s.data.topic.points, s.rounds), [s.data.topic.points, s.rounds])
-  const [cards, setCards] = useState(() => missed.map(p => ({ id: p.id, on: true, front: cardFront(p), back: p.text })))
+  const [cards, setCards] = useState(() => offeredCards(missed))
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const code = s.data.subject.code
   const chosen = cards.filter(c => c.on && c.front.trim() && c.back.trim())
+  const ticked = cards.filter(c => c.on).length
 
   if (sent) return <p className="sit-sent" role="status"><Check size={16} aria-hidden="true" /> {sent}</p>
   if (!missed.length) return null
@@ -41,10 +43,11 @@ export function CardsOffer({ s, sent, onSent }: { s: Sitting; sent: string | nul
     <section className="sit-cards" aria-labelledby="sit-cards-title">
       <h3 id="sit-cards-title">Cards for GetFlashed</h3>
       <p className="sit-cards-say">Edit them if you like. They go to your {code} deck.</p>
+      {missed.length > CARDS_AT_ONCE && <p className="sit-cards-say">{TOO_MANY_CARDS} The first {CARDS_AT_ONCE} are chosen.</p>}
       <ul>
         {cards.map((c, i) => (
           <li key={c.id} data-off={!c.on || undefined}>
-            <input type="checkbox" checked={c.on} aria-label="Send this card" onChange={e => edit(i, { on: e.target.checked })} />
+            <input type="checkbox" checked={c.on} disabled={!c.on && !canChooseCard(ticked)} aria-label="Send this card" onChange={e => edit(i, { on: e.target.checked })} />
             <div className="sit-cards-fields">
               <textarea rows={2} value={c.front} aria-label="Front" onChange={e => edit(i, { front: e.target.value })} />
               <textarea rows={2} value={c.back} aria-label="Back" onChange={e => edit(i, { back: e.target.value })} />

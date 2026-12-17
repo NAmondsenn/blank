@@ -64,10 +64,15 @@ function ago(days) {
   return plural(days, 'day')
 }
 
-// A few gentle pointers, most useful first. Each points at one topic so a tap starts it.
-export function suggestions(subjects, topics, today = new Date()) {
+// A few gentle pointers, most useful first. Each points at one topic so a tap starts it. An exam's days are counted by
+// the local day, as nextExam counts them (an exam date is the local day it falls on).
+export function suggestions(subjects, topics, now = Date.now()) {
   const out = []
-  const midnight = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())
+  const midnight = dayStart(now)
+  const dayOf = date => {
+    const [y, m, d] = date.split('-').map(Number)
+    return new Date(y, m - 1, d).getTime()
+  }
   const bySubject = new Map(subjects.map(s => [s.id, s]))
   const weakestIn = subjectId => topics
     .filter(t => t.subjectId === subjectId)
@@ -75,7 +80,7 @@ export function suggestions(subjects, topics, today = new Date()) {
 
   for (const s of subjects) {
     if (!s.examDate) continue
-    const days = Math.round((Date.parse(s.examDate) - midnight) / DAY)
+    const days = Math.round((dayOf(s.examDate) - midnight) / DAY)
     if (days < 0 || days > EXAM_SOON_DAYS) continue
     const t = weakestIn(s.id)
     if (!t) continue

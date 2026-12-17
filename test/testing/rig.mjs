@@ -106,6 +106,8 @@ export async function startBlank(env = {}, { tidal, dir } = {}) {
   let sqlite = null
   return {
     base: `http://127.0.0.1:${port}`,
+    /** The server's process id, for a test that counts its open files. */
+    pid: child.pid,
     dir: root,
     dataDir,
     filesDir: path.join(dataDir, 'files'),

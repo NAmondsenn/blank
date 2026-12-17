@@ -24,7 +24,7 @@ import './sitting.css'
 // moment. A topic with a sitting still open from the last 12 hours carries it on (ruling R23). The steps are in
 // ./sitting, their state in useSitting.
 
-export function SittingPage({ topicId, path }: { topicId: number; path: string }) {
+export function SittingPage({ topicId, path, account }: { topicId: number; path: string; account: string }) {
   // What the address asked for. Its go until target is for arriving only: the sitting takes it as it opens, and then it
   // leaves the address and this page's memory of it (dropTarget).
   const [asked, setAsked] = useState<Asked>(() => askedIn(path))
@@ -40,7 +40,7 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
   useEffect(() => {
     if (opened.current === generation) return
     opened.current = generation
-    open(topicId, asked.target)
+    open(topicId, asked.target, account)
       .then(s => {
         setSetup(s)
         setProblem(null)
@@ -50,14 +50,14 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
         }
       })
       .catch(e => setProblem({ error: errorText(e), gone: e instanceof ApiError && e.status === 404 }))
-  }, [topicId, generation, asked.target])
+  }, [topicId, generation, asked.target, account])
 
   // The sitting finished while this round was under way: the round goes in a new sitting, which the page carries on. The
   // round doesn't carry the clock: that was the finished sitting's.
   const onGone = useCallback(async (round: RoundBody, target: number | null) => {
     if (moved.current == null) {
       const start = await api.post<SittingStart>('/api/sittings', { topicId, target: target ?? 0 } satisfies StartBody)
-      forgetSitting(start.id)
+      forgetSitting(account, start.id)
       moved.current = start.id
     }
     await api.post(`/api/sittings/${moved.current}/rounds`, round)
@@ -65,7 +65,7 @@ export function SittingPage({ topicId, path }: { topicId: number; path: string }
     setNotice('That sitting had finished, so this round started a new one.')
     setSetup(null)
     setGeneration(g => g + 1)
-  }, [topicId])
+  }, [topicId, account])
 
   if (problem) return <Trouble {...problem} />
   if (!setup) return <Opening />
@@ -96,12 +96,12 @@ function dropTarget() {
 
 /** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number). A go
  * until target asked for stands over the one an open sitting had. */
-async function open(topicId: number, target: number | null): Promise<Setup> {
+async function open(topicId: number, target: number | null, account: string): Promise<Setup> {
   const data = await api.get<TopicData>(`/api/topics/${topicId}`)
-  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: target ?? data.open.target }
+  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: target ?? data.open.target, account }
   const start = await api.post<SittingStart>('/api/sittings', { topicId, target: target ?? 0 } satisfies StartBody)
-  forgetSitting(start.id)
-  return { data, id: start.id, tidal: start.tidal, resumed: null, target }
+  forgetSitting(account, start.id)
+  return { data, id: start.id, tidal: start.tidal, resumed: null, target, account }
 }
 
 function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; onGone: (round: RoundBody, target: number | null) => Promise<void>; notice: string }) {

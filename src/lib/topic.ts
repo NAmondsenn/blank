@@ -166,6 +166,11 @@ export function joinPoints(points: readonly Point[], i: number): readonly Point[
 /** The longest name a star may have (the server's limit). */
 export const NAME_MAX = 120
 
+/** The most points a star can have: the server's cap (server M3). */
+export const POINTS_MAX = 2000
+/** The plain line under a pick of more than POINTS_MAX points, whose Continue (or Add the star) is held back; '' within it. */
+export const tooManyPoints = (count: number) => (count > POINTS_MAX ? 'A topic can have up to 2,000 points. Pick fewer to go on.' : '')
+
 /** Slides as ranges, numbered from 1: "1–3, 5, 7–9". */
 export function rangeLabel(xs: readonly number[]): string {
   if (!xs.length) return ''

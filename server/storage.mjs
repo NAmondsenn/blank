@@ -3,7 +3,8 @@
 // account BLANK_SAMPLE_FILES_LIMIT_BYTES, 25 MB; the admin no limit), and its uploads still arriving count too, so two at
 // once can't both slip under it. Nobody but the admin adds a file that would leave the disk the files go to with less
 // than BLANK_MIN_FREE_BYTES free (1 GB), counting everyone's uploads still arriving, so the database and everything else
-// on that disk keep their room.
+// on that disk keep their room. Rows are bounded too (ruling R30): at that minimum nobody but the admin saves any change,
+// and a sample's rows count against its 25 MB with its files, since anyone with the preview's link can make one.
 import { readdirSync, statSync, statfsSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import { isOwnFile } from './accounts.mjs'
@@ -12,7 +13,12 @@ const KB = 1024
 const MB = 1024 ** 2
 const GB = 1024 ** 3
 const SHORT_OF_SPACE = "The server is short of space, so new files can't be added right now."
+const SHORT_FOR_CHANGES = "The server is short of space, so changes can't be saved right now."
 const MAKE_ROOM = 'Remove a PDF or a star with photos to make room.'
+const DAY = 24 * 60 * 60 * 1000
+// An upload's name (accounts.mjs newFileName), with the account's number; and the same with .part while it arrives.
+const UPLOAD = /^(\d+)-[a-f0-9]{24}\.(pdf|jpg)$/
+const ARRIVING = /^\d+-[a-f0-9]{24}\.(pdf|jpg)\.part$/
 
 /** A size for a message to a person: 1073741824 is "1 GB", 25 MiB "25 MB", and anything under 1 KB is in bytes. */
 export function describeSize(bytes) {
@@ -64,6 +70,20 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
     }
   }
 
+  const isAdmin = account => Boolean(account) && !account.sample && account.tidal_id === adminId
+
+  /** The bytes of what the account has written into rows: sources, stars' points, rounds' attempts and marks, cards. */
+  function rowBytes(accountId) {
+    if (!db) return 0
+    return db.get(`select
+      (select coalesce(sum(octet_length(title) + octet_length(content)), 0) from sources where account_id = ?)
+      + (select coalesce(sum(octet_length(name) + octet_length(selection) + octet_length(points)), 0) from topics where account_id = ?)
+      + (select coalesce(sum(octet_length(r.attempt) + octet_length(r.results)), 0) from rounds r join sittings s on s.id = r.sitting_id
+        where s.account_id = ?)
+      + (select coalesce(sum(octet_length(front) + octet_length(back)), 0) from cards where account_id = ?) as n`,
+    accountId, accountId, accountId, accountId).n
+  }
+
   /** Whether any row of the account still names the file: a round's photo, a source (a PDF's file), or a topic's point. */
   function inUse(accountId, name) {
     return Boolean(db.get(`select 1 from rounds r join sittings s on s.id = r.sitting_id where s.account_id = ? and r.photo = ? limit 1`, accountId, name) ||
@@ -77,11 +97,11 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
      * kept or not; or { status, refused } with the words to show when there is no room.
      */
     reserve(account, size) {
-      const admin = !account.sample && account.tidal_id === adminId
-      if (!admin) {
+      if (!isAdmin(account)) {
         if (freeBytes() - arrivingAll - size < minFree) return { status: 507, refused: SHORT_OF_SPACE }
         const limit = account.sample ? sampleLimit : userLimit
-        if (used(account.id) + (arriving.get(account.id) ?? 0) + size > limit) {
+        const kept = used(account.id) + (account.sample ? rowBytes(account.id) : 0)
+        if (kept + (arriving.get(account.id) ?? 0) + size > limit) {
           const whose = account.sample ? "the sample's" : 'your'
           return { status: 507, refused: `There isn't room for this in ${whose} ${describeSize(limit)} for files. ${MAKE_ROOM}` }
         }
@@ -99,6 +119,56 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
           else arriving.delete(account.id)
         },
       }
+    },
+
+    /**
+     * Before any change to rows, by the admin (`admin`) or anyone else (a visitor too, as when a sample is made): the
+     * words to refuse it with (507) while the disk the files go to has no more than its minimum free, or null. Never
+     * the admin's (ruling R9).
+     */
+    roomForChanges(admin) {
+      if (admin) return null
+      return freeBytes() - arrivingAll < minFree ? SHORT_FOR_CHANGES : null
+    },
+
+    /**
+     * Before `bytes` more are written into a sample's rows: the words to refuse them with (507) when its rows, its files
+     * and its uploads arriving would go past its limit, or null. Only a sample's rows are bounded this way.
+     */
+    roomForRows(account, bytes) {
+      if (!account?.sample) return null
+      const kept = rowBytes(account.id) + used(account.id) + (arriving.get(account.id) ?? 0)
+      if (kept + bytes <= sampleLimit) return null
+      return `There isn't room for this in the sample's ${describeSize(sampleLimit)}. Remove a star or a note to make room.`
+    },
+
+    /**
+     * The hourly sweep (M5 of the final review): removes every upload a day old or more that no row of its account names
+     * (a photo taken again, a PDF whose source was never saved, a file a source no longer names) and every .part a day
+     * old (an upload a crash cut short). A day gives anything still in use the time to be named. Anything else in the
+     * folder is left. Returns how many went.
+     */
+    removeUnnamed(at) {
+      let names
+      try { names = readdirSync(filesDir) } catch (err) {
+        if (err.code === 'ENOENT') return 0
+        throw err
+      }
+      let removed = 0
+      for (const name of names) {
+        const upload = UPLOAD.exec(name)
+        if (!upload && !ARRIVING.test(name)) continue
+        const file = path.join(filesDir, name)
+        try {
+          if (statSync(file).mtimeMs > at - DAY) continue
+          if (upload && inUse(Number(upload[1]), name)) continue
+          unlinkSync(file)
+          removed += 1
+        } catch (err) {
+          if (err.code !== 'ENOENT') console.error(`A file that nothing uses could not be removed (${err.code ?? err.message}).`)
+        }
+      }
+      return removed
     },
 
     /**

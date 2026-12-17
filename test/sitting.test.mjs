@@ -7,6 +7,7 @@ import {
   PING_EVERY_MS, PRESENT_MS, BLANK_MS, SPECK_MS, TARGETS, marksText, marksSpoken, litText, litSpoken, nextMark, markOfKey, markRange,
   gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, cardFront, resultLine, goalLine, shouldPing, owesPing,
   presentOnStep, countdown, scoreStage, wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress, sittingKeys,
+  roundKey, draftKey, blankKeys, offeredCards, canChooseCard, CARDS_AT_ONCE, TOO_MANY_CARDS,
 } from '../src/lib/sitting.ts'
 import { api, ApiError, UNREACHABLE, WENT_WRONG, errorText } from '../src/lib/api.ts'
 
@@ -199,11 +200,33 @@ test('as the page is hidden it owes the ping this minute would send, however soo
   assert.equal(owesPing({ ...at, lastInput: NOW - PRESENT_MS - 20_000, steadySince: NOW - PRESENT_MS - 60_000 }), false, 'on paper, past the 3 hours')
 })
 
-test("what the browser keeps for a sitting: its round in progress and every round's draft, by the sitting's number", () => {
-  const keys = ['blank:round:5', 'blank:draft:5:1', 'blank:draft:5:12', 'blank:draft:55:1', 'blank:round:55', 'blank:round:15', 'theme', 'blank:draft:5']
-  assert.deepEqual(sittingKeys(5, keys), ['blank:round:5', 'blank:draft:5:1', 'blank:draft:5:12'])
-  assert.deepEqual(sittingKeys(55, keys), ['blank:draft:55:1', 'blank:round:55'])
-  assert.deepEqual(sittingKeys(7, keys), [])
+test("what the browser keeps for a sitting: its round in progress and every round's draft, by the account and the sitting's number", () => {
+  assert.equal(roundKey('sample-3', 5), 'blank:round:sample-3:5')
+  assert.equal(draftKey('sample-3', 5, 2), 'blank:draft:sample-3:5:2')
+  const me = 'a1b2c3d4-0000-4000-8000-000000000001'
+  const keys = [roundKey(me, 5), draftKey(me, 5, 1), draftKey(me, 5, 12), draftKey(me, 55, 1), roundKey(me, 55), roundKey(me, 15),
+    roundKey('sample-9', 5), draftKey('sample-9', 5, 1), 'theme', 'blank:draft:5:1', 'blank:round:5']
+  assert.deepEqual(sittingKeys(me, 5, keys), [roundKey(me, 5), draftKey(me, 5, 1), draftKey(me, 5, 12)])
+  assert.deepEqual(sittingKeys(me, 55, keys), [draftKey(me, 55, 1), roundKey(me, 55)])
+  assert.deepEqual(sittingKeys(me, 7, keys), [])
+  assert.deepEqual(sittingKeys('sample-9', 5, keys), [roundKey('sample-9', 5), draftKey('sample-9', 5, 1)], "another account's are its own")
+  // Signing out clears everything Blank keeps, any account's and the old unkeyed ones, and nothing else.
+  assert.deepEqual(blankKeys(keys), keys.filter(k => k !== 'theme'))
+})
+
+test('the cards offered: the first 200 missed points chosen, and no more can be chosen than can be sent at once', () => {
+  assert.equal(CARDS_AT_ONCE, 200)
+  assert.equal(TOO_MANY_CARDS, 'Up to 200 cards can be sent at once.')
+  const missed = Array.from({ length: 250 }, (_, i) => ({ id: `p${i}`, kind: 'text', heading: 'Heading', text: `Point ${i} with some words in it.` }))
+  const offered = offeredCards(missed)
+  assert.equal(offered.length, 250)
+  assert.equal(offered.filter(c => c.on).length, 200)
+  assert.ok(offered.slice(0, 200).every(c => c.on) && offered.slice(200).every(c => !c.on))
+  assert.deepEqual(Object.keys(offered[0]).sort(), ['back', 'front', 'id', 'on'])
+  assert.equal(offered[0].back, 'Point 0 with some words in it.')
+  assert.equal(canChooseCard(199), true)
+  assert.equal(canChooseCard(200), false)
+  assert.ok(offeredCards(missed.slice(0, 3)).every(c => c.on))
 })
 
 test('a countdown on screen: what is left, and over at zero (the clock keeps going)', () => {
@@ -375,6 +398,13 @@ test("a call that never reaches Blank says so as sentences, never in the browser
   assert.equal(WENT_WRONG, 'Something went wrong.')
   globalThis.fetch = async () => Response.json({ error: 'No points were marked.' }, { status: 400 })
   await assert.rejects(api.get('/api/home'), e => e.status === 400 && e.message === 'No points were marked.')
+  // A reply that says all is well but isn't JSON (the page itself, from a proxy or a wrong address) is no answer.
+  globalThis.fetch = async () => new Response('<!doctype html><title>Blank</title>', { status: 200, headers: { 'Content-Type': 'text/html' } })
+  await assert.rejects(api.get('/api/home'), e => e instanceof ApiError && e.status === 200 && e.message === WENT_WRONG)
+  globalThis.fetch = async () => new Response('', { status: 201 })
+  await assert.rejects(api.post('/api/cards', {}), e => e.status === 201 && e.message === WENT_WRONG)
+  globalThis.fetch = async () => Response.json({ ok: true })
+  assert.deepEqual(await api.post('/api/logout'), { ok: true })
   // Anything that isn't a failed call is said plainly.
   assert.equal(errorText(new TypeError('Failed to fetch')), WENT_WRONG)
   assert.equal(errorText('x'), WENT_WRONG)

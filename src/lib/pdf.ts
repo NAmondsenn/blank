@@ -9,6 +9,8 @@ const DATA = '/pdfjs/'
 const MAX_PAGES = 400
 type Doc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>
 
+// PDF.js 6 builds no code with eval (its old isEvalSupported option and the font path it guarded are gone; a test
+// checks the build Blank ships has neither eval nor new Function), so nothing here leans on the CSP refusing eval.
 function load(data: Uint8Array | string) {
   return pdfjs.getDocument({
     ...(typeof data === 'string' ? { url: data } : { data }),

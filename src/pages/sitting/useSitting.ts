@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, errorText } from '../../lib/api'
 import { useStudyClock } from '../../lib/clock'
 import { navigate } from '../../lib/router'
-import { missedIn, owesPing, presentOnStep, roundInProgress, shouldPing, sittingKeys } from '../../lib/sitting'
+import { draftKey, missedIn, owesPing, presentOnStep, roundInProgress, roundKey as roundKeyOf, shouldPing, sittingKeys } from '../../lib/sitting'
 import type { PingState, RoundInProgress } from '../../lib/sitting'
 import { useWakeLock } from '../../lib/wake-lock'
 import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
@@ -20,8 +20,9 @@ import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKi
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
 /** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, the open sitting it carries
- * on, if it does, and the go until target it starts the page with (the address's on arriving, else the sitting's). */
-export type Setup = { data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null }
+ * on, if it does, the go until target it starts the page with (the address's on arriving, else the sitting's), and the
+ * signed-in account, whose id keys what the browser keeps for the sitting. */
+export type Setup = { data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string }
 /** What the address asked for: read first (or straight to writing), on paper, a go until target (for arriving only). */
 export type Asked = { readFirst: boolean; paper: boolean; target: number | null }
 /** A round the server refused because the sitting has finished meanwhile: its body, to save in a new sitting. */
@@ -49,12 +50,12 @@ const isFinal = (status: number) => status === 400 || status in FINAL
 const said = (e: unknown) => FINAL[statusOf(e)] ?? errorText(e)
 const unsaved = (e: unknown): Saving => ({ busy: false, error: said(e), status: statusOf(e) })
 
-/** Clears what this browser kept under sitting `id`, for a new sitting: its number can be one a deleted star's sitting
- * had, and nothing kept under it is this one's. */
-export function forgetSitting(id: number) {
+/** Clears what this browser kept under the account's sitting `id`, for a new sitting: its number can be one a deleted
+ * star's sitting had, and nothing kept under it is this one's. */
+export function forgetSitting(account: string, id: number) {
   let keys: string[] = []
   try { keys = Object.keys(localStorage) } catch { return }
-  sittingKeys(id, keys).forEach(store.remove)
+  sittingKeys(account, id, keys).forEach(store.remove)
 }
 
 /** The attempt for round `key`, saved as he types; a new round starts empty. */
@@ -73,10 +74,10 @@ function useDraft(key: string) {
 }
 
 export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody, target: number | null) => Promise<void>) {
-  const { data, id } = setup
+  const { data, id, account } = setup
   const { topic, subject } = data
   const allIds = useMemo(() => topic.points.map(p => p.id), [topic.points])
-  const roundKey = `blank:round:${id}`
+  const roundKey = roundKeyOf(account, id)
   const skyHref = `/sky?subject=${subject.id}&star=${topic.id}`
 
   const [rounds, setRounds] = useState<RoundDone[]>(() => setup.resumed?.rounds ?? [])
@@ -92,7 +93,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // A go until target in the address stands over the one the sitting carried on had (worked out as it opened).
   const [target, setTarget] = useState<number | null>(setup.target)
   const [tidal, setTidal] = useState<TidalTimer>(setup.tidal)
-  const [attempt, write] = useDraft(`blank:draft:${id}:${n}`)
+  const draft = draftKey(account, id, n)
+  const [attempt, write] = useDraft(draft)
   // A photo kept with the round comes back from the server's copy (the browser's own went with the reload).
   const [photo, setPhoto] = useState<Photo | null>(() => (kept?.photo ? { name: kept.photo, url: `/api/files/${kept.photo}` } : null))
   const [saving, setSaving] = useState<Saving>({ busy: false, error: '', status: 0 })
@@ -205,7 +207,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     try {
       // With the clock, so a sitting carried on resumes from this moment.
       const r = await api.post<{ n: number; got: number; total: number }>(`/api/sittings/${id}/rounds`, { ...body, seconds: clock.seconds() })
-      store.remove(`blank:draft:${id}:${n}`)
+      store.remove(draft)
       setRounds(rs => [...rs, { n: r.n, kind, mode, got: r.got, total: r.total, results }])
       setSaving({ busy: false, error: '', status: 0 })
       go('result')
@@ -213,7 +215,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
       // Finished meanwhile, on another screen or after 12 hours with nothing happening: this round goes in a new sitting
       // (made once, however many tries it takes), and nothing of this one is kept in the browser.
       if (statusOf(e) === 409) {
-        store.remove(`blank:draft:${id}:${n}`)
+        store.remove(draft)
         store.remove(roundKey)
         try {
           await onGone(body, target)
@@ -240,7 +242,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
       try {
         const r = await api.post<SittingEnd>(`/api/sittings/${id}/end`, { seconds } satisfies EndBody)
         store.remove(roundKey)
-        store.remove(`blank:draft:${id}:${n}`)
+        store.remove(draft)
         finishing.current = false
         // Nothing marked: nothing to show; back to the star, and this sitting's address out of the history.
         if (!r.rounds.length) return navigate(skyHref, true)
@@ -259,7 +261,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
         await sleep(tries * 1500)
       }
     }
-  }, [end, clock.stop, id, roundKey, n, skyHref])
+  }, [end, clock.stop, id, roundKey, draft, skyHref])
 
   return {
     data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, saving, ending, end, clock, skyHref,

@@ -2,16 +2,19 @@
 // The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs,
 // subjects, exams and the timer from Tidal tidal-sync.mjs, what visitors see preview.mjs, room for files storage.mjs.
 import { createServer } from 'node:http'
-import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs'
-import { join, extname, resolve } from 'node:path'
+import { createWriteStream, mkdirSync, renameSync, unlinkSync } from 'node:fs'
+import { open, stat } from 'node:fs/promises'
+import { join, extname, resolve, sep } from 'node:path'
+import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { readConfig } from './config.mjs'
 import { openDb } from './db.mjs'
-import { addressOf, rateKey, rateLimit, sameOrigin, takeAll } from './http.mjs'
+import { addressOf, isHttps, rateKey, rateLimit, sameOrigin, takeAll } from './http.mjs'
 import { tidalClient } from './tidal-client.mjs'
 import { openAccounts, isOwnFile, newFileName } from './accounts.mjs'
 import { openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, clearSessionCookie, googleOffer, within } from './auth.mjs'
 import { startDeletedSweep, startSampleSweep } from './deleted.mjs'
+import { repeat } from './repeat.mjs'
 import { openStudySync, openSittingTimer } from './tidal-sync.mjs'
 import { previewData, previewCache } from './preview.mjs'
 import { openStorage } from './storage.mjs'
@@ -113,6 +116,7 @@ function send(res, status, body, headers = {}) {
   res.end(json)
 }
 
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = (v, max = 200) => {
   if (typeof v !== 'string') throw new HttpError(400, 'Expected text.')
   const t = v.trim()
@@ -138,12 +142,30 @@ function openSubject(id, accountId) {
   return subject
 }
 
+// What a source's count counts, by kind.
+const COUNTED = { pdf: 'slides', template: 'prompts', note: 'blocks' }
+const itemsIn = (kind, content) => (Array.isArray(content[COUNTED[kind]]) ? content[COUNTED[kind]].length : 0)
+
+/** A source as the pages read it; `full` with its content. Without, its count is the kept one (item_count), so a list
+ * never parses every source (ruling R30): its row needs no content then. */
 function sourceOut(s, full = true) {
-  const content = JSON.parse(s.content)
-  const meta = s.kind === 'pdf' ? { slides: content.slides?.length || 0 }
-    : s.kind === 'template' ? { prompts: content.prompts?.length || 0 }
-    : { blocks: content.blocks?.length || 0 }
+  const content = full ? JSON.parse(s.content) : null
+  const meta = { [COUNTED[s.kind] ?? 'blocks']: full ? itemsIn(s.kind, content) : s.item_count ?? 0 }
   return { id: s.id, subjectId: s.subject_id, kind: s.kind, title: s.title, updated: s.updated, meta, ...(full ? { content } : {}) }
+}
+
+// What an account may keep (ruling R30), a sample less; the admin has no caps. Each refusal says how to make room.
+const fmt = n => n.toLocaleString('en-GB')
+const capFor = (account, user, sample) => (account.admin ? Infinity : account.sample ? sample : user)
+const ROUNDS_MAX = 200
+const POINTS_MAX = 2000
+const CARDS_AT_ONCE = 200
+const bytesOf = (...texts) => texts.reduce((n, t) => n + Buffer.byteLength(t), 0)
+
+/** Refuses (507) `bytes` more in a sample's rows when they would go past its room (storage.mjs roomForRows). */
+function roomForRows(account, bytes) {
+  const refused = storage.roomForRows(account, bytes)
+  if (refused) throw new HttpError(507, refused)
 }
 
 function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.id)) {
@@ -185,10 +207,12 @@ function keyFacts(accountId, subjectId) {
 // ---------- routes ----------
 
 const routes = []
+// opts.auth: false for a route anyone may use. opts.room: false for a change that needs no room on the disk (signing
+// out) or asks for its own (an upload).
 const route = (method, pattern, handler, opts = {}) => {
   const keys = []
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)' }) + '$')
-  routes.push({ method, re, keys, handler, auth: opts.auth !== false })
+  routes.push({ method, re, keys, handler, auth: opts.auth !== false, room: opts.room !== false })
 }
 
 // Who is signed in (type Me). A check with Tidal that is due is waited for (up to 5 seconds), so someone approved or
@@ -205,11 +229,13 @@ route('GET', '/api/me', async (req, res) => {
 route('GET', '/api/auth-options', async (req, res) => send(res, 200, { google: await googleOffered() }), { auth: false })
 
 // Signs this device out, and only this one. Signed in or not, it ends with no cookie.
+// The browser is told to drop what it cached for Blank (uploaded PDFs among it), so the next person on a shared device
+// can't open them from the cache; the page clears what it kept itself.
 route('POST', '/api/logout', (req, res) => {
   accounts.endSession(sessionToken(req))
   res.setHeader('Set-Cookie', clearSessionCookie(req))
-  send(res, 200, { ok: true })
-}, { auth: false })
+  send(res, 200, { ok: true }, { 'Clear-Site-Data': '"cache"' })
+}, { auth: false, room: false })
 
 // The preview's sample: each press makes a new account with the sample sky and signs this browser in to it (any session
 // it had ends). Only in the preview; Tidal is never asked; the account and its files go a day later (deleted.mjs).
@@ -251,13 +277,13 @@ route('GET', '/api/home', async (req, res, { account }) => {
   if (account.sample) week.inTidal = 'none'
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
-    week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics), open: latestOpenSitting(db, account.id, at),
+    week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics, at), open: latestOpenSitting(db, account.id, at),
   })
 })
 
 route('GET', '/api/sources', async (req, res, { account }) => {
   await study.refresh(account.id)
-  const rows = db.all('select * from sources where account_id = ? order by updated desc', account.id)
+  const rows = db.all('select id, subject_id, kind, title, updated, item_count from sources where account_id = ? order by updated desc', account.id)
   send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(db, account.id, now()) })
 })
 
@@ -267,13 +293,15 @@ route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 20
 function checkSourceContent(kind, content, accountId) {
   if (!content || typeof content !== 'object') throw new HttpError(400, 'The source has no content.')
   if (kind === 'template') {
-    if (!Array.isArray(content.prompts) || content.prompts.length > 200) throw new HttpError(400, 'That template could not be read.')
+    if (!Array.isArray(content.prompts) || content.prompts.length > 200 || !content.prompts.every(isObject)) {
+      throw new HttpError(400, 'That template could not be read.')
+    }
     content.prompts = content.prompts.map(p => ({ prompt: String(p.prompt || '').slice(0, 300), answer: String(p.answer || '').slice(0, 4000) }))
   } else if (kind === 'pdf') {
     if (!isOwnFile(content.file, accountId, '.pdf')) throw new HttpError(400, 'That file could not be found.')
     if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Those slides could not be read.')
   } else if (kind === 'note') {
-    if (!Array.isArray(content.blocks)) throw new HttpError(400, 'That note could not be read.')
+    if (!Array.isArray(content.blocks) || !content.blocks.every(isObject)) throw new HttpError(400, 'That note could not be read.')
   } else throw new HttpError(400, 'That kind of source is unknown.')
   return content
 }
@@ -283,18 +311,30 @@ route('POST', '/api/sources', async (req, res, { account }) => {
   const subject = openSubject(b.subjectId, account.id)
   const kind = String(b.kind)
   const content = checkSourceContent(kind, b.content, account.id)
-  const r = db.run('insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, ?, ?, ?, ?, ?)',
-    account.id, subject.id, kind, str(b.title), JSON.stringify(content), now(), now())
-  send(res, 201, sourceOut(db.get('select * from sources where id = ?', r.lastInsertRowid)))
+  const title = str(b.title)
+  const cap = capFor(account, 500, 50)
+  if (db.get('select count(*) as n from sources where account_id = ?', account.id).n >= cap) {
+    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs, notes and templates. Remove one to make room.`)
+  }
+  const text = JSON.stringify(content)
+  roomForRows(account, bytesOf(title, text))
+  const r = db.run('insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?)',
+    account.id, subject.id, kind, title, text, itemsIn(kind, content), now(), now())
+  send(res, 201, sourceOut(db.get('select * from sources where id = ? and account_id = ?', r.lastInsertRowid, account.id)))
 })
 
+// The source is looked up again once the body has arrived: it may have been removed meanwhile (a 404 then).
 route('PUT', '/api/sources/:id', async (req, res, { account, params }) => {
-  const s = own('sources', params.id, account.id)
+  own('sources', params.id, account.id)
   const b = await readJson(req)
+  const s = own('sources', params.id, account.id)
   const title = b.title != null ? str(b.title) : s.title
-  const content = b.content != null ? JSON.stringify(checkSourceContent(s.kind, b.content, account.id)) : s.content
-  db.run('update sources set title = ?, content = ?, updated = ? where id = ?', title, content, now(), s.id)
-  send(res, 200, sourceOut(db.get('select * from sources where id = ?', s.id)))
+  const checked = b.content != null ? checkSourceContent(s.kind, b.content, account.id) : null
+  const content = checked ? JSON.stringify(checked) : s.content
+  roomForRows(account, bytesOf(title, content) - bytesOf(s.title, s.content))
+  db.run('update sources set title = ?, content = ?, item_count = ?, updated = ? where id = ? and account_id = ?',
+    title, content, checked ? itemsIn(s.kind, checked) : s.item_count, now(), s.id, account.id)
+  send(res, 200, sourceOut(db.get('select * from sources where id = ? and account_id = ?', s.id, account.id)))
 })
 
 // A source goes once no star is made from it, and its PDF with it once nothing of the account names that file.
@@ -314,8 +354,46 @@ route('GET', '/api/keyfacts/:subjectId', (req, res, { account, params }) => {
   send(res, 200, { facts: keyFacts(account.id, subject.id) })
 })
 
+// What each kind of upload starts with, so its type is what its bytes are and not only what was said of it.
+const MAGIC = { '.pdf': Buffer.from('%PDF-'), '.jpg': Buffer.from([0xff, 0xd8, 0xff]) }
+const NOT_A = { '.pdf': "That file isn't a PDF.", '.jpg': "That photo isn't a JPEG." }
+
+/**
+ * Passes an upload of the kind `ext` on, counting it (past MAX_UPLOAD it stops), and checks its first bytes. Once they
+ * are not the kind's, `wrong` is set and nothing more is passed on, while the rest is still read, so the answer can be
+ * sent and the connection kept.
+ */
+function checkedUpload(ext) {
+  const magic = MAGIC[ext]
+  let head = Buffer.alloc(0)
+  let seen = 0
+  const check = new Transform({
+    transform(chunk, _encoding, done) {
+      seen += chunk.length
+      if (seen > MAX_UPLOAD) return done(new HttpError(413, 'That file is too large.'))
+      if (check.wrong) return done()
+      if (head.length < magic.length) {
+        head = Buffer.concat([head, chunk.subarray(0, magic.length - head.length)])
+        if (!head.equals(magic.subarray(0, head.length))) {
+          check.wrong = true
+          return done()
+        }
+      }
+      done(null, chunk)
+    },
+    flush(done) {
+      if (head.length < magic.length) check.wrong = true
+      done()
+    },
+  })
+  check.wrong = false
+  return check
+}
+
 // An upload is refused before any of it is written when the account has no room left for it, or the data disk is nearly
-// full (storage.mjs); its room is held while it arrives, so two at once can't both slip under the limit.
+// full (storage.mjs); its room is held while it arrives, so two at once can't both slip under the limit. It is typed by
+// its first bytes, and arrives under a .part name, taking its own only once it is whole: a file cut short (a crash, a
+// reader gone) never stands under a name a row could use, and the hourly sweep clears what a crash leaves.
 route('POST', '/api/uploads', async (req, res, { account, url }) => {
   const kind = url.searchParams.get('kind')
   const type = req.headers['content-type'] || ''
@@ -328,22 +406,27 @@ route('POST', '/api/uploads', async (req, res, { account, url }) => {
   try {
     const name = newFileName(account.id, ext)
     const path = join(FILES, name)
-    let seen = 0
-    req.on('data', c => { seen += c.length; if (seen > MAX_UPLOAD) req.destroy(new HttpError(413, 'That file is too large.')) })
-    try { await pipeline(req, createWriteStream(path, { mode: 0o600 })) } catch (e) {
-      removeFile(path)
+    const part = `${path}.part`
+    const check = checkedUpload(ext)
+    try { await pipeline(req, check, createWriteStream(part, { mode: 0o600 })) } catch (e) {
+      removeFile(part)
       throw e instanceof HttpError ? e : new HttpError(400, 'The upload failed.')
+    }
+    if (check.wrong) {
+      removeFile(part)
+      throw new HttpError(415, NOT_A[ext])
     }
     // The account may have been signed out, run out or removed while the file arrived: then the file goes with it.
     if (!accounts.live(account.id)) {
-      removeFile(path)
+      removeFile(part)
       throw new HttpError(401, 'Sign in first.')
     }
+    renameSync(part, path)
     send(res, 201, { file: name })
   } finally {
     room.release()
   }
-})
+}, { room: false })
 
 function removeFile(path) {
   try { unlinkSync(path) } catch (e) {
@@ -351,23 +434,53 @@ function removeFile(path) {
   }
 }
 
-route('GET', '/api/files/:name', (req, res, { account, params }) => {
+/**
+ * Sends a file: opened first, so one that is gone (or isn't a file) is a 404 before anything is said, then its headers
+ * with its size, then its bytes through pipeline, which ends the file's stream however the reply ends, a reader who
+ * goes away part-way included; the file is closed after. One that can't be read is the server's fault (a 500, logged).
+ * Once the headers are out, a failure can only end the reply.
+ */
+async function sendFile(req, res, file, headers) {
+  let handle
+  try { handle = await open(file, 'r') } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') throw new HttpError(404, 'Not found.')
+    throw e
+  }
+  try {
+    const info = await handle.stat()
+    if (!info.isFile()) throw new HttpError(404, 'Not found.')
+    res.writeHead(200, { ...headers, 'Content-Length': info.size })
+    if (req.method === 'HEAD') return void res.end()
+    await pipeline(handle.createReadStream({ autoClose: false }), res)
+  } catch (e) {
+    if (!res.headersSent) throw e
+    res.destroy()
+    if (!GONE_AWAY.has(e?.code)) console.error(`A file could not be sent (${e?.code ?? e?.message}).`)
+  } finally {
+    await handle.close().catch(() => {})
+  }
+}
+// How a reply ends when the reader has gone: nothing to log.
+const GONE_AWAY = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'EPIPE'])
+
+// A photo of his page is never kept by the browser, so another account on a shared device can't be shown it from the
+// cache (as Notes serves pictures). A PDF keeps its year: its name never names another file.
+route('GET', '/api/files/:name', async (req, res, { account, params }) => {
   const name = params.name
   if (!isOwnFile(name, account.id)) throw new HttpError(404, 'Not found.')
-  const path = join(FILES, name)
-  if (!existsSync(path)) throw new HttpError(404, 'Not found.')
-  res.writeHead(200, {
-    'Content-Type': name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg',
-    'Content-Length': statSync(path).size,
-    'Cache-Control': 'private, max-age=31536000, immutable',
+  const photo = name.endsWith('.jpg')
+  await sendFile(req, res, join(FILES, name), {
+    'Content-Type': photo ? 'image/jpeg' : 'application/pdf',
+    'Cache-Control': photo ? 'no-store' : 'private, max-age=31536000, immutable',
   })
-  createReadStream(path).pipe(res)
 })
 
 function checkPoints(points) {
-  if (!Array.isArray(points) || !points.length || points.length > 2000) throw new HttpError(400, 'A topic needs at least one point.')
+  if (!Array.isArray(points) || !points.length) throw new HttpError(400, 'A topic needs at least one point.')
+  if (points.length > POINTS_MAX) throw new HttpError(400, `A topic can have up to ${fmt(POINTS_MAX)} points.`)
   const ids = new Set()
   return points.map(p => {
+    if (!isObject(p)) throw new HttpError(400, 'A point could not be read.')
     const id = String(p.id || '')
     if (!/^[\w-]{1,40}$/.test(id) || ids.has(id)) throw new HttpError(400, 'A point has a bad id.')
     ids.add(id)
@@ -389,11 +502,18 @@ route('POST', '/api/topics', async (req, res, { account }) => {
   const source = b.sourceId != null ? own('sources', b.sourceId, account.id) : null
   if (source && source.subject_id !== subject.id) throw new HttpError(409, 'That source belongs to another subject.')
   const sourceKind = source ? source.kind : 'keyfacts'
-  const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, created, updated)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, sourceKind, str(b.name, 120),
-  JSON.stringify(b.selection ?? null), JSON.stringify(checkPoints(b.points)), now(), now())
+  const name = str(b.name, 120)
+  const points = checkPoints(b.points)
+  const cap = capFor(account, 1000, 100)
+  if (db.get('select count(*) as n from topics where account_id = ?', account.id).n >= cap) {
+    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} stars. Delete one to make room.`)
+  }
+  const [selection, pointsText] = [JSON.stringify(b.selection ?? null), JSON.stringify(points)]
+  roomForRows(account, bytesOf(name, selection, pointsText))
+  const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, point_count, created, updated)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, sourceKind, name, selection, pointsText, points.length, now(), now())
   ensureSky(db, account.id)
-  send(res, 201, topicOut(db.get('select * from topics where id = ?', r.lastInsertRowid), true))
+  send(res, 201, topicOut(db.get('select * from topics where id = ? and account_id = ?', r.lastInsertRowid, account.id), true))
 })
 
 // The topic with its star now, its life over the last 60 days, and its sitting to carry on, if one is open (sittings.mjs).
@@ -401,7 +521,7 @@ route('GET', '/api/topics/:id', async (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
   await study.refresh(account.id)
   const at = now()
-  const source = t.source_id ? db.get('select * from sources where id = ?', t.source_id) : null
+  const source = t.source_id ? db.get('select * from sources where id = ? and account_id = ?', t.source_id, account.id) : null
   const subject = subjectsOf(db, account.id, at).find(s => s.id === t.subject_id)
   const h = topicHistory(db, account.id, t.id)
   send(res, 200, {
@@ -418,17 +538,22 @@ route('GET', '/api/topics/:id', async (req, res, { account, params }) => {
 // The supernova moment has been shown for this star; it shows again only if the star goes supernova again.
 route('POST', '/api/topics/:id/nova-seen', (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
-  db.run('update topics set nova_seen_at = ? where id = ?', now(), t.id)
+  db.run('update topics set nova_seen_at = ? where id = ? and account_id = ?', now(), t.id, account.id)
   send(res, 200, { ok: true })
 })
 
+// The star is looked up again once the body has arrived: it may have been deleted meanwhile (a 404 then).
 route('PUT', '/api/topics/:id', async (req, res, { account, params }) => {
-  const t = own('topics', params.id, account.id)
+  own('topics', params.id, account.id)
   const b = await readJson(req)
+  const t = own('topics', params.id, account.id)
   const name = b.name != null ? str(b.name, 120) : t.name
-  const points = b.points != null ? JSON.stringify(checkPoints(b.points)) : t.points
-  db.run('update topics set name = ?, points = ?, updated = ? where id = ?', name, points, now(), t.id)
-  send(res, 200, topicOut(db.get('select * from topics where id = ?', t.id), true))
+  const checked = b.points != null ? checkPoints(b.points) : null
+  const points = checked ? JSON.stringify(checked) : t.points
+  roomForRows(account, bytesOf(name, points) - bytesOf(t.name, t.points))
+  db.run('update topics set name = ?, points = ?, point_count = ?, updated = ? where id = ? and account_id = ?',
+    name, points, checked ? checked.length : t.point_count, now(), t.id, account.id)
+  send(res, 200, topicOut(db.get('select * from topics where id = ? and account_id = ?', t.id, account.id), true))
 })
 
 // A star goes with its sittings and rounds, and its rounds' photos with them once nothing of the account names them.
@@ -486,12 +611,18 @@ route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }
 })
 
 // A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.
+// The sitting and its star are looked up once the body has arrived: the star may have been deleted meanwhile (a 404).
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
-  const s = own('sittings', params.id, account.id)
-  const t = db.get('select points from topics where id = ?', s.topic_id)
-  const pointIds = new Set(JSON.parse(t.points).map(p => p.id))
+  own('sittings', params.id, account.id)
   const b = await readJson(req)
-  if (db.get('select ended from sittings where id = ?', s.id).ended != null) throw new HttpError(409, 'This sitting has already ended.')
+  const s = own('sittings', params.id, account.id)
+  const t = db.get('select points from topics where id = ? and account_id = ?', s.topic_id, account.id)
+  if (!t) throw new HttpError(404, 'Not found.')
+  if (s.ended != null) throw new HttpError(409, 'This sitting has already ended.')
+  if (!account.admin && db.get('select count(*) as n from rounds where sitting_id = ?', s.id).n >= ROUNDS_MAX) {
+    throw new HttpError(507, `A sitting can have up to ${ROUNDS_MAX} rounds. Finish this one and start another.`)
+  }
+  const pointIds = new Set(JSON.parse(t.points).map(p => p.id))
   const kind = ['full', 'missed', 'hints'].includes(b.kind) ? b.kind : null
   const mode = ['typed', 'paper'].includes(b.mode) ? b.mode : null
   if (!kind || !mode) throw new HttpError(400, 'That round could not be read.')
@@ -510,10 +641,13 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   const photo = b.photo ? String(b.photo) : null
   if (photo && !isOwnFile(photo, account.id, '.jpg')) throw new HttpError(400, 'That photo could not be found.')
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
+  const attempt = String(b.attempt || '').slice(0, 100_000)
+  const marks = JSON.stringify(results)
+  roomForRows(account, bytesOf(attempt, marks))
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    s.id, n, kind, mode, String(b.attempt || '').slice(0, 100_000), photo, JSON.stringify(results), got, total, now())
-  db.run('update topics set updated = ? where id = ?', now(), s.topic_id)
+    s.id, n, kind, mode, attempt, photo, marks, got, total, now())
+  db.run('update topics set updated = ? where id = ? and account_id = ?', now(), s.topic_id, account.id)
   keepActivity(db, account.id, s.id, now(), { elapsed })
   send(res, 201, { n, got, total })
 })
@@ -536,6 +670,10 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
   const h = topicHistory(db, account.id, s.topic_id)
   const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
   const { before, after, healed, firstLight } = sittingEffect(h.scores, score)
+  // A star that goes supernova at its own sitting's end was seen to by him then: Tonight doesn't play the moment for it.
+  if (first && after.stage === 'nova') {
+    db.run('update topics set nova_seen_at = max(coalesce(nova_seen_at, 0), ?) where id = ? and account_id = ?', after.novaAt, s.topic_id, account.id)
+  }
   const rounds = (h.bySitting.get(s.id) || []).map(r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total }))
   const next = mostUrgent(accountTopics(db, account.id, now()).filter(x => x.id !== s.topic_id))[0]
   send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: next ? skyStar(next) : null, tidal })
@@ -545,12 +683,20 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
 route('POST', '/api/cards', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = own('subjects', b.subjectId, account.id)
-  if (!Array.isArray(b.cards) || !b.cards.length || b.cards.length > 200) throw new HttpError(400, 'There are no cards to send.')
+  if (!Array.isArray(b.cards) || !b.cards.length) throw new HttpError(400, 'There are no cards to send.')
+  if (b.cards.length > CARDS_AT_ONCE) throw new HttpError(400, `Up to ${CARDS_AT_ONCE} cards can be sent at once.`)
+  if (!b.cards.every(isObject)) throw new HttpError(400, 'A card could not be read.')
+  const cards = b.cards.map(c => ({ front: str(c.front, 1000), back: str(c.back, 4000) }))
+  const cap = capFor(account, 5000, 200)
+  if (db.get('select count(*) as n from cards where account_id = ?', account.id).n + cards.length > cap) {
+    throw new HttpError(507, account.sample ? `The sample can keep up to ${fmt(cap)} cards, and these would go past that.`
+      : `Blank can keep up to ${fmt(cap)} cards for you, and these would go past that.`)
+  }
+  roomForRows(account, bytesOf(...cards.flatMap(c => [c.front, c.back])))
   db.tx(() => {
-    for (const c of b.cards) db.run('insert into cards (account_id, subject_id, front, back, created) values (?, ?, ?, ?, ?)',
-      account.id, subject.id, str(c.front, 1000), str(c.back, 4000), now())
+    for (const c of cards) db.run('insert into cards (account_id, subject_id, front, back, created) values (?, ?, ?, ?, ?)', account.id, subject.id, c.front, c.back, now())
   })
-  send(res, 201, { sent: b.cards.length, deck: subject.code })
+  send(res, 201, { sent: cards.length, deck: subject.code })
 })
 
 // ---------- static page ----------
@@ -561,17 +707,32 @@ const TYPES = {
   '.json': 'application/json', '.wasm': 'application/wasm', '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream',
 }
 
-function serveStatic(req, res, pathname) {
-  let path = resolve(join(DIST, decodeURIComponent(pathname)))
-  if (!path.startsWith(DIST)) path = join(DIST, 'index.html')
-  if (!existsSync(path) || statSync(path).isDirectory()) path = join(DIST, 'index.html')
-  if (!existsSync(path)) { res.writeHead(503); return res.end('Not built yet') }
-  const hashed = pathname.startsWith('/assets/')
-  res.writeHead(200, {
-    'Content-Type': TYPES[extname(path)] || 'application/octet-stream',
-    'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
-  })
-  createReadStream(path).pipe(res)
+const INDEX = join(DIST, 'index.html')
+const BAD_ADDRESS = 'That address could not be read.'
+
+// The built page: a file of the build when the address names one, otherwise index.html, whose router shows the page.
+// An address that can't be decoded or holds a NUL is a 400, and one that reaches out of the build folder (`..` written
+// %2F, or a folder beside it whose name starts the same) is a 404, as Notes does. No /api address ever gets the page:
+// one the API didn't take (/api itself, or a slash written %2F) is not found.
+async function serveStatic(req, res, pathname) {
+  let wanted
+  try { wanted = decodeURIComponent(pathname) } catch { throw new HttpError(400, BAD_ADDRESS) }
+  if (wanted.includes('\0')) throw new HttpError(400, BAD_ADDRESS)
+  if (wanted === '/api' || wanted.startsWith('/api/')) throw new HttpError(404, 'Not found.')
+  let file = resolve(join(DIST, wanted))
+  if (file !== DIST && !file.startsWith(DIST + sep)) throw new HttpError(404, 'Not found.')
+  if (!(await stat(file).catch(() => null))?.isFile()) file = INDEX
+  // Only a file the build named by its contents is kept for good; the page itself is always asked for again.
+  const hashed = file !== INDEX && pathname.startsWith('/assets/')
+  try {
+    await sendFile(req, res, file, {
+      'Content-Type': TYPES[extname(file)] || 'application/octet-stream',
+      'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    })
+  } catch (e) {
+    if (file === INDEX && e instanceof HttpError && e.status === 404) throw new HttpError(503, 'Blank has not been built yet.')
+    throw e
+  }
 }
 
 const SECURITY = {
@@ -579,7 +740,12 @@ const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  // For browsers too old for frame-ancestors.
+  'X-Frame-Options': 'DENY',
 }
+// Over HTTPS, the browser is told to come back only over HTTPS for a year, so no request of its ever reaches Blank in
+// the clear, where the cookies' __Host- names (ruling R12) can't be used.
+const HSTS = 'max-age=31536000'
 
 // A change (POST, PUT, PATCH, DELETE) must come from this site: from a page on another, a browser sends its Origin or
 // marks it with Sec-Fetch-Site, so a cross-site form or fetch can't carry the session into a change. Reads are guarded
@@ -592,7 +758,7 @@ function approved(req, res) {
   if (!who) throw new HttpError(401, 'Sign in first.')
   if (who.account.status === 'pending') throw new HttpError(403, 'Your account is waiting for approval.')
   if (who.account.status !== 'approved') throw new HttpError(401, 'Sign in first.')
-  return { id: who.account.id, sample: Boolean(who.account.sample) }
+  return { id: who.account.id, sample: Boolean(who.account.sample), admin: !who.account.sample && who.account.tidal_id === config.adminId }
 }
 
 async function handle(req, res, url) {
@@ -615,6 +781,11 @@ async function handle(req, res, url) {
     const m = url.pathname.match(r.re)
     if (!m) continue
     const account = r.auth ? approved(req, res) : null
+    // Every change but a removal waits for room on the disk (ruling R30); the admin's never does.
+    if (r.room && (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH')) {
+      const refused = storage.roomForChanges(Boolean(account?.admin))
+      if (refused) throw new HttpError(507, refused)
+    }
     let params
     try { params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) } catch {
       throw new HttpError(404, 'Not found.')
@@ -626,6 +797,7 @@ async function handle(req, res, url) {
 
 const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(SECURITY)) res.setHeader(k, v)
+  if (isHttps(req)) res.setHeader('Strict-Transport-Security', HSTS)
   try {
     await handle(req, res, new URL(req.url, 'http://local'))
   } catch (e) {
@@ -641,10 +813,11 @@ if (!config.tidalUrl || !config.tidalPublicUrl || !config.appKey) {
   console.warn('Tidal is not set up (TIDAL_URL, TIDAL_PUBLIC_URL and TIDAL_APP_KEY), so nobody can sign in.')
 }
 
-// Tidal's list of deleted accounts, the sample accounts that have had their day, and the sittings left with no activity
-// for 12 hours: a minute after the start, then hourly.
+// Tidal's list of deleted accounts, the sample accounts that have had their day, the sittings left with no activity for
+// 12 hours, and the uploads nothing names a day on: a minute after the start, then hourly.
 if (config.tidalUrl && config.appKey) startDeletedSweep({ client, accounts, adminId: config.adminId })
 startSampleSweep({ accounts })
 startIdleSweep({ db, timer })
+repeat(() => storage.removeUnnamed(now()), 60_000, 60 * 60_000, 'A sweep of unused files')
 
 server.listen(config.port, config.host, () => console.log(`blank on http://${config.host}:${config.port}${PREVIEW ? ' (preview)' : ''}`))

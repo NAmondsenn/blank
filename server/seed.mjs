@@ -462,15 +462,15 @@ export function seedSample(db, accountId, now) {
     const written = now - 90 * DAY
     for (const [code, list] of Object.entries(NOTES)) {
       for (const [title, blocks] of list) {
-        const id = insert(`insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'note', ?, ?, ?, ?)`,
-          accountId, subject[code], title, JSON.stringify({ blocks }), written, written)
+        const id = insert(`insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, 'note', ?, ?, ?, ?, ?)`,
+          accountId, subject[code], title, JSON.stringify({ blocks }), blocks.length, written, written)
         sources[title] = { id, kind: 'note', points: headings => notePoints(title, blocks, headings) }
       }
     }
     for (const [title, code, prompts] of TEMPLATES) {
       const content = { prompts: prompts.map(([prompt, answer]) => ({ prompt, answer })) }
-      const id = insert(`insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'template', ?, ?, ?, ?)`,
-        accountId, subject[code], title, JSON.stringify(content), written, written)
+      const id = insert(`insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, 'template', ?, ?, ?, ?, ?)`,
+        accountId, subject[code], title, JSON.stringify(content), content.prompts.length, written, written)
       sources[title] = { id, kind: 'template', points: () => templatePoints(prompts) }
     }
 
@@ -481,9 +481,9 @@ export function seedSample(db, accountId, now) {
       const sittings = history ? timeHistory(history, points.length, now, week) : []
       const created = sittings.length ? sittings[0].ended - 2 * DAY : now - (3 + (i % 9)) * DAY
       const selection = source.kind === 'note' ? { note: source.id, headings } : { prompts: null }
-      const topicId = insert(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, accountId, subject[code], source.id, source.kind, name, JSON.stringify(selection),
-      JSON.stringify(points), created, sittings.length ? sittings[sittings.length - 1].ended : created, x, y)
+      const topicId = insert(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, point_count, created, updated, sky_x, sky_y)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, accountId, subject[code], source.id, source.kind, name, JSON.stringify(selection),
+      JSON.stringify(points), points.length, created, sittings.length ? sittings[sittings.length - 1].ended : created, x, y)
 
       const scores = []
       sittings.forEach((s, k) => {

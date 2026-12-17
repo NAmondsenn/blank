@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Component, useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { api, errorText } from './lib/api'
 import { Link, match, navigate, usePath } from './lib/router'
 import type { Me } from './lib/types'
@@ -49,9 +50,39 @@ export function App() {
   return (
     <>
       <SkyDefs />
-      <Shell me={me} error={error} onRetry={load} path={path} onMe={setMe} />
+      <Fallen path={path}>
+        <Shell me={me} error={error} onRetry={load} path={path} onMe={setMe} />
+      </Fallen>
     </>
   )
+}
+
+/** The one error boundary, round every page: a page that falls over says so in a sentence, with a way back to Tonight,
+ * instead of leaving the screen empty. Going to another address tries again. */
+class Fallen extends Component<{ path: string; children: ReactNode }, { fellAt: string | null }> {
+  state: { fellAt: string | null } = { fellAt: null }
+
+  static getDerivedStateFromError() {
+    return { fellAt: location.pathname + location.search }
+  }
+
+  componentDidUpdate(before: { path: string }) {
+    if (this.state.fellAt != null && before.path !== this.props.path) this.setState({ fellAt: null })
+  }
+
+  render() {
+    if (this.state.fellAt == null) return this.props.children
+    return (
+      <main className="boot">
+        <span className="boot-name"><BlankMark size={44} />Blank</span>
+        <p role="alert">Something went wrong on this page.</p>
+        <button type="button" className="pill-glass" onClick={() => {
+          this.setState({ fellAt: null })
+          navigate('/')
+        }}>Back to Tonight</button>
+      </main>
+    )
+  }
 }
 
 function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: string; onRetry: () => void; path: string; onMe: (me: Me) => void }) {
@@ -64,7 +95,7 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
   }
 
   let m: Record<string, string> | null
-  if ((m = match(path, '/sit/:topic'))) return <SittingPage key={path} topicId={Number(m.topic)} path={path} />
+  if ((m = match(path, '/sit/:topic'))) return <SittingPage key={path} topicId={Number(m.topic)} path={path} account={me.account.id} />
 
   const section = sectionOf(path)
   let page
