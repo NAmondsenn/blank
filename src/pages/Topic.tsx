@@ -87,7 +87,7 @@ function TopicView({ data, onChange, onReload, reloadError }: {
       <section className="topic-hero" data-stage={star.stage} aria-labelledby="topic-name">
         <div className="topic-star" aria-hidden="true">
           <svg viewBox="-64 -64 128 128" focusable="false">
-            <StarMark stage={star.stage} x={0} y={0} fade={star.fade} life={star.life} tint={colour} seed={topic.id} />
+            <StarMark stage={star.stage} x={0} y={0} fade={star.fade} life={star.life} seed={topic.id} />
           </svg>
         </div>
         <div className="topic-lead">

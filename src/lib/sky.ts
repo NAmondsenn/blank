@@ -149,6 +149,13 @@ export const CORE_R: Record<Stage, number> = { new: 16, shining: 10, cooling: 9,
 /** The radius in pixels of the ring round a picked star; skymap.css draws it the same (.sm-sel). */
 export const ringPx = (stage: Stage, z: number) => Math.max(30, LABEL_R[stage] * z + 10)
 
+/** A flat four-point sparkle round 0,0, as an SVG path (look A): points `r` from the middle, its sides curving in to
+ * `r * k` on the diagonals. A lit star is one, on a map, in a list and in the heal moment. */
+export function sparkle(r: number, k: number): string {
+  const a = Math.round(r * k * 1000) / 1000
+  return `M0 ${-r}Q${a} ${-a} ${r} 0Q${a} ${a} 0 ${r}Q${-a} ${a} ${-r} 0Q${-a} ${-a} 0 ${-r}Z`
+}
+
 /** Type sizes in pixels: a star's name and countdown, a constellation's code and name, and the widths they may take. */
 export type LabelType = {
   name: number; nameLine: number; sub: number; subLine: number; maxW: number
@@ -644,7 +651,7 @@ export function nextStar<T extends { id: number; star: StarState }>(stars: reado
 
 // ---------- colours ----------
 
-const NIGHT = [5, 6, 26] // the night sky, #05061a
+const NIGHT = [11, 16, 48] // the night sky, #0b1030 (look A)
 const DIM_TEXT = '#a3a8cf'
 const linear = (c: number) => {
   const v = c / 255

@@ -3,13 +3,13 @@
 
 .nt { position: relative; max-width: 980px; margin: 0 auto; padding: 18px 44px 56px; }
 .nt-head { margin-bottom: 26px; }
-.nt-head h1 { font-size: 52px; line-height: 1; font-weight: 300; letter-spacing: -0.035em; }
+.nt-head h1 { font-size: 52px; line-height: 1; font-weight: 400; letter-spacing: -0.035em; }
 .nt-head p { max-width: 40em; margin-top: 12px; font-size: 16px; color: var(--dim); }
 
 .nt-quiet { margin-top: 10px; color: var(--dim); }
 .nt-error { margin-top: 12px; font-size: 14.5px; color: #ffb4a3; }
 .nt-alone { display: grid; justify-items: start; gap: 12px; max-width: 560px; }
-.nt-alone h2 { font-size: 30px; line-height: 1.1; font-weight: 300; letter-spacing: -0.03em; }
+.nt-alone h2 { font-size: 30px; line-height: 1.1; font-weight: 400; letter-spacing: -0.03em; }
 .nt-alone p { color: var(--dim); }
 .nt-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
 

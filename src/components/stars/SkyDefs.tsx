@@ -1,88 +1,56 @@
+import { sparkle } from '../../lib/sky'
 import './stars.css'
 
-// Every gradient, filter and shape the star marks and the list icons draw with, from the Stars mockups.
+// Every shape and gradient the star marks and the list icons draw with, in look A (his pick, 17 December): flat
+// four-point sparkles, flat discs with hard edges, dashed and dotted rings, and nothing blurred, turbulent or glowing.
 // Mounted once in App, in a hidden SVG (not display: none, which some browsers would draw nothing from); every other SVG
 // on the page points into it by id. The keyframes come with it, from stars.css.
 
 const stops = (list: [number, string, number?][]) =>
-  list.map(([offset, colour, opacity]) => <stop key={offset} offset={offset} stopColor={colour} stopOpacity={opacity ?? 1} />)
+  list.map(([offset, colour, opacity], i) => <stop key={i} offset={offset} stopColor={colour} stopOpacity={opacity ?? 1} />)
+
+/** A flat disc: `inner` out to r1 of the radius, then `outer` out to r2, then nothing. Hard stops, so no glow. */
+const disc = (inner: string, r1: number, outer: string, r2: number) =>
+  stops([[0, inner], [r1, inner], [r1, outer], [r2, outer], [r2, outer, 0], [1, outer, 0]])
 
 export function SkyDefs() {
   return (
     <svg className="st-defs" width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
       <defs>
         {/* the marks on a map */}
-        <radialGradient id="st-glow-blue">{stops([[0, '#fff'], [0.12, '#fff'], [0.3, '#cfe0ff', 0.7], [0.6, '#7ea6ff', 0.18], [1, '#7ea6ff', 0]])}</radialGradient>
-        <radialGradient id="st-glow-warm">{stops([[0, '#fff'], [0.12, '#fff6dc'], [0.32, '#ffd88a', 0.6], [0.65, '#ffb45a', 0.14], [1, '#ffb45a', 0]])}</radialGradient>
-        <radialGradient id="st-giant">{stops([[0, '#ffd9a8'], [0.3, '#ff9a4d'], [0.62, '#e2492b', 0.9], [0.85, '#a8241c', 0.35], [1, '#a8241c', 0]])}</radialGradient>
-        <radialGradient id="st-dying">{stops([[0, '#ffc08a'], [0.28, '#ff5a2f'], [0.6, '#c41f22', 0.85], [1, '#7a0f18', 0]])}</radialGradient>
-        <radialGradient id="st-nova">{stops([[0, '#fff'], [0.2, '#e6fbff'], [0.45, '#7fe7ff', 0.55], [1, '#7fe7ff', 0]])}</radialGradient>
-        <linearGradient id="st-spike-h" x1="0" x2="1" y1="0" y2="0">{stops([[0, '#cfe0ff', 0], [0.5, '#fff'], [1, '#cfe0ff', 0]])}</linearGradient>
-        <linearGradient id="st-spike-v" x1="0" x2="0" y1="0" y2="1">{stops([[0, '#cfe0ff', 0], [0.5, '#fff'], [1, '#cfe0ff', 0]])}</linearGradient>
-
-        <filter id="st-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" /></filter>
-        <filter id="st-boil" x="-40%" y="-40%" width="180%" height="180%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves={2} seed={4} result="t" />
-          <feDisplacementMap in="SourceGraphic" in2="t" scale="7" />
-          <feGaussianBlur stdDeviation="0.6" />
-        </filter>
-        <filter id="st-neb" x="-60%" y="-60%" width="220%" height="220%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves={4} seed={9} result="t" />
-          <feDisplacementMap in="SourceGraphic" in2="t" scale="70" xChannelSelector="R" yChannelSelector="G" />
-          <feGaussianBlur stdDeviation="4" />
-        </filter>
-        <filter id="st-neb2" x="-60%" y="-60%" width="220%" height="220%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves={4} seed={27} result="t" />
-          <feDisplacementMap in="SourceGraphic" in2="t" scale="55" xChannelSelector="R" yChannelSelector="G" />
-          <feGaussianBlur stdDeviation="3" />
-        </filter>
-        <filter id="st-dust" x="-60%" y="-60%" width="220%" height="220%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves={4} seed={15} result="t" />
-          <feDisplacementMap in="SourceGraphic" in2="t" scale="40" xChannelSelector="R" yChannelSelector="G" />
-          <feGaussianBlur stdDeviation="5" />
-        </filter>
+        <radialGradient id="st-giant">{disc('#ffc285', 0.36, '#ff8a3d', 0.74)}</radialGradient>
+        <radialGradient id="st-dying">{disc('#ffa27a', 0.28, '#f2452f', 0.62)}</radialGradient>
+        <radialGradient id="st-nova">{disc('#ffffff', 0.36, '#7fe7ff', 0.74)}</radialGradient>
 
         <g id="st-shine">
-          <circle r="34" fill="url(#st-glow-blue)" />
-          <rect x="-46" y="-0.9" width="92" height="1.8" fill="url(#st-spike-h)" />
-          <rect x="-0.9" y="-46" width="1.8" height="92" fill="url(#st-spike-v)" />
-          <circle r="3.6" fill="#fff" />
+          <circle r="23" fill="#9db8ff" opacity="0.13" />
+          <path d={sparkle(11, 0.3)} transform="rotate(45)" fill="#cfe0ff" opacity="0.75" />
+          <path d={sparkle(20, 0.22)} fill="#f6f8ff" />
         </g>
         <g id="st-cool">
-          <circle r="28" fill="url(#st-glow-warm)" />
-          <rect x="-22" y="-0.7" width="44" height="1.4" fill="url(#st-spike-h)" opacity="0.6" />
-          <rect x="-0.7" y="-22" width="1.4" height="44" fill="url(#st-spike-v)" opacity="0.6" />
-          <circle r="3.2" fill="#fff5e0" />
+          <circle r="16" fill="#ffc35a" opacity="0.13" />
+          <path d={sparkle(14, 0.26)} fill="#ffd77a" />
         </g>
         <g id="st-dust-cloud">
-          <circle r="30" fill="#2a1f3a" opacity="0.9" filter="url(#st-dust)" />
-          <circle r="6" fill="#ff9a6a" opacity="0.32" filter="url(#st-soft)" />
+          <circle r="8" fill="#141638" stroke="#a69bd6" strokeWidth="1.7" strokeDasharray="2.6 3" />
         </g>
 
         {/* the small icons for lists and the key */}
-        <radialGradient id="st-ig-blue">{stops([[0, '#fff'], [0.25, '#fff'], [0.55, '#cfe0ff', 0.55], [1, '#7ea6ff', 0]])}</radialGradient>
-        <radialGradient id="st-ig-warm">{stops([[0, '#fff'], [0.25, '#fff2cf'], [0.55, '#ffd88a', 0.55], [1, '#ffb45a', 0]])}</radialGradient>
-        <radialGradient id="st-ig-giant">{stops([[0, '#ffd9a8'], [0.45, '#ff8a3d'], [1, '#d23a22', 0.2]])}</radialGradient>
-        <radialGradient id="st-ig-dying">{stops([[0, '#ffb27a'], [0.45, '#f0402a'], [1, '#9c1418', 0.2]])}</radialGradient>
-        <symbol id="st-i-shining" viewBox="-13 -13 26 26">
-          <circle r="12" fill="url(#st-ig-blue)" />
-          <rect x="-12" y="-0.6" width="24" height="1.2" fill="#fff" opacity="0.6" />
-          <rect x="-0.6" y="-12" width="1.2" height="24" fill="#fff" opacity="0.6" />
-          <circle r="2.4" fill="#fff" />
-        </symbol>
-        <symbol id="st-i-cooling" viewBox="-13 -13 26 26"><circle r="11" fill="url(#st-ig-warm)" /><circle r="2.3" fill="#fff5e0" /></symbol>
-        <symbol id="st-i-giant" viewBox="-13 -13 26 26"><circle r="10" fill="url(#st-ig-giant)" /></symbol>
+        <symbol id="st-i-shining" viewBox="-13 -13 26 26"><path d={sparkle(12.5, 0.24)} fill="#f6f8ff" /></symbol>
+        <symbol id="st-i-cooling" viewBox="-13 -13 26 26"><path d={sparkle(10.5, 0.28)} fill="#ffd77a" /></symbol>
+        <symbol id="st-i-giant" viewBox="-13 -13 26 26"><circle r="10" fill="#ff8a3d" /><circle r="4.6" fill="#ffc285" /></symbol>
         <symbol id="st-i-dying" viewBox="-13 -13 26 26">
-          <circle r="9" fill="url(#st-ig-dying)" />
-          <circle r="12" fill="none" stroke="#ff5a2f" strokeWidth="1" strokeDasharray="2 2.5" />
+          <circle r="7.5" fill="#f2452f" />
+          <circle r="3.4" fill="#ffa27a" />
+          <circle r="11.4" fill="none" stroke="#ff6a45" strokeWidth="1.2" strokeDasharray="2 2.4" />
         </symbol>
         <symbol id="st-i-nova" viewBox="-13 -13 26 26">
-          <circle r="10" fill="none" stroke="#bff3ff" strokeWidth="1.4" />
-          <circle r="6" fill="#ff4fa8" opacity="0.35" />
-          <circle r="2.6" fill="#fff" />
+          <circle r="11" fill="none" stroke="#7fe7ff" strokeWidth="1.5" strokeDasharray="2.4 2.6" />
+          <circle r="6.5" fill="#7fe7ff" />
+          <circle r="3" fill="#fff" />
         </symbol>
-        <symbol id="st-i-remnant" viewBox="-13 -13 26 26"><circle r="10" fill="#d79ac4" opacity="0.35" /><circle r="6" fill="#9fb4ff" opacity="0.25" /></symbol>
-        <symbol id="st-i-new" viewBox="-13 -13 26 26"><circle r="10" fill="#3a2d52" /><circle r="3" fill="#ff9a6a" opacity="0.5" /></symbol>
+        <symbol id="st-i-remnant" viewBox="-13 -13 26 26"><circle r="10" fill="none" stroke="#e7a6d2" strokeWidth="1.5" strokeDasharray="2 3" /></symbol>
+        <symbol id="st-i-new" viewBox="-13 -13 26 26"><circle r="7" fill="none" stroke="#a69bd6" strokeWidth="1.4" strokeDasharray="2 2.4" /></symbol>
       </defs>
     </svg>
   )

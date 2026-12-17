@@ -1,5 +1,5 @@
-/* The star marks' motion, from the Stars mockups. Each animates only a wrapper group, by opacity or transform, never a
-   filtered shape itself, so a phone has little to repaint. With reduced motion every star holds still. */
+/* The star marks' motion, from the Stars mockups. Each animates only a wrapper group, by opacity or transform, and
+   nothing is filtered (look A), so a phone has little to repaint. With reduced motion every star holds still. */
 
 .st-tw { animation: st-tw 3.5s ease-in-out infinite alternate; }
 .st-tw.st-b { animation-duration: 5s; animation-delay: -2s; }

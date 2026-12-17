@@ -17,7 +17,7 @@
    The button's negative margins keep it from making its line taller. */
 .topic-name { margin-top: 10px; font-size: 52px; line-height: 1.05; overflow-wrap: anywhere; text-wrap: balance; }
 .topic-name[data-long] { font-size: 38px; line-height: 1.1; }
-.topic-name h1 { display: inline; font-size: inherit; line-height: inherit; font-weight: 300; letter-spacing: -0.03em; }
+.topic-name h1 { display: inline; font-size: inherit; line-height: inherit; font-weight: 400; letter-spacing: -0.03em; }
 .topic-name .topic-icon { display: inline-grid; margin: -8px 0 -8px 14px; vertical-align: middle; }
 
 .topic-stage { margin-top: 16px; }
@@ -50,7 +50,7 @@
   background: rgba(255, 255, 255, 0.08);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   font-size: 24px;
-  font-weight: 300;
+  font-weight: 400;
 }
 .topic-rename-go { display: flex; flex-wrap: wrap; gap: 10px; }
 
@@ -163,7 +163,7 @@
 /* ---------- a star that didn't open ---------- */
 
 .topic-alone { display: grid; justify-items: start; gap: 12px; max-width: 620px; padding-top: 48px; }
-.topic-alone h1 { font-size: 36px; line-height: 1.1; font-weight: 300; letter-spacing: -0.03em; }
+.topic-alone h1 { font-size: 36px; line-height: 1.1; font-weight: 400; letter-spacing: -0.03em; }
 .topic-alone p { color: var(--dim); }
 .topic-alone .pill, .topic-alone .pill-glass { margin-top: 6px; }
 

@@ -1,6 +1,6 @@
-/* The supernova moment (NovaMoment.tsx), from stars-nova: full screen, the burst high up, the words at the bottom. The
-   mockup's keyframes, played once over 7 seconds and held at their end. Each layer animates as a whole box (transform
-   and opacity), round the star's centre (195, 230 of the art's 390 x 520), so its filters are drawn once. */
+/* The supernova moment (NovaMoment.tsx), from stars-nova, in look A's flat shapes: full screen, the burst high up, the
+   words at the bottom, on the page's own night. The mockup's keyframes, played once over 7 seconds and held at their end.
+   Each layer animates as a whole box (transform and opacity), round the star's centre (195, 230 of the art's 390 x 520). */
 
 .nv {
   position: fixed;
@@ -14,7 +14,7 @@
   border: 0;
   overflow: hidden;
   overscroll-behavior: contain;
-  background: radial-gradient(420px 420px at 50% 34%, #1b1650 0%, rgba(27, 22, 80, 0) 70%), var(--night);
+  background: linear-gradient(180deg, #121a4d 0%, #0b1030 75%);
   color: var(--text);
 }
 .nv::backdrop { background: var(--night); }
@@ -30,16 +30,15 @@
   transform: translateX(-50%);
   pointer-events: none;
 }
-.nv-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .nv-layer, .nv-drift { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 44.2308%; }
 
-.nv-cloud { mix-blend-mode: screen; animation: nv-cloud 7s ease-out both; }
+.nv-cloud { animation: nv-cloud 7s ease-out both; }
 @keyframes nv-cloud {
   0%, 25% { transform: scale(0.2); opacity: 0; }
   35% { opacity: 1; }
   100% { transform: scale(1.1); opacity: 1; }
 }
-/* Once it has burst, what is left drifts, slowly, as a remnant does. */
+/* Once it has burst, what is left drifts and turns, slowly, as a remnant does. */
 .nv-drift { animation: nv-drift 18s ease-in-out 7s infinite alternate; }
 @keyframes nv-drift { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.06) rotate(5deg); } }
 
@@ -59,7 +58,7 @@
   100% { transform: scale(0.35); opacity: 0.5; }
 }
 
-/* The rings and sparks have no filters, so they move inside their layer. */
+/* The rings and rays move inside their layer: a ray flies out along its angle, pointing the way it goes. */
 .nv-ring { transform-box: fill-box; transform-origin: center; animation: nv-ring 7s cubic-bezier(0.15, 0.7, 0.3, 1) both; }
 .nv-ring.nv-r2 { animation-name: nv-ring2; }
 @keyframes nv-ring {
@@ -85,18 +84,18 @@
 /* ---------- the words ---------- */
 
 .nv-text { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 0 24px max(26px, env(safe-area-inset-bottom)); }
-/* A soft dark behind the words, as behind Tonight's: a long name pushes the headline up over the bright cloud. */
+/* The night behind the words, as behind Tonight's: a long name pushes the headline up over the rings. */
 .nv-text::before {
   content: '';
   position: absolute;
   inset: -64px -40px -24px;
   z-index: -1;
-  background: radial-gradient(closest-side, rgba(5, 6, 26, 0.88), rgba(5, 6, 26, 0.7) 55%, rgba(5, 6, 26, 0));
+  background: radial-gradient(closest-side, rgba(11, 16, 48, 0.88), rgba(11, 16, 48, 0.7) 55%, rgba(11, 16, 48, 0));
   pointer-events: none;
 }
 .nv:focus { outline: none; }
 .nv-when { font-size: 14px; color: var(--dim); }
-.nv h2 { margin-top: 6px; font-size: 36px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.nv h2 { margin-top: 6px; font-size: 36px; line-height: 1.05; font-weight: 400; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
 .nv h2 b { font-weight: 600; }
 .nv-line { margin-top: 12px; font-size: 16px; line-height: 1.5; color: var(--dim); }
 .nv-go { display: flex; width: 100%; min-height: 56px; margin-top: 22px; font-size: 17px; box-shadow: 0 0 40px 2px rgba(160, 220, 255, 0.4); }
@@ -136,7 +135,7 @@
   .nv-text { position: relative; padding-top: 24px; }
 }
 
-/* Reduced motion: the last frame, still. What is left of the star: its cloud and a faint core. */
+/* Reduced motion: the last frame, still. What is left of the star: its rings and a faint core. */
 @media (prefers-reduced-motion: reduce) {
   .nv-cloud, .nv-drift, .nv-star, .nv-flash, .nv-ring, .nv-bit { animation: none; }
   .nv-star, .nv-burst { opacity: 0; }

@@ -47,16 +47,14 @@
    dim is at once (pages I1): a fade would draw every dimmed constellation again each frame while the camera eases. */
 .sm-dim { opacity: 0.5; }
 .sm-dim :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift) { animation-play-state: paused; }
-/* Dotted lines a steady hairline wide at any zoom: drawn for the zoom the camera settles at (--line-z, set by the map
-   only once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. */
+/* Solid lines 1.4 px wide at any zoom (look A): drawn for the zoom the camera settles at (--line-z, set by the map only
+   once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. */
 .sm-lines {
   fill: none;
-  stroke-opacity: 0.6;
-  stroke-width: calc(0.95px / var(--line-z, var(--cam-z)));
-  stroke-dasharray: calc(1.4px / var(--line-z, var(--cam-z))) calc(4.2px / var(--line-z, var(--cam-z)));
+  stroke-opacity: 0.5;
+  stroke-width: calc(1.4px / var(--line-z, var(--cam-z)));
   stroke-linecap: round;
 }
-.sm-glow { transition: opacity 0.7s ease; }
 
 /* Buttons and labels, at the camera's positions but never scaled by it. */
 .sm-overlay { position: absolute; inset: 0; pointer-events: none; }
@@ -192,7 +190,7 @@ div.sm-star { pointer-events: none; }
   background: transparent;
   color: var(--text);
   font-size: 22px;
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1;
 }
 .sm-zoom button + button { border-top: 1px solid rgba(255, 255, 255, 0.1); }
@@ -201,6 +199,6 @@ div.sm-star { pointer-events: none; }
 .sm-zoom button:focus-visible { outline-offset: -4px; border-radius: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sm, .sm-glow, .sm-sel { transition: none; }
+  .sm, .sm-sel { transition: none; }
   .sm-sel::before { animation: none; }
 }

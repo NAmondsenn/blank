@@ -58,9 +58,9 @@
 }
 .sky-open:hover { color: var(--text); }
 
-.sky-code { font-size: 32px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.sky-code { font-size: 32px; line-height: 1.05; font-weight: 400; letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .sky-code-name { margin-top: 4px; font-size: 15px; color: var(--dim); overflow-wrap: anywhere; }
-.sky-all { font-size: 30px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; }
+.sky-all { font-size: 30px; line-height: 1.05; font-weight: 400; letter-spacing: -0.03em; }
 .sky-exam { margin-top: 14px; font-size: 15px; font-weight: 600; }
 .sky-health { display: flex; gap: 2px; height: 8px; margin-top: 18px; overflow: hidden; border-radius: 4px; }
 .sky-health i { display: block; height: 100%; }

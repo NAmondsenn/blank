@@ -6,7 +6,7 @@ import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
   cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement, needYouText, scaleLabels,
-  lineZoom, LIFE_ORDER, stageMeans, stageToDo,
+  lineZoom, LIFE_ORDER, stageMeans, stageToDo, sparkle,
 } from '../src/lib/sky.ts'
 import { placeStar, subjectSlot } from '../server/sky.mjs'
 import { STAGES } from '../server/stars.mjs'
@@ -698,8 +698,9 @@ test("a subject's colour is kept for text when it reads on the night, and lighte
   for (const colour of ['#1a237e', '#3b0a45', '#000000', '#5b2d8c']) {
     const text = readableColour(colour)
     assert.match(text, /^#[0-9a-f]{6}$/)
-    assert.ok(contrast(text, '#05061a') >= 4.5, `${colour} became ${text}, contrast ${contrast(text, '#05061a').toFixed(2)}`)
-    assert.ok(contrast(text, '#05061a') < 6.5, `${colour} became ${text}, lightened further than it needed`)
+    // On the night as look A draws it (#0b1030, 17 December).
+    assert.ok(contrast(text, '#0b1030') >= 4.5, `${colour} became ${text}, contrast ${contrast(text, '#0b1030').toFixed(2)}`)
+    assert.ok(contrast(text, '#0b1030') < 6.5, `${colour} became ${text}, lightened further than it needed`)
   }
   assert.equal(readableColour('red'), '#a3a8cf') // not a colour Tidal sends: the dim text colour
 })
@@ -762,7 +763,7 @@ test('how many stars need him, as the sky card and Tonight say it', () => {
   assert.equal(needYouText(7), '7 stars need you')
 })
 
-test("the dotted lines keep the width they had at rest while the camera moves, and take the new one once it settles", () => {
+test("the constellation lines keep the width they had at rest while the camera moves, and take the new one once it settles", () => {
   // Pages I1: nothing inside the moving world is drawn again each frame; the lines snap sharp at the end, as the stars do.
   assert.equal(lineZoom(null, 0.8, false), 0.8)
   assert.equal(lineZoom(null, 0.8, true), 0.8, 'the first camera is taken as it is, moving or not')
@@ -787,4 +788,11 @@ test('each stage says in plain words what it means and what to do about it (his 
     ['Supernova', 'Forgotten', 'Test it to reignite it'],
     ['Remnant', 'Forgotten a while ago', 'Test it to reignite it'],
   ])
+})
+
+// ---------- look A: flat shapes ----------
+
+test("a star's sparkle is look A's flat four-point shape: points r out, sides curving in to r * k", () => {
+  assert.equal(sparkle(20, 0.22), 'M0 -20Q4.4 -4.4 20 0Q4.4 4.4 0 20Q-4.4 4.4 -20 0Q-4.4 -4.4 0 -20Z')
+  assert.equal(sparkle(11, 0.3), 'M0 -11Q3.3 -3.3 11 0Q3.3 3.3 0 11Q-3.3 3.3 -11 0Q-3.3 -3.3 0 -11Z', 'no float noise in the path')
 })

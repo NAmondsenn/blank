@@ -28,7 +28,7 @@ a.fig:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba
 a.fig:focus-visible { outline-offset: 4px; }
 
 .fig-label { font-size: 14.5px; line-height: 1.35; font-weight: 500; color: var(--dim); }
-.fig-value { margin-top: 10px; font-size: 42px; line-height: 1; font-weight: 300; letter-spacing: -0.04em; overflow-wrap: anywhere; }
+.fig-value { margin-top: 10px; font-size: 42px; line-height: 1; font-weight: 400; letter-spacing: -0.04em; overflow-wrap: anywhere; }
 .fig[data-tone] .fig-value { color: var(--fig-c); text-shadow: 0 0 24px color-mix(in srgb, var(--fig-c) 50%, transparent); }
 /* Nothing to count yet: quiet words of its own, sitting on the same line as the numbers beside it. */
 .fig[data-empty] .fig-value { align-self: end; font-size: 26px; line-height: 1.15; letter-spacing: -0.02em; color: var(--dim); text-shadow: none; }

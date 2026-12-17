@@ -6,7 +6,7 @@
 
 .sky-top { position: absolute; left: 28px; top: 24px; z-index: 3; display: flex; align-items: center; gap: 16px; }
 .sky-back { padding: 0 16px 0 12px; }
-.sky-title h1 { font-size: 26px; line-height: 1.15; font-weight: 300; letter-spacing: -0.02em; }
+.sky-title h1 { font-size: 26px; line-height: 1.15; font-weight: 400; letter-spacing: -0.02em; }
 .sky-title span { display: block; font-size: 14px; color: var(--dim); }
 
 .sky-chips {
@@ -136,7 +136,7 @@
   text-align: center;
   transform: translate(-50%, -50%);
 }
-.sky-empty h2 { font-size: 44px; line-height: 1.05; font-weight: 300; letter-spacing: -0.035em; }
+.sky-empty h2 { font-size: 44px; line-height: 1.05; font-weight: 400; letter-spacing: -0.035em; }
 .sky-empty p { font-size: 17px; color: var(--dim); }
 .sky-empty .pill, .sky-empty .pill-glass { margin-top: 10px; }
 

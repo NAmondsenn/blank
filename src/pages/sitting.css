@@ -63,7 +63,7 @@
 /* ---------- a step ---------- */
 
 .sit-main { position: relative; padding: 22px 24px calc(140px + env(safe-area-inset-bottom)); }
-.sit-step { font-size: 34px; line-height: 1.1; font-weight: 300; letter-spacing: -0.03em; }
+.sit-step { font-size: 34px; line-height: 1.1; font-weight: 400; letter-spacing: -0.03em; }
 /* Each step's heading takes focus as the step opens, so a screen reader starts there; it is not a control, so no ring. */
 .sit-step:focus, .sit-round:focus, .sit-done-title:focus { outline: none; }
 .sit-lead { margin-top: 8px; font-size: 15.5px; line-height: 1.5; color: var(--dim); }
@@ -266,7 +266,7 @@
   caret-color: #fff;
   font: 400 20px/1.65 var(--font);
 }
-.sit-sheet::placeholder { color: rgba(163, 168, 207, 0.6); font-weight: 300; }
+.sit-sheet::placeholder { color: rgba(163, 168, 207, 0.6); font-weight: 400; }
 
 /* On paper: the countdown as an orbit, its star travelling back to the top as time runs out. */
 .sit-paper { display: grid; justify-items: center; gap: 22px; text-align: center; }
@@ -286,7 +286,7 @@
 }
 .sit-ring-head { fill: #fff; filter: drop-shadow(0 0 5px #cfe0ff); }
 .sit-ring-words { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; padding: 0 44px; }
-.sit-ring-words strong { font-size: 60px; line-height: 1; font-weight: 300; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.sit-ring-words strong { font-size: 60px; line-height: 1; font-weight: 400; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .sit-ring-words small { font-size: 14px; line-height: 1.35; color: var(--dim); }
 .sit-ring[data-over] strong { color: var(--stage-cooling); }
 .sit-lengths { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
@@ -399,7 +399,7 @@
   margin-top: 4px;
   font-size: 124px;
   line-height: 1;
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums;
   color: var(--sc, var(--text));
@@ -482,7 +482,7 @@
 .sit-done-star { width: 210px; height: 210px; }
 .sit-done-star svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .sit-done .hl-tag { margin-top: 4px; }
-.sit-done-title { margin-top: 12px; font-size: 42px; line-height: 1.05; font-weight: 300; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.sit-done-title { margin-top: 12px; font-size: 42px; line-height: 1.05; font-weight: 400; letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
 .sit-done-title b { display: inline-block; font-weight: 600; }
 .sit-done .hl-rounds { justify-content: center; }
 .sit-done-goal { margin-top: 14px; font-size: 15px; }
@@ -503,7 +503,7 @@
   color: var(--text);
 }
 .sit-ask::backdrop { background: rgba(3, 4, 16, 0.62); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-.sit-ask h2 { font-size: 26px; line-height: 1.15; font-weight: 300; letter-spacing: -0.02em; }
+.sit-ask h2 { font-size: 26px; line-height: 1.15; font-weight: 400; letter-spacing: -0.02em; }
 .sit-ask p { margin-top: 10px; line-height: 1.5; color: var(--dim); }
 .sit-ask-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .sit-ask-go .pill { min-height: 48px; }
@@ -529,7 +529,7 @@
 .sit-finishing-go { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 10px; }
 
 .sit-trouble { display: grid; justify-items: center; gap: 12px; max-width: 440px; padding: 24px; text-align: center; }
-.sit-trouble h1 { font-size: 30px; line-height: 1.15; font-weight: 300; letter-spacing: -0.03em; }
+.sit-trouble h1 { font-size: 30px; line-height: 1.15; font-weight: 400; letter-spacing: -0.03em; }
 .sit-trouble p { margin-bottom: 8px; color: var(--dim); }
 
 /* ---------- narrower screens ---------- */
@@ -556,6 +556,9 @@
   .sit-read-head { margin-top: 10px; margin-bottom: 26px; }
   .mt-slides { gap: 16px; }
   .sit-dock { flex-wrap: wrap; gap: 10px; padding: 24px 16px calc(14px + env(safe-area-inset-bottom)); }
+  /* Reading: the dock is solid from just above its chips, so no line of the material shows through behind them. The
+     material fades out above it and scrolls up clear of it, its last line above the dock (his look, 17 December). */
+  .sit-dock-read { background: linear-gradient(180deg, rgba(5, 6, 26, 0) 0, rgb(5, 6, 26) 20px); }
   .sit-go { width: 100%; min-width: 0; margin-left: 0; }
   .sit-settings { flex-wrap: nowrap; gap: 6px; width: 100%; }
   .sit-set { gap: 6px; padding: 0 11px; font-size: 14px; }

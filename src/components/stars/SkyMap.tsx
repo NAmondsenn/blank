@@ -53,7 +53,7 @@ type Props = {
 }
 
 const NO_INSET: Inset = { top: 0, right: 0, bottom: 0, left: 0 }
-const FONT = '"Hanken Grotesk Variable", system-ui, sans-serif'
+const FONT = '"Jost Variable", system-ui, sans-serif'
 const DRAW_ORDER: Stage[] = ['remnant', 'new', 'nova', 'giant', 'dying', 'cooling', 'shining']
 const UNKNOWN_COLOUR = '#a3a8cf'
 
@@ -153,7 +153,7 @@ export function SkyMap({
   // ---------- the drawing ----------
 
   const lines = useMemo(() => constellationLines(stars), [stars])
-  // Constellations in a steady order: moving the focused one would restart its stars' animations and its fade.
+  // Constellations in a steady order: moving the focused one would restart its stars' animations.
   const groups = useMemo(
     () => [...new Set([...subjects.map(s => s.id), ...stars.map(s => s.subjectId)])],
     [subjects, stars],
@@ -164,15 +164,6 @@ export function SkyMap({
     const colourOf = (id: number) => subjectById.get(id)?.colour ?? UNKNOWN_COLOUR
     return (
       <svg className="sm-svg" width={PLANE.w} height={PLANE.h} viewBox={`0 0 ${PLANE.w} ${PLANE.h}`} focusable="false">
-        <defs>
-          {groups.map(id => (
-            <radialGradient key={id} id={`${uid}-glow-${id}`}>
-              <stop offset="0" stopColor={colourOf(id)} stopOpacity={0.3} />
-              <stop offset="0.55" stopColor={colourOf(id)} stopOpacity={0.12} />
-              <stop offset="1" stopColor={colourOf(id)} stopOpacity={0} />
-            </radialGradient>
-          ))}
-        </defs>
         {groups.map(id => {
           const own = stars.filter(s => s.subjectId === id)
           const colour = colourOf(id)
@@ -181,21 +172,19 @@ export function SkyMap({
             const b = at.get(l.b)!
             return `M${a.x} ${a.y}L${b.x} ${b.y}`
           }).join('')
-          const glow = glowOf(own, subjectById.get(id))
           const sorted = [...own].sort((a, b) => DRAW_ORDER.indexOf(a.star.stage) - DRAW_ORDER.indexOf(b.star.stage))
           return (
             <g key={id} className={focusId != null && id !== focusId ? 'sm-con sm-dim' : 'sm-con'}>
-              {glow && <circle className="sm-glow" cx={glow.x} cy={glow.y} r={glow.r} fill={`url(#${uid}-glow-${id})`} opacity={id === focusId ? 1 : 0} />}
               {path && <path className="sm-lines" d={path} stroke={colour} />}
               {sorted.map(s => (
-                <StarMark key={s.id} stage={s.star.stage} x={s.x} y={s.y} fade={s.star.fade} life={s.star.life} tint={colour} seed={s.id} />
+                <StarMark key={s.id} stage={s.star.stage} x={s.x} y={s.y} fade={s.star.fade} life={s.star.life} seed={s.id} />
               ))}
             </g>
           )
         })}
       </svg>
     )
-  }, [stars, groups, lines, focusId, uid, subjectById])
+  }, [stars, groups, lines, focusId, subjectById])
 
   // ---------- labels, names and the buttons ----------
 
@@ -346,15 +335,4 @@ export function SkyMap({
       )}
     </div>
   )
-}
-
-/** The faint glow behind a constellation in focus: round its stars, or its region while it has none. */
-function glowOf(own: SkyStar[], subject: Subject | undefined): { x: number; y: number; r: number } | null {
-  if (own.length) {
-    const xs = own.map(s => s.x)
-    const ys = own.map(s => s.y)
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2 + 170 }
-  }
-  return subject?.sky?.r ? { x: subject.sky.cx, y: subject.sky.cy, r: subject.sky.r + 80 } : null
 }
