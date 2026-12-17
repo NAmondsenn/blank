@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   lifeChart, litBeforeWindow, lifeSaid, sittingWords, openSittingWords, missedText, pointText, missedPointText, canJoin, joinPoints,
-  rangeLabel, starName, slidesName, noteName, uploadErrorText, NAME_MAX, POINTS_MAX, tooManyPoints, pointsToRecall,
+  rangeLabel, starName, slidesName, noteName, uploadErrorText, NAME_MAX, POINTS_MAX, tooManyPoints, pointsText, pointsToRecall,
 } from '../src/lib/topic.ts'
 import { PdfReadError } from '../src/lib/pdf-error.ts'
 import { ApiError, UNREACHABLE } from '../src/lib/api.ts'
@@ -233,6 +233,8 @@ test("a new star stops at the server's 2,000 points with a plain line, and never
 })
 
 test("naming a star says how many points it has, with a thousands separator as the cap's own line has", () => {
+  // One formatter for every count beside that line: NameIt's, NotePicker's Continue and PdfPicker's summary.
+  assert.deepEqual([pointsText(0), pointsText(1), pointsText(999), pointsText(2345)], ['0 points', '1 point', '999 points', '2,345 points'])
   assert.equal(pointsToRecall(1), '1 point to recall.')
   assert.equal(pointsToRecall(12), '12 points to recall.')
   assert.equal(pointsToRecall(2345), '2,345 points to recall.')

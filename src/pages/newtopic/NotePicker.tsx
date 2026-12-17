@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { BookOpen, Check } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { headingRanges, notePoints } from '../../lib/points'
-import { noteName, tooManyPoints } from '../../lib/topic'
+import { noteName, pointsText, tooManyPoints } from '../../lib/topic'
 import type { SourceListItem, Subject } from '../../lib/types'
 import { Elsewhere } from './Elsewhere'
 import type { Kind, NoteSource, Pick } from './kinds'
@@ -67,7 +67,7 @@ export function NotePicker({ subject, notes, onPick, onKind }: { subject: Subjec
           name: noteName(note.title, chosen),
           from: chosen?.length ? `${note.title}: ${chosen.join(', ')}` : note.title,
           sourceId: note.id, selection: { note: note.id, headings: chosen }, points,
-        })}>{points.length ? `Continue with ${points.length} ${points.length === 1 ? 'point' : 'points'}` : 'No points here yet'}</button>
+        })}>{points.length ? `Continue with ${pointsText(points.length)}` : 'No points here yet'}</button>
       </div>
     </div>
   )

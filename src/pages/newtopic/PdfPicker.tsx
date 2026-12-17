@@ -5,7 +5,7 @@ import { Check, FileUp, Presentation } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { readSlides } from '../../lib/pdf'
 import { slidePoints } from '../../lib/points'
-import { slidesName, starName, tooManyPoints, uploadErrorText } from '../../lib/topic'
+import { pointsText, slidesName, starName, tooManyPoints, uploadErrorText } from '../../lib/topic'
 import type { SourceListItem, Subject } from '../../lib/types'
 import { SlideImage } from '../../components/SlideImage'
 import type { PdfSource, Pick } from './kinds'
@@ -140,7 +140,7 @@ export function PdfPicker({ subject, pdfs, onChanged, onPick }: { subject: Subje
         ))}
       </div>
       <div className="nt-sticky">
-        <span aria-live="polite">{chosen.length} {chosen.length === 1 ? 'slide' : 'slides'} · {points.length} {points.length === 1 ? 'point' : 'points'}{tooMany && <><br />{tooMany}</>}</span>
+        <span aria-live="polite">{chosen.length} {chosen.length === 1 ? 'slide' : 'slides'} · {pointsText(points.length)}{tooMany && <><br />{tooMany}</>}</span>
         <button type="button" className="pill" disabled={!points.length || !!tooMany} onClick={() => onPick({
           name: slidesName(pdf.title, chosen),
           // A word joiner each side of a range's dash, so "1–3" never breaks across lines in the summary.
