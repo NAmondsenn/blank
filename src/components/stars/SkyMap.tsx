@@ -22,7 +22,7 @@ export type SkyCamera = CameraMode
 type Props = {
   stars: SkyStar[]
   subjects: Subject[]
-  /** A subject to bring forward: the others' stars stay where they are at half strength and their labels hide. */
+  /** A subject to bring forward: the others' stars stay where they are, quieter (.sm-dim), and their labels hide. */
   focus?: number | null
   selected?: number | null
   /** all: every star's label that fits (the focused constellation's only, when there is one); urgent: dying stars and

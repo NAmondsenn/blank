@@ -5,15 +5,25 @@
 import { DAY, starState, sittingScore } from './stars.mjs'
 import { subjectSlot } from './sky.mjs'
 import { weekStart } from './stats.mjs'
+import { ensureSky } from './sky-data.mjs'
+import { splitSubjectName } from './tidal-sync.mjs'
 
 const HOUR = 3_600_000
 const MINUTE = 60_000
 
+// The sample's colours: its three subjects take the first three, and a subject added to a sample the first one none of
+// its subjects has. Light enough to read on the night sky as they are, each its own hue.
+export const SAMPLE_COLOURS = [
+  '#45e6cf', '#56e896', '#b592ff', '#5cc8ff', '#ffd75e', '#ff8ad8', '#ff8a80', '#7aa2ff', '#d4ec6a', '#e08cff', '#ffb26b', '#ff7aa8',
+]
+/** The most subjects a sample may have: one for each of its colours. */
+export const SAMPLE_SUBJECTS = SAMPLE_COLOURS.length
+
 // In sky slot order: the first takes the big region on the left, the others the two on the right.
 const SUBJECTS = [
-  ['CSC2032', 'Algorithm Design and Analysis', '#45e6cf'],
-  ['CSC2031', 'Security Programming', '#56e896'],
-  ['CSC2035', 'Software Systems Design and Implementation', '#b592ff'],
+  ['CSC2032', 'Algorithm Design and Analysis', SAMPLE_COLOURS[0]],
+  ['CSC2031', 'Security Programming', SAMPLE_COLOURS[1]],
+  ['CSC2035', 'Software Systems Design and Implementation', SAMPLE_COLOURS[2]],
 ]
 
 // [subject, kind, name, days from today, [hour, minute], minutes long, location, notes]
@@ -508,4 +518,23 @@ export function seedSample(db, accountId, now) {
       }
     })
   })
+}
+
+/**
+ * A subject added to a sample in New topic (`whole`, its name tidied and checked): made in Blank only, never in Tidal,
+ * split into code and name as Tidal's are, in the first of the sample's colours none of its subjects has. A name the same
+ * as one of its subjects' whole names, compared as Tidal compares names (any case), gives that subject back. Resolves to
+ * { id } or, past SAMPLE_SUBJECTS, { status, error }.
+ */
+export function addSampleSubject(db, accountId, whole) {
+  const subjects = db.all('select id, code, name, colour from subjects where account_id = ?', accountId)
+  const same = subjects.find(s => (s.name ? `${s.code} ${s.name}` : s.code).toLowerCase() === whole.toLowerCase())
+  if (same) return { id: same.id }
+  if (subjects.length >= SAMPLE_SUBJECTS) return { status: 409, error: `The sample can have up to ${SAMPLE_SUBJECTS} subjects.` }
+  const used = new Set(subjects.map(s => s.colour))
+  const colour = SAMPLE_COLOURS.find(c => !used.has(c)) ?? SAMPLE_COLOURS[subjects.length % SAMPLE_COLOURS.length]
+  const { code, name } = splitSubjectName(whole)
+  const id = Number(db.run('insert into subjects (account_id, code, name, colour) values (?, ?, ?, ?)', accountId, code, name, colour).lastInsertRowid)
+  ensureSky(db, accountId)
+  return { id }
 }

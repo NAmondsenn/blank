@@ -42,10 +42,11 @@
 .sm[data-moving] .sm-world { will-change: transform; }
 .sm-svg { display: block; overflow: visible; }
 
-/* The other constellations while one is in focus: still there and clearly visible, only quieter: their stars and their
-   lines at half strength, in their own colours (his look, 17 December: near black was far too dark). No filter, and the
-   dim is at once (pages I1): a fade would draw every dimmed constellation again each frame while the camera eases. */
-.sm-dim { opacity: 0.5; }
+/* The other constellations while one is in focus: still there and visible, only quieter: their stars and their lines
+   at about a third of their strength, in their own colours (his looks, 17 December: near black was far too dark, then
+   half strength a tiny bit too bright). No filter, and the dim is at once (pages I1): a fade would draw every dimmed
+   constellation again each frame while the camera eases. */
+.sm-dim { opacity: 0.36; }
 .sm-dim :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift) { animation-play-state: paused; }
 /* Solid lines 1.4 px wide at any zoom (look A): drawn for the zoom the camera settles at (--line-z, set by the map only
    once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. */

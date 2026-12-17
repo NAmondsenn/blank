@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { api, errorText } from '../lib/api'
 import { query } from '../lib/router'
 import { readableColour } from '../lib/sky'
 import { starName } from '../lib/topic'
 import type { SourceListItem, Subject } from '../lib/types'
+import { AddSubjectCard, AddSubjectForm } from './newtopic/AddSubject'
 import { FactsPicker } from './newtopic/FactsPicker'
 import { KINDS, kindTitle } from './newtopic/kinds'
 import type { Draft, Kind } from './newtopic/kinds'
@@ -18,9 +19,13 @@ import './newtopic.css'
 // he picks; lecture slides from a PDF; or the subject's key facts), its points, and its name. "Add the topic" places its
 // star and opens the sky on it, the new dust cloud picked with "Light it" ready. Plain words wherever he chooses or fills
 // something in (his look, 17 December): a subject, a topic. A subject Tidal removed takes no new topics (ruling R17), so
-// it is never offered. PDFs can be removed here when no topic is made from them (ruling R16).
+// it is never offered. PDFs can be removed here when no topic is made from them (ruling R16). A subject can be added in
+// the first step (his look, 17 December): once added it is picked, as if he had picked its card.
 
-export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string }) {
+/** Subjects in the order the server lists them (by code). */
+const byCode = (a: Subject, b: Subject) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
+
+export function NewTopic({ path }: { path: string }) {
   const [subjects, setSubjects] = useState<Subject[] | null>(null)
   const [sources, setSources] = useState<SourceListItem[]>([])
   const [loadError, setLoadError] = useState('')
@@ -28,6 +33,16 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
   const [kind, setKind] = useState<Kind | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [moved, setMoved] = useState(false)
+  // Choosing again after "Change", so a lone subject isn't picked for him; adding: the add form is open.
+  const [choosing, setChoosing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const addCardRef = useRef<HTMLButtonElement>(null)
+  const backToCard = useRef(false)
+  useEffect(() => {
+    if (adding || !backToCard.current) return
+    backToCard.current = false
+    addCardRef.current?.focus()
+  }, [adding])
 
   const reload = useCallback(() => {
     setLoadError('')
@@ -40,16 +55,25 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
   }, [])
   useEffect(() => { void reload() }, [reload])
 
-  // Only a subject still in Tidal takes a new topic; with just one, it is picked already.
+  // Only a subject still in Tidal takes a new topic; with just one, it is picked already (until he asks to change it).
   const open = useMemo(() => (subjects ?? []).filter(s => !s.gone), [subjects])
-  const subject = open.find(s => s.id === subjectId) ?? (open.length === 1 && subjectId == null ? open[0] : null)
+  const subject = open.find(s => s.id === subjectId) ?? (open.length === 1 && subjectId == null && !choosing ? open[0] : null)
   const mine = subject ? sources.filter(s => s.subjectId === subject.id) : []
 
   const step = (fn: () => void) => {
     setMoved(true)
     fn()
   }
-  const chooseSubject = (id: number | null) => step(() => { setSubjectId(id); setKind(null); setDraft(null) })
+  const chooseSubject = (id: number | null) => step(() => { setSubjectId(id); setChoosing(id == null); setAdding(false); setKind(null); setDraft(null) })
+  // A subject added (or given back by its name) shows among the cards and is picked.
+  const added = (s: Subject) => {
+    setSubjects(list => [...(list ?? []).filter(x => x.id !== s.id), s].sort(byCode))
+    chooseSubject(s.id)
+  }
+  const cancelAdding = () => {
+    backToCard.current = true
+    setAdding(false)
+  }
   const chooseKind = (k: Kind | null) => step(() => { setKind(k); setDraft(null) })
   const pick = (d: Draft) => step(() => setDraft({ ...d, name: starName(d.name) }))
 
@@ -62,8 +86,8 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
     body = (
       <div className="nt-alone">
         <h2>No subjects yet</h2>
-        <p>Add a subject in Tidal first. Then come back to add its first topic.</p>
-        {tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}
+        <p>Add your first subject, then its first topic.</p>
+        <AddSubjectForm onAdded={added} />
       </div>
     )
   } else {
@@ -71,7 +95,7 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
       <>
         <Step n={1} title="Subject" done={!!subject} focus={moved}
           summary={subject && <SubjectName subject={subject} />}
-          onChange={open.length > 1 ? () => chooseSubject(null) : undefined}>
+          onChange={() => chooseSubject(null)}>
           <div className="nt-subjects">
             {open.map(s => (
               <button key={s.id} type="button" className="nt-subject" style={{ '--c': s.colour } as CSSProperties} onClick={() => chooseSubject(s.id)}>
@@ -80,7 +104,9 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
                 {s.name && <span>{s.name}</span>}
               </button>
             ))}
+            {!adding && <AddSubjectCard cardRef={addCardRef} onOpen={() => setAdding(true)} />}
           </div>
+          {adding && <AddSubjectForm onAdded={added} onCancel={cancelAdding} />}
         </Step>
 
         {subject && (

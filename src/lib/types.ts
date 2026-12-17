@@ -50,8 +50,9 @@ export type HomeData = SkyData & {
   today: string
   nextExam: (Exam & { days: number }) | null
   bright: { bright: number; total: number; trouble: number; lost: number; notLit: number; first: { id: number; name: string; daysLeft: number } | null }
-  /** inTidal: whether Tidal counted this week's finished sittings, all, some or none of them (a sample's never). */
-  week: { seconds: number; sittings: number; subjects: number; longest: { seconds: number; at: number } | null; inTidal: 'all' | 'some' | 'none' }
+  /** inTidal: whether Tidal counted this week's finished sittings, all, some or none of them; null for a sample, which is
+   * never linked to Tidal. */
+  week: { seconds: number; sittings: number; subjects: number; longest: { seconds: number; at: number } | null; inTidal: 'all' | 'some' | 'none' | null }
   healed: {
     count: number
     names: string[]

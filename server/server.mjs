@@ -21,7 +21,7 @@ import { ROW_BYTES, openStorage } from './storage.mjs'
 import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
-import { seedSample } from './seed.mjs'
+import { seedSample, addSampleSubject } from './seed.mjs'
 import { MAX_SECONDS, keepActivity, openSitting, latestOpenSitting, startIdleSweep } from './sittings.mjs'
 
 // Days and weeks are London's (Tonight's date, "this week", how far off an exam is).
@@ -288,12 +288,32 @@ route('GET', '/api/home', async (req, res, { account }) => {
   const topics = accountTopics(db, account.id, at)
   const stars = topics.map(skyStar)
   const { week, healed } = weekFigures(topics, at)
-  // A sample account never calls Tidal, so none of its time is counted there (ruling R22).
-  if (account.sample) week.inTidal = 'none'
+  // A sample account is never linked to Tidal, so its week says nothing about Tidal (null; his look, 17 December).
+  if (account.sample) week.inTidal = null
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
     week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics, at), open: latestOpenSitting(db, account.id, at),
   })
+})
+
+// A subject added in New topic (his look, 17 December): its name with its spaces gathered, at most SUBJECT_NAME
+// characters. A Tidal account's is made in Tidal and kept here at once (tidal-sync.mjs); a sample's is made here only
+// (seed.mjs). A name the same as a subject's gives that subject back. Answers { subject } as the pages read subjects.
+const SUBJECT_NAME = 80
+route('POST', '/api/subjects', async (req, res, { account }) => {
+  const b = await readJson(req)
+  const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim() : ''
+  if (!name) throw new HttpError(400, 'Give the subject a name.')
+  if (name.length > SUBJECT_NAME) throw new HttpError(400, `A subject's name can be up to ${SUBJECT_NAME} characters.`)
+  let added
+  if (account.sample) {
+    roomForRows(account, ROW_BYTES + bytesOf(name))
+    added = addSampleSubject(db, account.id, name)
+  } else {
+    added = await study.add(account.id, name)
+  }
+  if (added.error) throw new HttpError(added.status, added.error)
+  send(res, 200, { subject: subjectsOf(db, account.id, now()).find(s => s.id === added.id) })
 })
 
 route('GET', '/api/sources', async (req, res, { account }) => {

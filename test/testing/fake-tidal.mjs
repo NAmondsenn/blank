@@ -1,6 +1,7 @@
 // A fake Tidal for tests: the server-to-server side of section 13.3 of the accounts design as Tidal answers Blank,
 // with status codes and bodies copied from the real Tidal's internal(), swapCode and checkGrant, plus Blank's two
-// routes from the Tidal plan (GET /internal/study/blank, the timer with app=blank). Test code only; it never ships.
+// routes from the Tidal plan (GET /internal/study/blank, the timer with app=blank) and its subject route of 17 December
+// (POST /internal/subjects/blank, ruling T8). Test code only; it never ships.
 // It knows the three apps' keys, as the real Tidal does: a key it doesn't know is 401 "Wrong key.", and another app's key
 // on Blank's routes is the 403 "Not for this app." the real one gives. Codes and grants are Blank's, so another app's key
 // finds neither (invalid_code, unknown_grant).
@@ -26,6 +27,10 @@ const APPS = ['notes', 'flashcards', 'blank']
 const MIN_SESSION_MS = 10_000
 const AUTO_PAUSE_MINS = 10
 const NO_SUBJECT = 'That isn’t a subject in Tidal yet. Try again in a few seconds.'
+// Tidal's palette (study.mjs COLORS): a subject Blank adds takes the first colour no subject uses.
+const COLORS = ['#007aff', '#30b0c7', '#34c759', '#ffcc00', '#ff9500', '#ff3b30', '#ff2d55', '#af52de', '#5856d6', '#00c7be', '#a2845e', '#8e8e93']
+const MAX_SUBJECTS = 200
+const cleanName = name => (typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 80) : '')
 
 /** An answer other than 200 from a route's handler, as the real Tidal's fail() gives one. */
 class Refusal {
@@ -203,6 +208,24 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
       return subject
     },
 
+    /**
+     * What POST /internal/subjects/blank answers, as Tidal's blankSubject: the subject not deleted with the same name
+     * (cleaned, any case), or a new one in the palette's first free colour; 400 for an empty name, 409 at 200 subjects.
+     * A test may put another function here. Throwing a Refusal answers with it.
+     */
+    subjectNamed: (accountId, name) => {
+      const data = studyOf(accountId)
+      const clean = cleanName(name)
+      if (!clean) throw new Refusal(400, { error: 'Give the subject a name.' })
+      const live = data.subjects.filter(s => !s.deletedAt)
+      const same = live.find(s => s.name.toLowerCase() === clean.toLowerCase())
+      if (same) return { subject: listed(same) }
+      if (live.length >= MAX_SUBJECTS) throw new Refusal(409, { error: 'This account already has 200 subjects, the most it can have. Delete one in Tidal to add another.' })
+      const used = new Set(live.map(s => s.color))
+      const color = COLORS.find(c => !used.has(c)) ?? COLORS[live.length % COLORS.length]
+      return { subject: listed(fake.addSubject(accountId, { name: clean, color })) }
+    },
+
     /** As Tidal's deleteSubject: it stays listed with deletedAt, and a timer running on it is stopped first. */
     deleteSubject(accountId, id) {
       const data = studyOf(accountId)
@@ -352,6 +375,7 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     if (route === '/timer' && req.method === 'GET') wanted = new URL(req.url, 'http://tidal').searchParams.get('app')
     else if (route === '/timer' && req.method === 'POST') wanted = body?.app
     else if (route === '/study/blank' && req.method === 'GET') wanted = 'blank'
+    else if (route === '/subjects/blank' && req.method === 'POST') wanted = 'blank'
     else return send(res, 404, { error: 'Not found.' })
     if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
     if (wanted !== caller) return send(res, 403, { error: 'Not for this app.' })
@@ -360,6 +384,7 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     record.accountId = checked.account.id
     if (route === '/study/blank') return send(res, 200, fake.study(checked.account.id))
     try {
+      if (route === '/subjects/blank') return send(res, 200, fake.subjectNamed(checked.account.id, body?.name))
       return send(res, 200, fake.timer(checked.account.id, 'blank', req.method === 'GET' ? null : body))
     } catch (err) {
       if (err instanceof Refusal) return send(res, err.status, err.body)

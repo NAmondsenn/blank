@@ -161,6 +161,15 @@ test("revising this week says whether Tidal counted the time: all of it, some of
   assert.equal(weekFigure({ ...WEEK, inTidal: 'none' }, NOW).title, 'Not counted in Tidal')
 })
 
+test("revising this week in a sample (inTidal null) says nothing about Tidal: the sittings, then the longest", () => {
+  const f = weekFigure({ ...WEEK, inTidal: null }, NOW)
+  assert.deepEqual([f.value, f.title, f.time, f.detail], ['2h 10m', '5 sittings across 3 subjects', 'Longest 48 min, Sunday', ''])
+  assert.ok(!JSON.stringify(f).includes('Tidal'))
+  const one = weekFigure({ seconds: 2880, sittings: 1, subjects: 1, longest: { seconds: 2880, at: NOW - HOUR }, inTidal: null }, NOW)
+  assert.deepEqual([one.title, one.time, one.detail], ['1 sitting', '48 min, today', ''])
+  assert.equal(weekFigure({ seconds: 0, sittings: 0, subjects: 0, longest: null, inTidal: null }, NOW).title, 'No sittings this week')
+})
+
 const HEALED = {
   count: 3, names: ['Heaps', 'Hashing', 'Greedy algorithms'], last: { name: 'Heaps', at: NOW - 2 * HOUR, got: 4, total: 4 },
   biggest: { name: 'Heaps', from: 'giant', to: 'shining' },

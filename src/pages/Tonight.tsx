@@ -6,7 +6,6 @@ import { useMedia, useScrollFade, useSize } from '../lib/hooks'
 import { NO_SUBJECTS, SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
 import { brightFigure, chipText, examFigure, healedFigure, leftText, momentStar, needLine, urgentSubject, weekFigure } from '../lib/tonight'
 import type { HomeData, SkyStar, Subject } from '../lib/types'
-import { Constellations } from '../components/stars/Constellations'
 import { Figure } from '../components/stars/Figure'
 import { NightSky } from '../components/stars/NightSky'
 import { NovaMoment } from '../components/stars/NovaMoment'
@@ -15,16 +14,15 @@ import { SkyMap } from '../components/stars/SkyMap'
 import './tonight.css'
 
 // Tonight, the home page: stars-home on a wide screen, stars-phone on a phone. The sky in a window (the dying stars and
-// supernovas named), the stars that need him and the one to do (or a sitting left open to carry on, ruling R23), the
-// four figures (his note 4) and the constellations.
+// supernovas named), the stars that need him and the one to do (or a sitting left open to carry on, ruling R23), and the
+// four figures (his note 4), each with room round it. The topics by constellation are on the topics page and the sky,
+// not here (his look, 17 December: the page felt cramped, too much at once).
 // Every star, constellation and figure here opens the sky shadowed down to what was tapped (notes 3 and 5). A star he
 // hasn't seen go supernova takes the whole screen first. With nothing yet, each part says what to do; with no subject
 // in Tidal yet, the way on is Tidal (a topic needs a subject, ruling R17).
 
 /** How many of the stars that need him are named; the rest are a link away. */
 const NAMED = 3
-/** How many stars each constellation lists here; the topics page lists every one. */
-const PER_CONSTELLATION = 5
 /** The window's labels, as large as stars-home draws them. */
 const WINDOW_LABELS = 1.3
 /** Side by side (from 1100 px), the words overlap the window's left edge by 24 px (stars-home): the window frames its
@@ -105,8 +103,8 @@ type PageProps = {
   tidalUrl: string
 }
 
-/** stars-home: the words and the stars that need him on the left, the sky's window on the right, then the figures and
- * the constellations. Below a wide screen the window goes under the words. */
+/** stars-home: the words and the stars that need him on the left, the sky's window on the right, then the figures.
+ * Below a wide screen the window goes under the words. */
 function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
@@ -146,13 +144,12 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
         </div>
       </section>
       {data && <Figures data={data} now={now} />}
-      {data && <ConstellationList subjects={subjects} stars={stars} />}
     </>
   )
 }
 
 /** stars-phone: the most urgent constellation framed at the top, the constellations as chips along its lower edge
- * (note 5), then on a sheet the stars that need him, the figures two by two and the constellations. */
+ * (note 5), then on a sheet the stars that need him and the figures two by two. */
 function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
@@ -175,7 +172,6 @@ function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl 
         <GoOn data={data} next={next} />
         {!data && error && <LoadError error={error} onRetry={onRetry} />}
         {data && <Figures data={data} now={now} />}
-        {data && <ConstellationList subjects={subjects} stars={stars} />}
       </div>
     </>
   )
@@ -260,17 +256,6 @@ function Figures({ data, now }: { data: HomeData; now: number }) {
         <Figure figure={weekFigure(data.week, now)} />
         <Figure figure={healedFigure(data.healed, now)} />
       </div>
-    </section>
-  )
-}
-
-/** The constellations as columns. With no subjects there are none, and the sky above already says where they come from. */
-function ConstellationList({ subjects, stars }: { subjects: Subject[]; stars: SkyStar[] }) {
-  if (!subjects.length) return null
-  return (
-    <section className="tn-cons" aria-labelledby="tn-cons-title">
-      <h2 id="tn-cons-title" className="sr-only">Topics by constellation</h2>
-      <Constellations subjects={subjects} stars={stars} limit={PER_CONSTELLATION} />
     </section>
   )
 }

@@ -124,10 +124,11 @@ export function brightFigure(bright: HomeData['bright'], dying: number, hasSubje
   }
 }
 
-const IN_TIDAL: Record<HomeData['week']['inTidal'], string> = { all: 'Counted in Tidal', some: 'Partly counted in Tidal', none: 'Not counted in Tidal' }
+const IN_TIDAL: Record<NonNullable<HomeData['week']['inTidal']>, string> = { all: 'Counted in Tidal', some: 'Partly counted in Tidal', none: 'Not counted in Tidal' }
 
 /** This week's revising: the time, whether Tidal counted it (ruling R22), the sittings across subjects, and the longest
- * sitting. */
+ * sitting. A sample is never linked to Tidal (inTidal null), so its figure says nothing about Tidal: the sittings move up
+ * into the title and the longest into the time. */
 export function weekFigure(week: HomeData['week'], now: number): FigureText {
   const label = 'Revising this week'
   if (!week.sittings) return { label, value: 'No time yet', title: 'No sittings this week', time: '', detail: 'Test a star and the time shows here.', empty: true }
@@ -139,6 +140,7 @@ export function weekFigure(week: HomeData['week'], now: number): FigureText {
     const when = dayWord(longest.at, now)
     detail = week.sittings > 1 ? `Longest ${minutesText(longest.seconds)}, ${when}` : `${minutesText(longest.seconds)}, ${when}`
   }
+  if (week.inTidal === null) return { label, value: durationText(week.seconds), title: time, time: detail, detail: '', empty: false }
   return { label, value: durationText(week.seconds), title: IN_TIDAL[week.inTidal], time, detail, empty: false }
 }
 

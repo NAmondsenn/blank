@@ -101,7 +101,7 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
   let page
   if (section === 'sky') page = <SkyPage path={path} tidalUrl={me.tidalUrl} />
   else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} />
-  else if (section === 'new') page = <NewTopic path={path} tidalUrl={me.tidalUrl} />
+  else if (section === 'new') page = <NewTopic path={path} />
   else if (section === 'topics') page = <TopicsPage tidalUrl={me.tidalUrl} />
   else page = <TonightPage tidalUrl={me.tidalUrl} />
 

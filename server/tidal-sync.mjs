@@ -1,4 +1,4 @@
-// Blank's side of an account's study data in Tidal, through the two routes the Tidal plan adds for Blank.
+// Blank's side of an account's study data in Tidal, through the routes Tidal adds for Blank.
 //
 // Subjects and exams (openStudySync). Blank keeps a read copy of each account's, made from GET /internal/study/blank when
 // the account signs in and then at most every five minutes while it uses Blank (30 seconds after a read that failed,
@@ -30,6 +30,10 @@
 // stops under one still in use.
 // What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs, not paused, on the
 // sitting's subject. At most once a minute Blank passes activity on while it counts, and only looks while it is off.
+//
+// Adding a subject (openStudySync's add, New topic's "Add a subject"). Tidal makes it, or gives back the one of that name
+// (its ruling T8), and Notes and GetFlashed get it at their next reconcile; Blank keeps it in its copy at once, split as a
+// read splits it. Reads and adds of one account take turns, so a read's answer from before the add can't mark it gone.
 //
 // What Tidal sends is checked like anything a browser sends: a row that is not right is dropped with a log line (reasons
 // only, never a name or an id from Tidal) and the rest are used. Only Tidal saying the grant has ended signs anyone out
@@ -70,6 +74,12 @@ const EARLIEST = Date.UTC(2000, 0, 1)
 const LATEST = Date.UTC(2100, 0, 1)
 // A module code (CSC2032, PHY1023A) at the start of a name, then any spaces, colons, commas or dashes, then the rest.
 const MODULE_CODE = /^([A-Z]{2,5}\d{3,5}[A-Z]?)\b[\s:,-]*(.*)$/
+
+/** What New topic says when Tidal can't be reached to add a subject, or can't add one. */
+export const ADD_UNREACHABLE = "Tidal can't be reached right now, so the subject wasn't added. Try again in a minute."
+const ADD_FAILED = "Tidal couldn't add the subject just now. Try again in a minute."
+const ADD_FULL = 'You have the most subjects Tidal can hold. Delete one in Tidal to add another.'
+const SIGN_IN = 'Sign in first.'
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -216,7 +226,59 @@ export function openStudySync({ db, accounts, client, enabled = true, now = Date
     return true
   }
 
+  /** One add (see add below), once it has its turn. */
+  async function addNow(accountId, grant, name) {
+    let reply
+    try {
+      reply = await client.addSubject(grant, name)
+    } catch (err) {
+      console.log(`Tidal could not be reached to add a subject for account ${accountId} (${err?.name ?? 'error'}); nothing was added.`)
+      return { status: 503, error: ADD_UNREACHABLE }
+    }
+    if (accounts.endIfRefused(accountId, grant, reply)) return { status: 401, error: SIGN_IN }
+    if (reply?.status === 409) return { status: 409, error: ADD_FULL }
+    const drops = []
+    const { subjects } = checkSubjects([reply?.status === 200 && isObject(reply.body) ? reply.body.subject : null], reason => drops.push(reason))
+    if (!subjects.length) {
+      console.log(`Tidal answered an add of a subject for account ${accountId} with something unexpected (${reply?.status}${drops.length ? `, ${describe(drops)}` : ''}); nothing was added.`)
+      return { status: 502, error: ADD_FAILED }
+    }
+    // The account may have ended, or signed in again, while Tidal was answering: nothing is written for it then.
+    const current = accounts.get(accountId)
+    if (!current || current.ended_reason || current.grant !== grant) return { status: 401, error: SIGN_IN }
+    const [made] = subjects
+    let id
+    db.tx(() => {
+      const had = db.get('select id from subjects where account_id = ? and tidal_id = ?', accountId, made.tidalId)
+      if (had) {
+        db.run('update subjects set code = ?, name = ?, colour = ?, gone = 0 where id = ?', made.code, made.name, made.colour, had.id)
+        id = had.id
+      } else {
+        id = Number(db.run('insert into subjects (account_id, tidal_id, code, name, colour) values (?, ?, ?, ?, ?)',
+          accountId, made.tidalId, made.code, made.name, made.colour).lastInsertRowid)
+      }
+      ensureSky(db, accountId)
+    })
+    return { id }
+  }
+
   return {
+    /**
+     * Adds the subject `name` (already tidied and checked) to the account's Tidal, or gets back the one of that name, and
+     * keeps it in the account's copy at once. It waits for a read under way, and a read asked for meanwhile waits for it
+     * (refresh shares it). Resolves to { id }, the subject's number here, or { status, error } with a sentence; never
+     * rejects for anything Tidal does. Only for an approved Tidal account with a grant, never a sample.
+     */
+    async add(accountId, name) {
+      while (running.has(accountId)) await running.get(accountId)
+      const grant = accounts.tidalGrant(accounts.get(accountId))
+      if (!grant) return { status: 401, error: SIGN_IN }
+      if (!enabled) return { status: 503, error: ADD_UNREACHABLE }
+      const job = addNow(accountId, grant, name)
+      running.set(accountId, job.then(() => undefined, () => undefined).finally(() => running.delete(accountId)))
+      return job
+    },
+
     /**
      * Reads the account's subjects and exams from Tidal if a read is due (one since it signed in, then at most every five
      * minutes, or 30 seconds after a failed read while nothing from Tidal is stored yet), sharing a read already under

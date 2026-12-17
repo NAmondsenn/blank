@@ -1,8 +1,8 @@
-// The only module that talks to Tidal: one function for each call Blank makes (section 13.3 of the accounts design, and
-// the two routes the Tidal plan adds for Blank). Every call resolves to { status, body } whatever Tidal answered, and
-// rejects only when Tidal could not be reached (a network error, a redirect or the timeout), so callers can tell
-// "Tidal said no" from "Tidal is down" and act on the first only. What comes back is checked by the caller, like
-// anything a browser sends.
+// The only module that talks to Tidal: one function for each call Blank makes (section 13.3 of the accounts design, the
+// two routes the Tidal plan adds for Blank, and the subject route of its ruling T8). Every call resolves to { status, body }
+// whatever Tidal answered, and rejects only when Tidal could not be reached (a network error, a redirect or the timeout),
+// so callers can tell "Tidal said no" from "Tidal is down" and act on the first only. What comes back is checked by the
+// caller, like anything a browser sends.
 
 import { trimSlashes } from './config.mjs'
 
@@ -65,6 +65,8 @@ export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 
     authOptions: () => call('GET', '/api/auth-options', { key: false }),
     /** The account's subjects and exams: { subjects: [{ id, name, color }], exams: [...] }. */
     study: grant => call('GET', '/internal/study/blank', { grant, timeout: shortTimeoutMs }),
+    /** Makes the subject `name` in the account's Tidal, or gives back the one of that name: { subject: { id, name, color } }. */
+    addSubject: (grant, name) => call('POST', '/internal/subjects/blank', { grant, body: { name }, timeout: shortTimeoutMs }),
     /** The account's timer as Blank sees it. */
     timer: grant => call('GET', '/internal/timer?app=blank', { grant, timeout: shortTimeoutMs }),
     /** An action on the timer ({ action, subjectId?, detail? }). The app is always Blank: a body never names another. */

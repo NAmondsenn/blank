@@ -100,7 +100,8 @@ There is no password in Blank: it signs in through Tidal, as Notes and GetFlashe
 ## Subjects, exams and the timer
 
 They are Tidal's, read and changed through the account's grant (`server/tidal-sync.mjs`; Tidal's side is
-`GET /internal/study/blank` and `/internal/timer` with `app=blank`). Sample accounts never call Tidal.
+`GET /internal/study/blank`, `POST /internal/subjects/blank` and `/internal/timer` with `app=blank`). Sample accounts
+never call Tidal.
 
 - **Subjects and exams.** Blank keeps a read copy of each account's. It is read from Tidal on the account's first page after
   signing in, and then at most every five minutes while the account uses Blank. A page waits for a read that is due, but
@@ -113,6 +114,14 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   after 30 seconds while nothing from Tidal is stored yet. What Tidal sends is checked like anything from a browser: a
   subject or exam that isn't right (a name over 200 characters, a colour that isn't `#rrggbb`, an unknown kind, a time
   that can't be one) is left out with a line in the log saying how many and why, never naming them, and the rest are kept.
+- **Adding a subject.** `POST /api/subjects` takes `{ name }` (New topic's "Add a subject") and answers 200
+  `{ subject }`, the subject as `GET /api/sources` lists it. A Tidal account's is made in Tidal
+  (`POST /internal/subjects/blank`, which picks its colour) and kept in Blank's copy at once, split as a read splits it;
+  Notes and GetFlashed get it at their next reconcile. A sample's is made in Blank only, in a colour of the seed's
+  palette, up to 12 subjects (409 after that). A name the same as a subject's, ignoring case and spacing, gives that
+  subject back. An empty name or one over 80 characters is refused (400); Tidal unreachable is 503 "Tidal can't be
+  reached right now, so the subject wasn't added. Try again in a minute.", Tidal failing 502 and Tidal full 409, each
+  with its sentence.
 - **The timer.** A sitting can count in Tidal when it is a Tidal account's and its topic's subject is Tidal's (not a
   sample's, not deleted in Tidal). What the API says of it, `tidal`, is what Tidal said last:
   - `POST /api/sittings` takes `{ topicId, target }`, `target` being the go until target as an activity takes it (1 to
@@ -181,7 +190,7 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     answer landed, or else stopped (owed, as at a finish, if that fails).
   - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
     `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
-    (its `tidal` is Tidal's live word, not how it will finish). A sample account's is always `'none'`.
+    (its `tidal` is Tidal's live word, not how it will finish). A sample account's is `null`, and its figure says nothing about Tidal.
   A call that fails keeps what Tidal said last, is logged, and never stops a sitting. Only Tidal saying the grant has
   ended signs the account out, and a sitting started or finished meanwhile is still saved and answered.
 - **Sittings left open** (`server/sittings.mjs`). The page's clock counts from start to stop and never stops itself, so a
