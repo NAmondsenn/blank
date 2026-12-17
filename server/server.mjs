@@ -17,7 +17,7 @@ import { startDeletedSweep, startSampleSweep } from './deleted.mjs'
 import { repeat } from './repeat.mjs'
 import { openStudySync, openSittingTimer } from './tidal-sync.mjs'
 import { previewData, previewCache } from './preview.mjs'
-import { openStorage } from './storage.mjs'
+import { ROW_BYTES, openStorage } from './storage.mjs'
 import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
@@ -173,7 +173,8 @@ const POINTS_MAX = 2000
 const CARDS_AT_ONCE = 200
 const bytesOf = (...texts) => texts.reduce((n, t) => n + Buffer.byteLength(t), 0)
 
-/** Refuses (507) `bytes` more in a sample's rows when they would go past its room (storage.mjs roomForRows). */
+/** Refuses (507) `bytes` more in a sample's rows when they would go past its room (storage.mjs roomForRows): a new row
+ * counts ROW_BYTES besides its text. */
 function roomForRows(account, bytes) {
   const refused = storage.roomForRows(account, bytes)
   if (refused) throw new HttpError(507, refused)
@@ -328,7 +329,7 @@ route('POST', '/api/sources', async (req, res, { account }) => {
     throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs, notes and templates. Remove one to make room.`)
   }
   const text = JSON.stringify(content)
-  roomForRows(account, bytesOf(title, text))
+  roomForRows(account, ROW_BYTES + bytesOf(title, text))
   const r = db.run('insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?)',
     account.id, subject.id, kind, title, text, itemsIn(kind, content), now(), now())
   send(res, 201, sourceOut(db.get('select * from sources where id = ? and account_id = ?', r.lastInsertRowid, account.id)))
@@ -520,7 +521,7 @@ route('POST', '/api/topics', async (req, res, { account }) => {
     throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} stars. Delete one to make room.`)
   }
   const [selection, pointsText] = [JSON.stringify(b.selection ?? null), JSON.stringify(points)]
-  roomForRows(account, bytesOf(name, selection, pointsText))
+  roomForRows(account, ROW_BYTES + bytesOf(name, selection, pointsText))
   const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, point_count, created, updated)
     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, sourceKind, name, selection, pointsText, points.length, now(), now())
   ensureSky(db, account.id)
@@ -599,11 +600,12 @@ const goUntilOf = v => {
 // A new sitting, with its go until target (`target`: 1 to 100, or 0 or left out for none; anything else is a 400 and
 // starts nothing). It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the
 // background (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's).
-// Its start is its first activity.
+// Its start is its first activity. A sample's sittings take room as its other rows do (a 507 with a sentence once full).
 route('POST', '/api/sittings', async (req, res, { account }) => {
   const b = await readJson(req)
   const target = b.target === undefined ? null : goUntilOf(b.target)
   const t = own('topics', b.topicId, account.id)
+  roomForRows(account, ROW_BYTES)
   const at = now()
   const id = Number(db.run('insert into sittings (account_id, topic_id, started, target, active_at) values (?, ?, ?, ?, ?)',
     account.id, t.id, at, target, at).lastInsertRowid)
@@ -658,7 +660,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const attempt = String(b.attempt || '').slice(0, 100_000)
   const marks = JSON.stringify(results)
-  roomForRows(account, bytesOf(attempt, marks))
+  roomForRows(account, ROW_BYTES + bytesOf(attempt, marks))
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     s.id, n, kind, mode, attempt, photo, marks, got, total, now())
@@ -708,7 +710,7 @@ route('POST', '/api/cards', async (req, res, { account }) => {
     throw new HttpError(507, account.sample ? `The sample can keep up to ${fmt(cap)} cards, and these would go past that.`
       : `Blank can keep up to ${fmt(cap)} cards for you, and these would go past that.`)
   }
-  roomForRows(account, bytesOf(...cards.flatMap(c => [c.front, c.back])))
+  roomForRows(account, cards.length * ROW_BYTES + bytesOf(...cards.flatMap(c => [c.front, c.back])))
   db.tx(() => {
     for (const c of cards) db.run('insert into cards (account_id, subject_id, front, back, created) values (?, ?, ?, ?, ?)', account.id, subject.id, c.front, c.back, now())
   })

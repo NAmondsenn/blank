@@ -49,6 +49,8 @@ function setup(t, options = {}) {
 
 const MAKE_ROOM = 'Remove a PDF or a star with photos to make room.'
 const ROOM = `There isn't room for this in your 100 bytes for files. ${MAKE_ROOM}`
+// A sample's room holds its rows as well as its files, and a note can't be removed.
+const SAMPLE_FULL = size => `There isn't room for this in the sample's ${size}. Remove a star, a PDF or a template to make room.`
 const SHORT = "The server is short of space, so new files can't be added right now."
 const OTHER = { id: 4, sample: 0, tidal_id: '0b7c6d5e-4f3a-4b2c-9d1e-0f1a2b3c4d5e' }
 
@@ -79,7 +81,7 @@ test("an account's files may add up to its limit, counting uploads under way, an
 
 test('a sample account has the smaller limit, and the admin has none', t => {
   const { storage, write } = setup(t)
-  assert.equal(storage.reserve(SAMPLE, 41).refused, `There isn't room for this in the sample's 40 bytes for files. ${MAKE_ROOM}`)
+  assert.equal(storage.reserve(SAMPLE, 41).refused, SAMPLE_FULL('40 bytes'))
   assert.equal(storage.reserve(SAMPLE, 40).refused, undefined)
   write(ADMIN.id, 10_000)
   assert.equal(storage.reserve(ADMIN, 10 * GB).refused, undefined)
@@ -90,7 +92,7 @@ test('the limits are 1 GB for an account and 25 MB for a sample unless given', t
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const storage = openStorage({ filesDir: dir, dataDir: dir, adminId: ADMIN_ID, statfs: () => ({ bavail: 100 * GB, bsize: 1 }) })
   assert.equal(storage.reserve(USER, GB + 1).refused, `There isn't room for this in your 1 GB for files. ${MAKE_ROOM}`)
-  assert.equal(storage.reserve(SAMPLE, 25 * MB + 1).refused, `There isn't room for this in the sample's 25 MB for files. ${MAKE_ROOM}`)
+  assert.equal(storage.reserve(SAMPLE, 25 * MB + 1).refused, SAMPLE_FULL('25 MB'))
   assert.equal(storage.reserve(USER, GB).refused, undefined)
 })
 
@@ -280,7 +282,7 @@ test('the upload route keeps to the limits: refused with the reason, and nothing
 
   // A sample's rows count against its limit with its files (ruling R30): its seeded sky alone is more than 10 bytes.
   const sample = await sampleSignIn(blank)
-  assert.deepEqual((await upload(blank, sample, 5)).json, { error: `There isn't room for this in the sample's 10 bytes for files. ${MAKE_ROOM}` })
+  assert.deepEqual((await upload(blank, sample, 5)).json, { error: SAMPLE_FULL('10 bytes') })
 
   const admin = await signInAs(blank, tidal, ADMIN_ID)
   assert.equal((await upload(blank, admin, 1000)).status, 201)
@@ -479,10 +481,29 @@ test("a sample's rows count against its 25 MB together with its files", async t 
   assert.equal((await note(100_000)).status, 201)
   const big = await note(200_000)
   assert.equal(big.status, 507)
-  assert.deepEqual(big.json, { error: "There isn't room for this in the sample's 293 KB. Remove a star or a note to make room." })
+  assert.deepEqual(big.json, { error: SAMPLE_FULL('293 KB') })
   // An upload that would fit beside the files alone doesn't fit beside the rows.
   const photo = await upload(blank, cookie, 150_000, 'photo')
   assert.equal(photo.status, 507)
-  assert.deepEqual(photo.json, { error: `There isn't room for this in the sample's 293 KB for files. ${MAKE_ROOM}` })
+  assert.deepEqual(photo.json, { error: SAMPLE_FULL('293 KB') })
   assert.deepEqual(fs.readdirSync(blank.filesDir), [])
+})
+
+test("a sample's sittings take room too, so starting and finishing them over and over fills it and is refused with the sentence", async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1', BLANK_SAMPLE_FILES_LIMIT_BYTES: String(90 * 1024) })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const star = (await api(blank, cookie, 'GET', '/sky')).json.stars[0]
+  const count = async () => (await blank.db()).prepare('select count(*) as n from sittings').get().n
+  let refused = null
+  for (let i = 0; i < 400 && !refused; i++) {
+    const start = await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })
+    if (start.status !== 201) refused = start
+    else assert.equal((await api(blank, cookie, 'POST', `/sittings/${start.json.id}/end`, { seconds: 1 })).status, 200)
+  }
+  assert.ok(refused, 'refused before 400 sittings')
+  assert.deepEqual([refused.status, refused.json], [507, { error: SAMPLE_FULL('90 KB') }])
+  const made = await count()
+  assert.equal((await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).status, 507)
+  assert.equal(await count(), made, 'a refused start makes nothing')
 })

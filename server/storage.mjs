@@ -4,7 +4,8 @@
 // once can't both slip under it. Nobody but the admin adds a file that would leave the disk the files go to with less
 // than BLANK_MIN_FREE_BYTES free (1 GB), counting everyone's uploads still arriving, so the database and everything else
 // on that disk keep their room. Rows are bounded too (ruling R30): at that minimum nobody but the admin saves any change,
-// and a sample's rows count against its 25 MB with its files, since anyone with the preview's link can make one.
+// and a sample's rows count against its 25 MB with its files, since anyone with the preview's link can make one: what is
+// written into them, and ROW_BYTES for each row of any kind, sittings included.
 import { readdirSync, statSync, statfsSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import { isOwnFile } from './accounts.mjs'
@@ -16,6 +17,10 @@ const SHORT_OF_SPACE = "The server is short of space, so new files can't be adde
 const SHORT_FOR_CHANGES = "The server is short of space, so changes can't be saved right now."
 const MAKE_ROOM = 'Remove a PDF or a star with photos to make room.'
 const DAY = 24 * 60 * 60 * 1000
+/** What a row takes beyond the text written into it (its numbers, keys and indexes), counted for each of a sample's rows. */
+export const ROW_BYTES = 100
+// A sample's room holds its rows and its files, so any of these makes room (a note can't be removed).
+const sampleFull = limit => `There isn't room for this in the sample's ${describeSize(limit)}. Remove a star, a PDF or a template to make room.`
 // An upload's name (accounts.mjs newFileName), with the account's number; and the same with .part while it arrives.
 const UPLOAD = /^(\d+)-[a-f0-9]{24}\.(pdf|jpg)$/
 const ARRIVING = /^\d+-[a-f0-9]{24}\.(pdf|jpg)\.part$/
@@ -72,16 +77,20 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
 
   const isAdmin = account => Boolean(account) && !account.sample && account.tidal_id === adminId
 
-  /** The bytes of what the account has written into rows: sources, stars' points, rounds' attempts and marks, cards. */
+  /**
+   * The bytes of the account's rows: what it has written into them (sources, stars' points, rounds' attempts and marks,
+   * cards) and ROW_BYTES for each of those rows and each sitting.
+   */
   function rowBytes(accountId) {
     if (!db) return 0
     return db.get(`select
-      (select coalesce(sum(octet_length(title) + octet_length(content)), 0) from sources where account_id = ?)
-      + (select coalesce(sum(octet_length(name) + octet_length(selection) + octet_length(points)), 0) from topics where account_id = ?)
-      + (select coalesce(sum(octet_length(r.attempt) + octet_length(r.results)), 0) from rounds r join sittings s on s.id = r.sitting_id
+      (select coalesce(sum(octet_length(title) + octet_length(content) + ?), 0) from sources where account_id = ?)
+      + (select coalesce(sum(octet_length(name) + octet_length(selection) + octet_length(points) + ?), 0) from topics where account_id = ?)
+      + (select count(*) * ? from sittings where account_id = ?)
+      + (select coalesce(sum(octet_length(r.attempt) + octet_length(r.results) + ?), 0) from rounds r join sittings s on s.id = r.sitting_id
         where s.account_id = ?)
-      + (select coalesce(sum(octet_length(front) + octet_length(back)), 0) from cards where account_id = ?) as n`,
-    accountId, accountId, accountId, accountId).n
+      + (select coalesce(sum(octet_length(front) + octet_length(back) + ?), 0) from cards where account_id = ?) as n`,
+    ROW_BYTES, accountId, ROW_BYTES, accountId, ROW_BYTES, accountId, ROW_BYTES, accountId, ROW_BYTES, accountId).n
   }
 
   /** Whether any row of the account still names the file: a round's photo, a source (a PDF's file), or a topic's point. */
@@ -102,8 +111,7 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
         const limit = account.sample ? sampleLimit : userLimit
         const kept = used(account.id) + (account.sample ? rowBytes(account.id) : 0)
         if (kept + (arriving.get(account.id) ?? 0) + size > limit) {
-          const whose = account.sample ? "the sample's" : 'your'
-          return { status: 507, refused: `There isn't room for this in ${whose} ${describeSize(limit)} for files. ${MAKE_ROOM}` }
+          return { status: 507, refused: account.sample ? sampleFull(limit) : `There isn't room for this in your ${describeSize(limit)} for files. ${MAKE_ROOM}` }
         }
       }
       arriving.set(account.id, (arriving.get(account.id) ?? 0) + size)
@@ -132,14 +140,15 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
     },
 
     /**
-     * Before `bytes` more are written into a sample's rows: the words to refuse them with (507) when its rows, its files
-     * and its uploads arriving would go past its limit, or null. Only a sample's rows are bounded this way.
+     * Before `bytes` more are written into a sample's rows (ROW_BYTES more for each new row): the words to refuse them
+     * with (507) when its rows, its files and its uploads arriving would go past its limit, or null. Only a sample's rows
+     * are bounded this way.
      */
     roomForRows(account, bytes) {
       if (!account?.sample) return null
       const kept = rowBytes(account.id) + used(account.id) + (arriving.get(account.id) ?? 0)
       if (kept + bytes <= sampleLimit) return null
-      return `There isn't room for this in the sample's ${describeSize(sampleLimit)}. Remove a star or a note to make room.`
+      return sampleFull(sampleLimit)
     },
 
     /**

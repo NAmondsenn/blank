@@ -186,7 +186,9 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), its uploads still arriving included; past that an upload is
   refused (507) before any of it is written, with how to make room. Nobody but the admin adds a file that would leave the
   disk the files go to with less than `BLANK_MIN_FREE_BYTES` free, counting everyone's uploads still arriving. A sample's
-  rows (its sources, stars, rounds and cards, as stored) count against its limit together with its files.
+  rows (its sources, stars, sittings, rounds and cards: what is written into them, and 100 bytes for each row besides)
+  count against its limit together with its files, so a sample that is full is told "There isn't room for this in the
+  sample's 25 MB. Remove a star, a PDF or a template to make room." whatever it was adding, a sitting included.
 - **Room for everything else** (ruling R30). Nobody but the admin saves any change (every POST, PUT or PATCH under
   `/api` but signing out and uploads, which have their own check) while the disk has less than `BLANK_MIN_FREE_BYTES`
   free: 507, "The server is short of space, so changes can't be saved right now.". Each account keeps at most 1,000
