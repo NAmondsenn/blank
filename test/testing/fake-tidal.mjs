@@ -1,21 +1,30 @@
 // A fake Tidal for tests: the server-to-server side of section 13.3 of the accounts design as Tidal answers Blank,
 // with status codes and bodies copied from the real Tidal's internal(), swapCode and checkGrant, plus Blank's two
 // routes from the Tidal plan (GET /internal/study/blank, the timer with app=blank). Test code only; it never ships.
-// It knows Blank's key only: another app's timer is the 403 the real Tidal gives a key used for the wrong app.
+// It knows the three apps' keys, as the real Tidal does: a key it doesn't know is 401 "Wrong key.", and another app's key
+// on Blank's routes is the 403 "Not for this app." the real one gives. Codes and grants are Blank's, so another app's key
+// finds neither (invalid_code, unknown_grant).
 //
 // Each account's study data is kept as Tidal keeps it (study.mjs): subjects and exams that stay listed with deletedAt
 // once deleted, and the one timer with the rules of appTimerAction for Blank (start by Tidal subject id: the same
-// subject carries on, resuming if paused; another one is stopped first; pause, resume, stop, activity and snooze).
+// subject carries on, resuming if paused; another one is stopped first; pause, resume, stop and snooze), activity as
+// noteActivity has it, and the idle pause as pauseIfIdle has it: a running timer an app started (not Tidal itself)
+// pauses as of its last activity once nobody has done anything in any of the apps for the account's auto-pause time
+// (10 minutes unless a test sets another), answering paused and idle, and the next activity from any app carries it on.
+// The real server pauses every 20 seconds; the fake pauses whenever the account's data is next looked at, on its clock.
 import http from 'node:http'
 import crypto from 'node:crypto'
 
 export const APP_KEY = 'b'.repeat(40)
+/** The keys of the other two apps, Notes and GetFlashed, which the real Tidal also knows. */
+export const OTHER_KEYS = { notes: 'n'.repeat(40), flashcards: 'f'.repeat(40) }
 
 const CODE_MS = 60_000
 const KEEP_DELETED_MS = 90 * 24 * 60 * 60 * 1000
 const REASONS = ['revoked', 'declined', 'deleted']
 const APPS = ['notes', 'flashcards', 'blank']
 const MIN_SESSION_MS = 10_000
+const AUTO_PAUSE_MINS = 10
 const NO_SUBJECT = 'That isn’t a subject in Tidal yet. Try again in a few seconds.'
 
 /** An answer other than 200 from a route's handler, as the real Tidal's fail() gives one. */
@@ -35,6 +44,25 @@ const elapsedMs = (t, now) => (t.active ? t.accumulated + (t.paused ? 0 : now - 
 const cleanDetail = d => (typeof d === 'string' ? d.replace(/\s+/g, ' ').trim().slice(0, 120) || null : null)
 const listed = ({ id, name, color }) => ({ id, name, color })
 
+// Tidal's pauseIfIdle: a running timer that one of the apps started pauses as of its last activity once nobody has done
+// anything for the account's auto-pause time (0 is off). A timer started in Tidal itself (source null) never does.
+function pauseIfIdle(data, now) {
+  const t = data.timer
+  if (!t.active || t.paused || !data.autoPauseMins || !APPS.includes(t.source)) return
+  const last = Math.max(t.lastActivity ?? 0, t.runningSince)
+  if (now - last < data.autoPauseMins * 60_000) return
+  t.accumulated += Math.max(0, last - t.runningSince)
+  Object.assign(t, { paused: true, idle: true, runningSince: null })
+}
+
+// Tidal's noteActivity: someone did something in one of the apps. The idle clock starts again and an idle pause ends.
+function noteActivity(data, now) {
+  const t = data.timer
+  if (!t.active) return
+  t.lastActivity = now
+  if (t.paused && t.idle) Object.assign(t, { paused: false, idle: false, runningSince: now })
+}
+
 /** The JSON body of a request, or null when there is none or it is not JSON. */
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -49,16 +77,22 @@ function readBody(req) {
   })
 }
 
-export async function startFakeTidal({ appKey = APP_KEY } = {}) {
-  const codes = new Map() // code -> { accountId, challenge, expiresAt }
-  const grants = new Map() // grant -> { accountId, revokedReason: string | null }
-  const studies = new Map() // account id -> { subjects, exams, timer, sessions, snoozedUntil }
+export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS } = {}) {
+  const codes = new Map() // code -> { accountId, challenge, expiresAt }; every code is Blank's
+  const grants = new Map() // grant -> { accountId, revokedReason: string | null }; every grant is Blank's
+  const studies = new Map() // account id -> { subjects, exams, timer, sessions, snoozedUntil, autoPauseMins }
+  const keys = { ...otherKeys, blank: appKey }
   let counter = 0
 
-  /** The study data of the account, made empty the first time it is asked for. */
+  /**
+   * The study data of the account, made empty the first time it is asked for, as it stands on the fake's clock: a timer
+   * idle long enough has paused by now, as the real Tidal's 20-second round would have paused it.
+   */
   const studyOf = accountId => {
-    if (!studies.has(accountId)) studies.set(accountId, { subjects: [], exams: [], timer: idleTimer(), sessions: [], snoozedUntil: 0 })
-    return studies.get(accountId)
+    if (!studies.has(accountId)) studies.set(accountId, { subjects: [], exams: [], timer: idleTimer(), sessions: [], snoozedUntil: 0, autoPauseMins: AUTO_PAUSE_MINS })
+    const data = studies.get(accountId)
+    pauseIfIdle(data, fake.now())
+    return data
   }
 
   // Tidal's timerAction: stop saves a session of 10 seconds or more.
@@ -77,9 +111,7 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
     const t = data.timer
     const action = body?.action
     if (action === 'activity') {
-      if (!t.active) return
-      t.lastActivity = now
-      if (t.paused && t.idle) Object.assign(t, { paused: false, idle: false, runningSince: now })
+      noteActivity(data, now)
     } else if (action === 'start') {
       const subject = data.subjects.find(s => s.id === body.subjectId && !s.deletedAt)
       if (!subject) throw new Refusal(404, { error: NO_SUBJECT })
@@ -105,35 +137,46 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
     }
   }
 
-  // appTimerState for Blank: subjects as { id, name, color }, no item ids.
+  // appTimerState for Blank: subjects as { id, name, color }, no item ids; each session with its subject's name and colour
+  // ('Deleted subject' in grey once there is none); url, Tidal's public address when it has one.
   function timerState(data, now) {
     const t = data.timer
     const subject = t.active ? data.subjects.find(s => s.id === t.subjectId) : null
+    const named = subjectId => {
+      const found = data.subjects.find(s => s.id === subjectId)
+      return { name: found?.name ?? 'Deleted subject', color: found?.color ?? '#8e8e93' }
+    }
     return {
       timer: {
-        active: t.active, paused: t.paused, idle: t.idle, elapsedMs: elapsedMs(t, now), source: t.source, detail: t.detail,
+        active: t.active, paused: t.paused, idle: Boolean(t.idle), elapsedMs: elapsedMs(t, now), source: t.source, detail: t.detail,
         subject: subject ? listed(subject) : null,
       },
       goalSecs: 7200,
       prompt: { enabled: true, afterMins: 2, snoozedUntil: data.snoozedUntil },
       subjects: data.subjects.filter(s => !s.deletedAt).map(listed),
-      sessions: data.sessions.slice(-40),
-      url: null,
+      sessions: data.sessions.slice(-40).map(session => ({ ...session, ...named(session.subjectId) })),
+      url: fake.publicUrl || null,
     }
   }
 
   const fake = {
     url: '',
+    // Tidal's own public address (its TIDAL_PUBLIC_URL), sent as the timer's url; '' when it has none.
+    publicUrl: '',
     accounts: new Map(),
     deleted: [],
     google: false,
-    // What GET /internal/study/blank answers for an account: its subjects and exams that are not deleted, `at` as stored.
-    // A test may put another function here for a reply the real Tidal never gives.
+    // What GET /internal/study/blank answers for an account, as blankStudy: its subjects and exams that are not deleted,
+    // each exam with exactly its eight fields, `at` as stored, and no subject once its subject is deleted. A test may put
+    // another function here for a reply the real Tidal never gives.
     study: accountId => {
       const data = studyOf(accountId)
+      const live = id => data.subjects.find(s => s.id === id && !s.deletedAt) ?? null
       return {
         subjects: data.subjects.filter(s => !s.deletedAt).map(listed),
-        exams: data.exams.filter(e => !e.deletedAt).map(({ deletedAt, ...exam }) => exam),
+        exams: data.exams.filter(e => !e.deletedAt).map(({ id, kind, name, subjectId, at, location, notes, durationMin }) => ({
+          id, kind, name, subjectId: live(subjectId)?.id ?? null, at, location, notes, durationMin,
+        })),
       }
     },
     // The timer's answer for a read (body null) or an action; a test may replace it too. Throwing a Refusal answers with it.
@@ -181,6 +224,16 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
       const now = fake.now()
       stopTimer(data, now)
       data.timer = { ...idleTimer(), active: true, subjectId, startedAt: now, runningSince: paused ? null : now, source, detail, lastActivity: now, paused }
+    },
+
+    /** Someone did something in Tidal, Notes or GetFlashed (not Blank): Tidal's noteActivity, which ends an idle pause. */
+    activity(accountId) {
+      noteActivity(studyOf(accountId), fake.now())
+    },
+
+    /** The account's auto-pause time in minutes, as its Tidal settings have it (0 is off). */
+    setAutoPause(accountId, mins) {
+      studyOf(accountId).autoPauseMins = mins
     },
 
     /** The timer actions Blank sent, in order: the bodies of POST /internal/timer. */
@@ -234,6 +287,7 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
   const send = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
     res.end(JSON.stringify(body))
+    if (res.record) res.record.answered = true
   }
 
   const accountOf = account => ({ id: account.id, username: account.username, displayName: account.displayName, status: account.status, role: account.role })
@@ -253,17 +307,26 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
     return { account }
   }
 
+  /** The app whose key the request carries, as Tidal's callerOf: 'notes', 'flashcards' or 'blank', or null. */
+  function callerOf(req) {
+    const header = String(req.headers.authorization ?? '')
+    if (!header.startsWith('Bearer ')) return null
+    return Object.keys(keys).find(app => keys[app] === header.slice(7)) ?? null
+  }
+
   async function internal(req, res, route, record, body) {
     if (req.headers['cf-connecting-ip'] !== undefined) return send(res, 403, { error: 'Internal routes are not open from outside.' })
-    if (req.headers.authorization !== `Bearer ${appKey}`) return send(res, 401, { error: 'Wrong key.' })
-    const grant = req.headers['x-tidal-grant']
+    const caller = callerOf(req)
+    if (!caller) return send(res, 401, { error: 'Wrong key.' })
+    // Codes and grants are Blank's, and the real Tidal finds one of them only for the app it was made for.
+    const grant = caller === 'blank' ? req.headers['x-tidal-grant'] : undefined
 
     if (route === '/connect/token' && req.method === 'POST') {
       // The code is used up whatever is wrong with the attempt, so it is taken before anything is checked.
       const code = typeof body?.code === 'string' ? body.code : ''
       const row = codes.get(code)
       codes.delete(code)
-      const verified = row && fake.now() < row.expiresAt && typeof body.codeVerifier === 'string' &&
+      const verified = row && caller === 'blank' && fake.now() < row.expiresAt && typeof body.codeVerifier === 'string' &&
         crypto.createHash('sha256').update(body.codeVerifier).digest('base64url') === row.challenge
       const account = verified ? fake.accounts.get(row.accountId) : null
       if (!account || account.status === 'declined') return send(res, 400, { error: 'invalid_code' })
@@ -279,8 +342,9 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
       return send(res, 200, { account: accountOf(checked.account) })
     }
     if (route === '/deleted-accounts' && req.method === 'GET') {
+      // As the real deletedAccounts: strictly within the last 90 days.
       const cutoff = fake.now() - KEEP_DELETED_MS
-      return send(res, 200, { accounts: fake.deleted.filter(each => each.deletedAt >= cutoff) })
+      return send(res, 200, { accounts: fake.deleted.filter(each => each.deletedAt > cutoff) })
     }
 
     // Which app a per-account route is for, then the grant, in the order the real Tidal checks them.
@@ -290,7 +354,7 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
     else if (route === '/study/blank' && req.method === 'GET') wanted = 'blank'
     else return send(res, 404, { error: 'Not found.' })
     if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
-    if (wanted !== 'blank') return send(res, 403, { error: 'Not for this app.' })
+    if (wanted !== caller) return send(res, 403, { error: 'Not for this app.' })
     const checked = checkGrant(grant)
     if (!checked.account) return send(res, checked.status, checked.body)
     record.accountId = checked.account.id
@@ -304,7 +368,9 @@ export async function startFakeTidal({ appKey = APP_KEY } = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const record = { method: req.method, path: req.url, headers: req.headers, body: null, accountId: null }
+    // answered: the reply has been sent (as the state stood then).
+    const record = { method: req.method, path: req.url, headers: req.headers, body: null, accountId: null, answered: false }
+    res.record = record
     fake.seen.push(record)
     try {
       record.body = await readBody(req)

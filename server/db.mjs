@@ -121,10 +121,11 @@ create index if not exists sessions_account on sessions(account_id);
 // was deleted in Tidal; it and its stars stay. tidal_id: the subject's or exam's id in Tidal, which it is matched by
 // (null for the sample's made-up ones). A sitting's tidal is what Tidal said last: 'pending' until Tidal has answered,
 // then 'counting' while Tidal's timer counts it or 'off' when it doesn't; at the finish 'counted' or 'off'.
-// tidal_started: this sitting owns Tidal's timer (its own start started it), so finishing stops it; one sitting of an
-// account at most. tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs. elapsed: the page's
-// clock, in seconds, as its last activity said; active_at: when someone was last at the sitting (its start, an activity
-// or a round), so an open one can be carried on and one left for 12 hours finished. See sittings.mjs.
+// tidal_started: this sitting owns Tidal's timer (its own start started it, or it took the timer over at its finish), so
+// the guarded stop is its to make; at most one sitting of an account per subject, and still set on a finished one while
+// its stop is owed (for a day). tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs.
+// elapsed: the page's clock, in seconds, as its last activity said; active_at: when someone was last at the sitting (its
+// start, an activity or a round), so an open one can be carried on and one left for 12 hours finished. See sittings.mjs.
 const ADDED = {
   subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0'], ['tidal_id', 'text']],
   topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer']],

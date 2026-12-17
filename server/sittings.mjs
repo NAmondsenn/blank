@@ -3,10 +3,12 @@
 // and when someone was last at the sitting (active_at; its start and each round saved count too). A topic opened again
 // within 12 hours of that carries on with its rounds so far and that clock (openSitting), and Tonight names the sitting
 // to carry on (latestOpenSitting). After 12 hours with no activity at all, the hourly sweep finishes a sitting at its last
-// activity with the clock kept then, as "I'd stopped" would, and stops Tidal's timer if the sitting owns it (tidal-sync's
-// end, as a finish from the page does). Every function reads and writes the given account's rows only, apart from the
-// sweep, which goes over every account's and writes each sitting under its own account.
+// activity with the clock kept then, as "I'd stopped" would, and stops Tidal's timer if the sitting has it (tidal-sync's
+// end, as a finish from the page does). The same sweep tries again each stop that failed at a finish, for a day. Every
+// function reads and writes the given account's rows only, apart from the sweep, which goes over every account's and
+// writes each sitting under its own account.
 import { repeat } from './repeat.mjs'
+import { OWED_FOR_MS } from './tidal-sync.mjs'
 
 export const IDLE_MS = 12 * 60 * 60 * 1000
 /** The most a sitting's clock may say, as at the finish. */
@@ -62,14 +64,27 @@ export function latestOpenSitting(db, accountId, now) {
 }
 
 /**
- * Finishes every sitting with no activity for 12 hours at `now`, oldest first: ended at its last activity, its time the
- * clock kept then (at most 12 hours), and, through `timer.end`, counted or not in Tidal by what Tidal said last, with
- * Tidal's timer stopped if the sitting owns it (tried once; a sitting is finished even if Tidal can't be told). One that
- * has had activity since the sweep read it stays open. Returns the sittings it finished.
+ * First, the stops owed: a finished sitting that still has Tidal's timer had its stop fail (Tidal down or slow), so the
+ * guarded stop is tried again, as a finish again does, for a day after the sitting ended; after that it is given up.
+ * Then it finishes every sitting with no activity for 12 hours at `now`, oldest first: ended at its last activity, its
+ * time the clock kept then (at most 12 hours), and, through `timer.end`, counted or not in Tidal by what Tidal said last,
+ * with Tidal's timer stopped if it is still Blank's own and the sitting has it (a sitting is finished even if Tidal can't
+ * be told; the stop is then owed). One that has had activity since the sweep read it stays open. Returns the sittings it
+ * finished.
  *
  * @param {{ db: object, timer: { end: Function }, now?: number }} options
  */
 export async function sweepIdleSittings({ db, timer, now = Date.now() }) {
+  const owed = db.all('select id, account_id from sittings where ended is not null and tidal_started = 1 and ended > ? order by ended, id', now - OWED_FOR_MS)
+  for (const s of owed) {
+    try {
+      await timer.end(s.id, s.account_id, false)
+    } catch (err) {
+      console.error(`Tidal's timer could not be stopped for a finished sitting (${err?.code ?? err?.message}); the next sweep tries again.`)
+    }
+  }
+  db.run('update sittings set tidal_started = 0 where ended is not null and tidal_started = 1 and ended <= ?', now - OWED_FOR_MS)
+
   const idle = db.all(`select s.id, s.account_id, s.elapsed, ${LAST_ACTIVE} as last from sittings s
     where s.ended is null and ${LAST_ACTIVE} <= ? order by last, s.id`, now - IDLE_MS)
   const finished = []

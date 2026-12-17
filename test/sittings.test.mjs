@@ -151,6 +151,57 @@ test("the sweep stops Tidal's timer when the sitting owns it, and its time count
   assert.equal(tidal.studyOf(theirs.user.id).timer.active, true, 'not the sitting\'s to stop')
 })
 
+test("the sweep reads Tidal's timer before it stops it: one replaced in Tidal with no ping since is left running", async t => {
+  const { tidal, db, clock, timer, tidalAccount, sitting, row } = await unit(t)
+  const mine = await tidalAccount()
+  const left = sitting(mine.id, mine.topic)
+  timer.start(left, mine.id)
+  assert.equal(await timer.activity(left, mine.id), 'counting')
+  assert.equal(row(left).tidal_started, 1)
+  // Left by Back at nine in the morning. At half past nine at night he studies on paper on Tidal's own timer, on the same
+  // subject, and Blank hears nothing of it: no page is open to ping.
+  clock.at += 12 * HOUR + 30 * MINUTE
+  tidal.startTimer(mine.user.id, mine.subject.id, { detail: 'Paper' })
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [left])
+  assert.deepEqual([row(left).ended, row(left).tidal, row(left).tidal_started], [T0, 'counted', 0])
+  const now = tidal.studyOf(mine.user.id).timer
+  assert.deepEqual([now.active, now.source, now.detail], [true, null, 'Paper'], 'his timer runs on')
+  assert.deepEqual(tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action), ['start'])
+})
+
+test('a stop that failed at the finish is owed: the next hourly sweep makes it, for a day, and then gives it up', async t => {
+  const { tidal, db, clock, timer, tidalAccount, sitting, row } = await unit(t)
+  const mine = await tidalAccount()
+  const actions = () => tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action)
+  const done = async s => {
+    timer.start(s, mine.id)
+    assert.equal(await timer.activity(s, mine.id), 'counting')
+    db.run('update sittings set ended = ?, active_at = ? where id = ?', clock.at, clock.at, s)
+    // Done while Tidal restarts: the finish stands, and the timer still runs.
+    tidal.fail = 500
+    assert.equal(await timer.end(s, mine.id, true), 'counted')
+    tidal.fail = null
+    assert.equal(row(s).tidal_started, 1, 'the stop is owed')
+    assert.equal(tidal.studyOf(mine.user.id).timer.active, true)
+  }
+  const first = sitting(mine.id, mine.topic)
+  await done(first)
+  clock.at += HOUR
+  assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [], 'nothing left open to finish')
+  assert.equal(tidal.studyOf(mine.user.id).timer.active, false, 'the sweep made the stop')
+  assert.equal(row(first).tidal_started, 0)
+  assert.deepEqual(actions(), ['start', 'stop'])
+
+  // Owed for more than a day: given up, and nothing is sent.
+  const second = sitting(mine.id, mine.topic)
+  await done(second)
+  clock.at += 24 * HOUR + MINUTE
+  const calls = tidal.seen.length
+  await sweepIdleSittings({ db, timer, now: clock.at })
+  assert.equal(tidal.seen.length, calls)
+  assert.equal(row(second).tidal_started, 0)
+})
+
 test('the sweep runs a minute after the start and then every hour, never twice at once, and stops when told', async t => {
   logs(t)
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
@@ -159,7 +210,9 @@ test('the sweep runs a minute after the start and then every hour, never twice a
   let runs = 0
   let release = null
   const db = {
-    all: () => {
+    // The sittings left open (the stops owed are none here).
+    all: sql => {
+      if (!/ended is null/.test(sql)) return []
       runs += 1
       return [{ id: runs, account_id: 1, elapsed: 0, last: 0 }]
     },

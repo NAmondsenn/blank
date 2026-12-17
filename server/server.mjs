@@ -432,8 +432,11 @@ route('PUT', '/api/topics/:id', async (req, res, { account, params }) => {
 })
 
 // A star goes with its sittings and rounds, and its rounds' photos with them once nothing of the account names them.
-route('DELETE', '/api/topics/:id', (req, res, { account, params }) => {
+// Tidal's timer, if one of its sittings has it, is stopped first as a finish would stop it (tidal-sync.mjs), while the
+// rows that say whose it is are still there.
+route('DELETE', '/api/topics/:id', async (req, res, { account, params }) => {
   const t = own('topics', params.id, account.id)
+  await timer.beforeDelete(t.id, account.id)
   const photos = db.all(`select distinct r.photo from rounds r join sittings s on s.id = r.sitting_id
     where s.topic_id = ? and s.account_id = ? and r.photo is not null`, t.id, account.id).map(r => r.photo)
   db.run('delete from topics where id = ? and account_id = ?', t.id, account.id)
@@ -517,17 +520,17 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
 
 // Finishing a sitting says what it did to the star (before and after, healed, first light), which star needs him next,
 // and whether its time counted in Tidal ('counted' or 'off', from what Tidal said last). The first finish stands: it is
-// saved before Tidal is asked anything, and stops Tidal's timer if this sitting started it (at most that one call).
-// Finishing again (a double tap, a retry) gets the same answer and changes nothing, but tries a stop that failed again.
-// It takes the page's clock at the finish (`seconds`), checked as an activity's: a bad or missing one is a 400 and
-// finishes nothing.
+// saved before anything else, and the answer never waits for Tidal. Behind it, Tidal's timer is stopped if it is still
+// Blank's own timer on the star's subject and this sitting has it (tidal-sync.mjs, the guarded stop). Finishing again (a
+// double tap, a retry) gets the same answer and changes nothing, but tries a stop that failed again. It takes the
+// page's clock at the finish (`seconds`), checked as an activity's: a bad or missing one is a 400 and finishes nothing.
 route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => {
   const s = own('sittings', params.id, account.id)
   const b = await readJson(req)
   const seconds = clockOf(b.seconds)
   const first = db.run('update sittings set ended = ?, seconds = ? where id = ? and ended is null', now(), seconds, s.id).changes > 0
-  const tidal = await timer.end(s.id, account.id, first)
-  // Its topic may have been deleted (and the sitting with it) while Tidal was answering.
+  const tidal = timer.finish(s.id, account.id, first).word
+  // Its topic may have been deleted (and the sitting with it) while the body was read.
   const done = db.get('select ended, seconds from sittings where id = ?', s.id)
   if (!done) throw new HttpError(404, 'Not found.')
   const h = topicHistory(db, account.id, s.topic_id)

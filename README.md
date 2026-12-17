@@ -119,8 +119,11 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     where the timer is and starts it on the topic's subject with the topic's name, unless it already runs live there (a
     paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A start Tidal answers with 404
     (it no longer has the subject) makes the sitting `'off'` for good, as does a read that finds the subject deleted in
-    Tidal. A sitting owns the timer only when its own start was answered with Blank's timer on that subject, and then it
-    alone of the account's sittings does; a timer it carried on is never its to stop.
+    Tidal. A sitting owns the timer when its own start was answered with Blank's timer on that subject, and then it
+    alone of the account's sittings does. One that carried on a timer another sitting started takes it over at its
+    finish, so its Done stops it, when no other sitting on the subject has been in use since it began: the owner is
+    finished, deleted, or has sent nothing since (Back, then another star of the subject). While the PC is in use on the
+    subject, the phone's Done leaves the timer to it.
   - `POST /api/sittings/:id/activity` takes `{ seconds, target }`, each optional: the page's clock in whole seconds
     (kept to 12 hours) and its go until target, a whole percentage from 1 to 100 or 0 for none. Anything else (null,
     true, "60", 2.5, 101) is a 400 and changes nothing. It answers `{ ok: true, tidal }`, `tidal` being `'pending'`
@@ -139,10 +142,16 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   - `POST /api/sittings/:id/end` takes `{ seconds }`, the page's clock at the finish, checked as an activity's (a bad or
     missing one is a 400 and finishes nothing; the page takes a 400 as final and doesn't try again). Its answer adds
     `tidal: 'counted' | 'off'`: counted when the sitting was last counting, off while
-    Tidal had not answered. Its one call to Tidal is the stop, when the sitting owns the timer, within two seconds; it
-    never waits for a start still settling, which starts nothing once the sitting has finished and stops a timer it
-    started too late itself. Finishing again gives the same answer and changes nothing, but tries a stop that failed
-    again.
+    Tidal had not answered. It never waits for Tidal: behind the answer comes the guarded stop, when the sitting owns the
+    timer. Tidal's `stop` stops whatever timer runs, so Blank reads the timer first and stops it only while it is Blank's
+    own on the sitting's subject, running or paused; one replaced in Tidal meanwhile (his own, another app's, another
+    subject's) is left running and the sitting gives it up. Nor does the finish wait for a start still settling, which
+    starts nothing once the sitting has finished and stops a timer it started too late itself. Finishing again gives the
+    same answer and changes nothing, but tries a stop that failed again. A stop that failed is owed: the hourly sweep
+    tries it again for a day after the finish, then gives it up.
+  - `DELETE /api/topics/:id` takes the star's sittings with it, so first it makes the guarded stop for any of them that
+    owns the timer (an open one that counted takes it over first, as a finish would). The delete waits for that, each
+    call to Tidal within two seconds, and goes ahead whatever Tidal says.
   - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
     `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
     (its `tidal` is Tidal's live word, not how it will finish). A sample account's is always `'none'`.
@@ -155,8 +164,8 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   clock (`elapsed`, seconds), target and `tidal`, or null; the page carries that sitting on instead of starting another.
   `GET /api/home` adds `open: { topicId, name }`, the sitting to carry on, for Tonight. Once an hour (the first a minute
   after the start) a sweep finishes every sitting with no activity for 12 hours, oldest first, at its last activity and
-  with the clock kept then, as "I'd stopped" would, and stops Tidal's timer if the sitting owns it (tried once); it is
-  then counted or not in Tidal by what Tidal said last, as a finish from the page is. A sitting someone came back to
+  with the clock kept then, as "I'd stopped" would, and makes the guarded stop if the sitting owns the timer (owed, as at
+  a finish, if it fails); it is then counted or not in Tidal by what Tidal said last, as a finish from the page is. A sitting someone came back to
   while the sweep was busy with others stays open.
 
 ## Visitors and files

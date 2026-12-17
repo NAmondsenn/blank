@@ -4,7 +4,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import http from 'node:http'
-import { startFakeTidal, APP_KEY } from './testing/fake-tidal.mjs'
+import { startFakeTidal, APP_KEY, OTHER_KEYS } from './testing/fake-tidal.mjs'
 import { tidalClient, refusalOf } from '../server/tidal-client.mjs'
 
 const fakes = []
@@ -144,6 +144,74 @@ test("Tidal's refusals come back as they are: a waiting account, a made-up grant
     assert.equal(reply.status, 403)
     assert.deepEqual(reply.body, { error: 'grant_ended', reason: 'revoked' })
   }
+})
+
+test('the fake answers as the real Tidal does: other apps\' keys, the timer\'s sessions and address, exams on a deleted subject, the 90 days', async () => {
+  const rig = await setup()
+  const grant = await grantFor(rig)
+  const clock = { at: Date.UTC(2026, 11, 17, 9) }
+  rig.fake.now = () => clock.at
+  // Another app's key on Blank's routes is the real one's 403, which signs nobody out; a key Tidal doesn't know is a 401.
+  for (const key of Object.values(OTHER_KEYS)) {
+    const other = tidalClient({ url: rig.fake.url, appKey: key })
+    for (const call of [c => c.study(grant), c => c.timer(grant), c => c.timerAction(grant, { action: 'stop' })]) {
+      const reply = await call(other)
+      assert.deepEqual([reply.status, reply.body], [403, { error: 'Not for this app.' }])
+      assert.equal(refusalOf(reply), null)
+    }
+    assert.deepEqual((await other.account(grant)).body, { error: 'unknown_grant' }, "a grant is the app's it was made for")
+  }
+  // A stopped session carries its subject's name and colour and nothing of how Tidal counted it; the address is Tidal's.
+  const algo = rig.fake.addSubject(rig.added.id, { name: 'CSC2032 Algorithms', color: '#45e6cf' })
+  await rig.client.timerAction(grant, { action: 'start', subjectId: algo.id, detail: 'Heaps' })
+  clock.at += 60_000
+  rig.fake.publicUrl = 'https://tidal.example'
+  const stopped = await rig.client.timerAction(grant, { action: 'stop' })
+  assert.deepEqual(Object.keys(stopped.body.sessions[0]).sort(), ['color', 'detail', 'duration', 'endTime', 'id', 'name', 'source', 'startTime', 'subjectId'])
+  assert.deepEqual([stopped.body.sessions[0].name, stopped.body.sessions[0].color], ['CSC2032 Algorithms', '#45e6cf'])
+  assert.equal(stopped.body.url, 'https://tidal.example')
+  // An exam on a subject deleted since is on none, with exactly the eight fields.
+  const gone = rig.fake.addSubject(rig.added.id, { name: 'CSC2031 Security' })
+  rig.fake.addExam(rig.added.id, { name: 'Security exam', subjectId: gone.id })
+  rig.fake.deleteSubject(rig.added.id, gone.id)
+  const exam = (await rig.client.study(grant)).body.exams[0]
+  assert.deepEqual(Object.keys(exam).sort(), ['at', 'durationMin', 'id', 'kind', 'location', 'name', 'notes', 'subjectId'])
+  assert.equal(exam.subjectId, null)
+  // Tidal keeps a deleted account on its list for under 90 days: one deleted exactly 90 days ago is off it.
+  rig.fake.deleted.push({ id: crypto.randomUUID(), deletedAt: clock.at - 90 * 86_400_000 }, { id: crypto.randomUUID(), deletedAt: clock.at - 90 * 86_400_000 + 1 })
+  assert.deepEqual((await rig.client.deletedAccounts()).body.accounts.map(a => a.deletedAt), [clock.at - 90 * 86_400_000 + 1])
+})
+
+test("the fake's idle pause is the real one: Blank's timer pauses after the account's auto-pause time, any app's activity wakes it, Tidal's own never pauses", async () => {
+  const rig = await setup()
+  const grant = await grantFor(rig)
+  const clock = { at: Date.UTC(2026, 11, 17, 9) }
+  rig.fake.now = () => clock.at
+  const algo = rig.fake.addSubject(rig.added.id, { name: 'CSC2032 Algorithms' })
+  const timer = async () => (await rig.client.timer(grant)).body.timer
+  await rig.client.timerAction(grant, { action: 'start', subjectId: algo.id })
+  clock.at += 10 * 60_000 - 1
+  assert.deepEqual([(await timer()).paused, (await timer()).idle], [false, false], 'not yet ten minutes')
+  clock.at += 1
+  assert.deepEqual([(await timer()).paused, (await timer()).idle, (await timer()).active], [true, true, true])
+  assert.equal((await timer()).elapsedMs, 0, 'paused as of its last activity, so the idle minutes are not counted')
+  // Activity in Notes, GetFlashed or Tidal itself carries it on.
+  clock.at += 30 * 60_000
+  rig.fake.activity(rig.added.id)
+  clock.at += 60_000
+  assert.deepEqual([(await timer()).paused, (await timer()).idle, (await timer()).elapsedMs], [false, false, 60_000])
+  // Blank's own activity does too.
+  clock.at += 10 * 60_000
+  assert.equal((await timer()).idle, true)
+  assert.equal((await rig.client.timerAction(grant, { action: 'activity' })).body.timer.paused, false)
+  // With auto-pause off it runs on, and a timer started in Tidal never pauses by itself.
+  rig.fake.setAutoPause(rig.added.id, 0)
+  clock.at += 60 * 60_000
+  assert.equal((await timer()).paused, false)
+  rig.fake.setAutoPause(rig.added.id, 10)
+  rig.fake.startTimer(rig.added.id, algo.id)
+  clock.at += 60 * 60_000
+  assert.deepEqual([(await timer()).paused, (await timer()).source], [false, null])
 })
 
 test('refusalOf names only revoked, declined and deleted', () => {
