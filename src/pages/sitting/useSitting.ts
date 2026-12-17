@@ -18,16 +18,19 @@ import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKi
 // the step began or the last touch (ruling R26), with the screen kept on meanwhile (R27). As the page is hidden, the
 // one this minute owes goes at once (R25). As it is left inside the app (Back, a link, any other page), it says so with
 // the clock unless its finish has gone through or is under way (R37); never as it is hidden or closed, as a phone
-// locked for paper writing is still in use. Until one is answered, its pings say it has just opened the sitting, so
-// that only this page's return after a leave settles it again with Tidal (R38). Each round saved carries the clock as
-// well.
+// locked for paper writing is still in use. A page he opened by the app's own links or buttons says so on its pings
+// until one is answered, so that only such a return after a leave settles it again with Tidal (R38); a reload, a
+// restored tab, a typed address, Back or Forward never does (R39). Each round saved carries the clock as well.
 
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
 /** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, the open sitting it carries
- * on, if it does, the go until target it starts the page with (the address's on arriving, else the sitting's), and the
- * signed-in account, whose id keys what the browser keeps for the sitting. */
-export type Setup = { data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string }
+ * on, if it does, the go until target it starts the page with (the address's on arriving, else the sitting's), the
+ * signed-in account, whose id keys what the browser keeps for the sitting, and whether he opened it by the app's own
+ * links or buttons (`opened`, ruling R39). */
+export type Setup = {
+  data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string; opened: boolean
+}
 /** What the address asked for: read first (or straight to writing), on paper, a go until target (for arriving only). */
 export type Asked = { readFirst: boolean; paper: boolean; target: number | null }
 /** A round the server refused because the sitting has finished meanwhile: its body, to save in a new sitting. */
@@ -138,9 +141,10 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // `failed`: a finish that failed, which leaves the sitting open on the server (so leaving it still says so).
   const live = useRef({ target, ended, failed: ending?.failed ?? false })
   live.current = { target, ended, failed: ending?.failed ?? false }
-  // This page has just opened the sitting: its pings say so until one is answered, so that after a leave the server
-  // settles it again for this page ("Carry on") and never for another page still open on it (ruling R38).
-  const opening = useRef(true)
+  // He has just opened the sitting by the app's own links or buttons: its pings say so until one is answered, so that
+  // after a leave the server settles it again for this page ("Carry on") and never for another page still open on it
+  // (ruling R38), nor for a reload, a restored tab, a typed address, Back or Forward (R39).
+  const opening = useRef(setup.opened)
   const lastPing = useRef(0)
   const lastInput = useRef(Date.now())
   const steadySince = useRef<number | null>(steady ? Date.now() : null)

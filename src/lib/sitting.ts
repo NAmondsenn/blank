@@ -308,6 +308,20 @@ export function stripPlan(box: { x: number; y: number; w: number; h: number }, s
   }))
 }
 
+// ---------- arriving (ruling R39) ----------
+
+/**
+ * How a sitting's page opens, from whether the topic has a sitting open and whether he came by one of the app's own links
+ * or buttons (`inApp`). An open sitting is carried on either way, but says it was opened only when he came that way, so
+ * only then does it settle again with Tidal after a leave (R38). With none open, only that way starts one: any other (a
+ * reload, a restored tab, a typed or bookmarked address, Back or Forward, the full load of "Sign in again") goes to the
+ * topic page instead, whose button starts one. So nothing starts Tidal's timer that he didn't.
+ */
+export function sittingArrival(open: boolean, inApp: boolean): { go: 'carry on' | 'start' | 'topic page'; opened: boolean } {
+  if (open) return { go: 'carry on', opened: inApp }
+  return inApp ? { go: 'start', opened: true } : { go: 'topic page', opened: false }
+}
+
 // ---------- carrying on after a reload ----------
 
 /** Where the browser keeps sitting `id`'s round under way, and round `n`'s draft, for `account` (the signed-in account's

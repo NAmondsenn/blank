@@ -7,7 +7,7 @@ import {
   PING_EVERY_MS, PRESENT_MS, BLANK_MS, SPECK_MS, TARGETS, marksText, marksSpoken, litText, litSpoken, nextMark, markOfKey, markRange,
   gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, cardFront, resultLine, goalLine, shouldPing, owesPing,
   presentOnStep, countdown, scoreStage, wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress, sittingKeys,
-  roundKey, draftKey, blankKeys, offeredCards, canChooseCard, CARDS_AT_ONCE, TOO_MANY_CARDS,
+  roundKey, draftKey, blankKeys, offeredCards, canChooseCard, CARDS_AT_ONCE, TOO_MANY_CARDS, sittingArrival,
 } from '../src/lib/sitting.ts'
 import { api, ApiError, UNREACHABLE, WENT_WRONG, errorText } from '../src/lib/api.ts'
 
@@ -409,4 +409,14 @@ test("a call that never reaches Blank says so as sentences, never in the browser
   assert.equal(errorText(new TypeError('Failed to fetch')), WENT_WRONG)
   assert.equal(errorText('x'), WENT_WRONG)
   assert.equal(errorText(new ApiError(409, 'This sitting has already ended.')), 'This sitting has already ended.')
+})
+
+// ---------- arriving (ruling R39) ----------
+
+test("only the app's own way to a sitting starts one or says it opened one; any other carries an open one on unmarked, or goes to the topic page", () => {
+  assert.deepEqual(sittingArrival(true, true), { go: 'carry on', opened: true })
+  assert.deepEqual(sittingArrival(false, true), { go: 'start', opened: true })
+  // A reload, a restored tab, a typed address, Back or Forward, or "Sign in again".
+  assert.deepEqual(sittingArrival(true, false), { go: 'carry on', opened: false })
+  assert.deepEqual(sittingArrival(false, false), { go: 'topic page', opened: false })
 })

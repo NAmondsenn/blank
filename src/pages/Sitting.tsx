@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api, ApiError, errorText } from '../lib/api'
-import { Link, query } from '../lib/router'
+import { Link, cameInApp, navigate, query, takeArrival } from '../lib/router'
+import { sittingArrival } from '../lib/sitting'
 import type { SittingStart, StartBody, TopicData } from '../lib/types'
 import { NightSky } from '../components/stars/NightSky'
 import { StarIcon } from '../components/stars/Star'
@@ -21,13 +22,25 @@ import './sitting.css'
 
 // A sitting, in the Stars world: read the material, blank it (it drifts away as specks of light), write down everything
 // remembered, typed or on paper, light the points got, and go again until done or until a go until target; then the heal
-// moment. A topic with a sitting still open from the last 12 hours carries it on (ruling R23). The steps are in
-// ./sitting, their state in useSitting.
+// moment. A topic with a sitting still open from the last 12 hours carries it on (ruling R23). Only the app's own links
+// and buttons here start a sitting, or say they opened one (R39): a reload, a restored tab, a typed or bookmarked
+// address, Back or Forward, or the full load of "Sign in again" carries an open one on unmarked, and with none open puts
+// the topic page in this one's place. The steps are in ./sitting, their state in useSitting.
 
 export function SittingPage({ topicId, path, account }: { topicId: number; path: string; account: string }) {
   // What the address asked for. Its go until target is for arriving only: the sitting takes it as it opens, and then it
   // leaves the address and this page's memory of it (dropTarget).
   const [asked, setAsked] = useState<Asked>(() => askedIn(path))
+  // Whether he came by one of the app's own links or buttons: read as the page opens, then the mark is taken out of the
+  // history entry, so a reload, a restored tab, Back or Forward to it later finds none (ruling R39).
+  const [inApp] = useState(() => cameInApp(history.state))
+  useEffect(takeArrival, [])
+  // Whether this page is still on screen, so a late answer never puts the topic page in the place of one he has gone on to.
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
   const [setup, setSetup] = useState<Setup | null>(null)
   const [problem, setProblem] = useState<{ error: string; gone: boolean } | null>(null)
   const [notice, setNotice] = useState('')
@@ -40,8 +53,15 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
   useEffect(() => {
     if (opened.current === generation) return
     opened.current = generation
-    open(topicId, asked.target, account)
+    // Opened again after a round found its sitting finished (onGone): that round, his own, started the new one.
+    open(topicId, asked.target, account, inApp || generation > 0)
       .then(s => {
+        // No sitting open, and he didn't come by the app's own way: the topic page, in this one's place, so Back never
+        // lands here again. Its button starts a sitting.
+        if (!s) {
+          if (here.current) navigate(`/topic/${topicId}`, true)
+          return
+        }
         setSetup(s)
         setProblem(null)
         if (asked.target != null) {
@@ -50,7 +70,7 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
         }
       })
       .catch(e => setProblem({ error: errorText(e), gone: e instanceof ApiError && e.status === 404 }))
-  }, [topicId, generation, asked.target, account])
+  }, [topicId, generation, asked.target, account, inApp])
 
   // The sitting finished while this round was under way: the round goes in a new sitting, which the page carries on. The
   // round doesn't carry the clock: that was the finished sitting's.
@@ -86,7 +106,7 @@ function askedIn(path: string): Asked {
 
 /** Takes the go until target out of the address once the sitting has it, keeping the rest, so only arriving applies it:
  * a reload, or the new sitting after a 409, carries on with the target set in the page. Not a navigation: the page
- * stays as it is. */
+ * stays as it is, and so does the entry's state (its arrival mark was taken as the page opened, R39). */
 function dropTarget() {
   const url = new URL(location.href)
   if (!url.searchParams.has('target')) return
@@ -94,14 +114,17 @@ function dropTarget() {
   history.replaceState(history.state, '', url.pathname + url.search + url.hash)
 }
 
-/** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number). A go
- * until target asked for stands over the one an open sitting had. */
-async function open(topicId: number, target: number | null, account: string): Promise<Setup> {
+/** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number), or
+ * null for the topic page: only a page he came to by the app's own links or buttons (`inApp`) starts one, or says it
+ * opened one (sittingArrival, ruling R39). A go until target asked for stands over the one an open sitting had. */
+async function open(topicId: number, target: number | null, account: string, inApp: boolean): Promise<Setup | null> {
   const data = await api.get<TopicData>(`/api/topics/${topicId}`)
-  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: target ?? data.open.target, account }
+  const { go, opened } = sittingArrival(data.open != null, inApp)
+  if (go === 'topic page') return null
+  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: target ?? data.open.target, account, opened }
   const start = await api.post<SittingStart>('/api/sittings', { topicId, target: target ?? 0 } satisfies StartBody)
   forgetSitting(account, start.id)
-  return { data, id: start.id, tidal: start.tidal, resumed: null, target, account }
+  return { data, id: start.id, tidal: start.tidal, resumed: null, target, account, opened }
 }
 
 function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; onGone: (round: RoundBody, target: number | null) => Promise<void>; notice: string }) {

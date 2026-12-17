@@ -148,8 +148,9 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     failed the sitting is still open, so it is sent); never as it is hidden or closed, so a phone locked for paper
     writing is still in use. The leave keeps the clock and target as any activity does and asks Tidal nothing. Until the
     sitting is heard from again (any activity or round, from any page) it is not in use for Tidal's timer: it is never
-    handed the timer, nor keeps another sitting from taking it over. A page that has just opened the sitting says
-    `opened: true` on its pings until one is answered. The first of those after a leave ("Carry on") settles the sitting
+    handed the timer, nor keeps another sitting from taking it over. A page that has just opened the sitting by one of
+    the app's own links or buttons says `opened: true` on its pings until one is answered (a reload or the like never
+    does: *Sittings left open*, below). The first of those after a leave ("Carry on") settles the sitting
     again at once, as a new start would, so it counts again if the timer was stopped meanwhile; a ping from another page
     still open on the sitting only clears the leave, so it never starts a timer he has stopped, paused or moved to
     another app meanwhile. `leaving` and `opened` are each true or false; anything else is a 400. A round
@@ -188,6 +189,12 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   sitting (its start counts too, and each round saved, with its clock). `GET /api/topics/:id` adds `open`: the topic's open sitting
   someone was at within the last 12 hours, with its rounds so far (each with its marks by point, not its attempt), its
   clock (`elapsed`, seconds), target and `tidal`, or null; the page carries that sitting on instead of starting another.
+  Only the app's own links and buttons to a sitting's address (`/sit/:topic`) start a sitting, or mark its pings
+  `opened`: a reload, a tab the browser restores, a typed or bookmarked address, Back or Forward, or the full page load
+  of "Sign in again" carries an open sitting on unmarked, and with none open puts the topic page (`/topic/:topic`) in its
+  place, whose button starts one. So a finished sitting's page, reloaded or gone back to, never starts Tidal's timer. The
+  app's own way there leaves a one-time mark in the history entry's state, which the sitting page takes out as it opens
+  (`src/lib/router.ts`).
   `GET /api/home` adds `open: { topicId, name }`, the sitting to carry on, for Tonight. Once an hour (the first a minute
   after the start) a sweep finishes every sitting with no activity for 12 hours, oldest first, at its last activity and
   with the clock kept then, as "I'd stopped" would, and makes the guarded stop if the sitting owns the timer (owed, as at

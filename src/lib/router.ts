@@ -2,9 +2,32 @@ import { createElement, useEffect, useState } from 'react'
 import type { AnchorHTMLAttributes, MouseEvent } from 'react'
 
 // A tiny history router: paths are the whole of the app's navigation.
+//
+// A sitting starts, or says it opened one, only when he came by one of the app's own links or buttons (ruling R39). So
+// the app's own way to a sitting's address (navigate, adding a page or taking this one's place) leaves a one-time mark
+// in the history entry's state, and the sitting page takes it out as it opens. Browsers keep an entry's state through a
+// reload, a restored tab and Back or Forward, so taking it is what makes each of those a plain load, as a typed or
+// bookmarked address (whose entry never had it) or a full page load always is.
+const ARRIVED = 'blank:arrived'
+
+/** The history state the app's own way to `to` leaves: the mark for a sitting's address, nothing for any other. */
+export function arrivalState(to: string): Record<string, true> | null {
+  return match(to, '/sit/:topic') ? { [ARRIVED]: true } : null
+}
+
+/** Whether a history entry's state still holds the mark the app's own way to a sitting left. */
+export function cameInApp(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as Record<string, unknown>)[ARRIVED] === true
+}
+
+/** Takes the mark out of this history entry, keeping its address. */
+export function takeArrival() {
+  if (cameInApp(history.state)) history.replaceState(null, '')
+}
+
 export function navigate(to: string, replace = false) {
   if (to === location.pathname + location.search) return
-  history[replace ? 'replaceState' : 'pushState'](null, '', to)
+  history[replace ? 'replaceState' : 'pushState'](arrivalState(to), '', to)
   window.dispatchEvent(new Event('blank:navigate'))
   window.scrollTo(0, 0)
 }
