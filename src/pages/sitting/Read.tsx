@@ -28,14 +28,16 @@ export function ReadStep({ s, materialRef }: { s: Sitting; materialRef: Ref<HTML
   )
 }
 
-/** The read dock: go until, hints for this round (a round on the missed points always shows its headings), the reading
- * timer, and "Blank it". It fades as the material goes. */
+/** The read dock: go until, hints for this round when the topic has any (a round on the missed points always shows its
+ * headings), the reading timer, and "Blank it". It fades as the material goes. */
 export function ReadDock({ s, onBlank, leaving }: { s: Sitting; onBlank: () => void; leaving: boolean }) {
   return (
     <div className="sit-dock sit-dock-read" data-leaving={leaving || undefined} inert={leaving || undefined}>
       <div className="sit-settings" role="group" aria-label="This round">
         <GoUntil value={s.target} onChange={s.setTarget} />
-        {s.kind !== 'missed' && <Switch label="Hints" on={s.kind === 'hints'} onChange={on => s.setKind(on ? 'hints' : 'full')} />}
+        {s.kind !== 'missed' && (s.hasHints || s.kind === 'hints') && (
+          <Switch label="Hints" on={s.kind === 'hints'} onChange={on => s.setKind(on ? 'hints' : 'full')} />
+        )}
         <ReadingTimer />
       </div>
       <button type="button" className="pill sit-go" onClick={onBlank}>Blank it</button>

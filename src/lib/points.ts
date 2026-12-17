@@ -65,11 +65,61 @@ export function factPoints(facts: KeyFact[]): Point[] {
   }))
 }
 
-/** The headings in the order they first appear: the hints for a round. */
-export function hintsFor(points: Point[]) {
+/** Words to compare by: no short form in brackets, no case, no punctuation. "Cross-site scripting (XSS)" is "cross site
+ * scripting". */
+const words = (text: string) => text.replace(/\([^)]*\)/g, ' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** Whether a heading only repeats the topic's name: the same words, or either holding the other as whole words. */
+function repeatsName(heading: string, name: string) {
+  const a = words(heading)
+  const b = words(name)
+  if (!a) return true
+  return !!b && (` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `))
+}
+
+/** The headings in the order they first appear, each once: the hints for a round. A heading that repeats the topic's
+ * name tells him nothing, so it is left out (his look, 17 December), and there may be none left. */
+export function hintsFor(points: Point[], name: string) {
   const seen: string[] = []
-  for (const p of points) if (!seen.includes(p.heading)) seen.push(p.heading)
+  for (const p of points) if (!seen.includes(p.heading) && !repeatsName(p.heading, name)) seen.push(p.heading)
   return seen
+}
+
+// ---------- a note written in Blank ----------
+
+/** A written note's caps, as the server keeps them (ruling R30): its lines, each line's characters, and its title's. */
+export const NOTE_LINES = 2000
+export const NOTE_LINE = 4000
+export const NOTE_TITLE = 120
+
+/** A note he writes in Blank (his look, 17 December), as blocks: one point per line; a line starting with "#" is a
+ * heading ("##" one level down, "###" or more a third), not a point but a hint. Blank lines go, as do a point's own mark
+ * ("-", "*" or "•") and a heading with no words. Each point is a bullet, so it stays one point whatever its sentences. */
+export function writtenBlocks(text: string): Block[] {
+  const blocks: Block[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const heading = /^(#+)\s*(.*)$/.exec(line)
+    if (heading) {
+      if (heading[2]) blocks.push({ type: 'heading', level: Math.min(heading[1].length, 3), text: heading[2] })
+      continue
+    }
+    const point = line.replace(/^[-*•]\s+/, '')
+    if (point) blocks.push({ type: 'bullet', depth: 0, text: point })
+  }
+  return blocks
+}
+
+/** Why a written note can't be saved yet, in a sentence, or null when it can. */
+export function writtenProblem(title: string, blocks: Block[]): string | null {
+  const name = title.trim()
+  if (!name) return 'Give the note a title.'
+  if (name.length > NOTE_TITLE) return `A title can be up to ${NOTE_TITLE} characters.`
+  if (!blocks.some(b => b.type !== 'heading')) return "Write at least one point: a line that doesn't start with #."
+  if (blocks.length > NOTE_LINES) return `A note can hold up to ${NOTE_LINES.toLocaleString('en-GB')} lines.`
+  if (blocks.some(b => b.type !== 'image' && b.text.length > NOTE_LINE)) return `A line in a note can be up to ${NOTE_LINE.toLocaleString('en-GB')} characters.`
+  return null
 }
 
 let counter = 0

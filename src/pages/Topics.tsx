@@ -37,7 +37,7 @@ export function TopicsPage({ tidalUrl }: { tidalUrl: string }) {
         <div className="tp-empty">
           <p>{SKY_INTRO}</p>
           {subjects.length > 0 ? (
-            <Link className="pill" to="/new">Light your first star</Link>
+            <Link className="pill" to="/new">Add your first topic</Link>
           ) : (
             <>
               <p>{NO_SUBJECTS}</p>

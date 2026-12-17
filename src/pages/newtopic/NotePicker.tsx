@@ -1,15 +1,19 @@
-// A star from a note: the whole note or the sections picked.
-import { useState } from 'react'
-import { BookOpen, Check } from 'lucide-react'
+// A topic from his notes (his look, 17 December): a note he writes here, on a simple page (a title, and one point per
+// line, a line starting with "#" a heading), or one he wrote, picked; then the whole note or the sections he picks.
+import { useMemo, useState } from 'react'
+import { BookOpen, Check, NotebookPen } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
-import { headingRanges, notePoints } from '../../lib/points'
+import { NOTE_TITLE, headingRanges, notePoints, writtenBlocks, writtenProblem } from '../../lib/points'
 import { noteName, pointsText, tooManyPoints } from '../../lib/topic'
 import type { SourceListItem, Subject } from '../../lib/types'
-import { Elsewhere } from './Elsewhere'
-import type { Kind, NoteSource, Pick } from './kinds'
+import type { NoteSource, Pick } from './kinds'
 
-export function NotePicker({ subject, notes, onPick, onKind }: { subject: Subject; notes: SourceListItem[]; onPick: Pick; onKind: (k: Kind) => void }) {
+export function NotePicker({ subject, notes, onChanged, onPick }: {
+  subject: Subject; notes: SourceListItem[]; onChanged: () => Promise<void> | void; onPick: Pick
+}) {
   const [note, setNote] = useState<NoteSource | null>(null)
+  // With no note in the subject yet, the page to write one is open at once.
+  const [writing, setWriting] = useState(!notes.length)
   const [chosen, setChosen] = useState<string[] | null>(null)
   const [error, setError] = useState('')
 
@@ -23,11 +27,25 @@ export function NotePicker({ subject, notes, onPick, onKind }: { subject: Subjec
     }
   }
 
-  if (!notes.length) return <Elsewhere line={`No notes in ${subject.code} yet.`} not="note" onKind={onKind} />
+  if (writing) {
+    return (
+      <NoteWriter subject={subject} onCancel={notes.length ? () => setWriting(false) : undefined} onSaved={async saved => {
+        await onChanged()
+        setNote(saved)
+        setChosen(null)
+        setWriting(false)
+      }} />
+    )
+  }
   if (!note) {
     return (
       <>
         <ul className="nt-sources">
+          <li className="nt-source">
+            <button type="button" className="nt-source-open nt-new" onClick={() => setWriting(true)}>
+              <NotebookPen size={18} aria-hidden="true" /><span>Write a new note</span>
+            </button>
+          </li>
           {notes.map(n => (
             <li key={n.id} className="nt-source">
               <button type="button" className="nt-source-open" onClick={() => void open(n.id)}>
@@ -68,6 +86,54 @@ export function NotePicker({ subject, notes, onPick, onKind }: { subject: Subjec
           from: chosen?.length ? `${note.title}: ${chosen.join(', ')}` : note.title,
           sourceId: note.id, selection: { note: note.id, headings: chosen }, points,
         })}>{points.length ? `Continue with ${pointsText(points.length)}` : 'No points here yet'}</button>
+      </div>
+    </div>
+  )
+}
+
+/** Writing a note: its title and a large page, one point per line. It is saved in Blank under the subject, then used like
+ * any note. */
+function NoteWriter({ subject, onCancel, onSaved }: { subject: Subject; onCancel?: () => void; onSaved: (note: NoteSource) => Promise<void> }) {
+  const [title, setTitle] = useState('')
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const blocks = useMemo(() => writtenBlocks(text), [text])
+  const problem = writtenProblem(title, blocks)
+  const headings = blocks.filter(b => b.type === 'heading').length
+  const points = blocks.length - headings
+
+  const save = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await onSaved(await api.post<NoteSource>('/api/sources', { subjectId: subject.id, kind: 'note', title: title.trim(), content: { blocks } }))
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="nt-write">
+      <label className="nt-label" htmlFor="nt-note-title">Title</label>
+      <input id="nt-note-title" className="nt-field" maxLength={NOTE_TITLE} placeholder="For example: Cross-site scripting" value={title}
+        onChange={e => setTitle(e.target.value)} />
+      <label className="nt-label" htmlFor="nt-note-text">Your note</label>
+      <p className="nt-how" id="nt-note-how">
+        One point per line. Start a line with <b>#</b> for a heading: it isn't tested, but a round with hints shows it.
+      </p>
+      <textarea id="nt-note-text" className="nt-field nt-note-text" aria-describedby="nt-note-how nt-note-count" rows={14} value={text}
+        placeholder={'# Stored XSS\nThe script is saved on the server.\nIt runs for everyone who opens the page.'}
+        onChange={e => setText(e.target.value)} />
+      <p className="nt-quiet" id="nt-note-count">
+        {points ? pointsText(points) : 'No points yet'}{headings ? ` under ${headings === 1 ? '1 heading' : `${headings} headings`}` : ''}.
+        {text.trim() && problem ? ` ${problem}` : ''}
+      </p>
+      {error && <p className="nt-error" role="alert">{error}</p>}
+      <div className="nt-go">
+        <button type="button" className="pill" disabled={busy || !!problem} onClick={() => void save()}>{busy ? 'Saving the note…' : 'Save the note'}</button>
+        {onCancel && <button type="button" className="pill-glass" onClick={onCancel}>Cancel</button>}
       </div>
     </div>
   )

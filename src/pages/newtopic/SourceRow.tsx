@@ -4,7 +4,7 @@ import { api } from '../../lib/api'
 import { useAskFirst } from '../../lib/hooks'
 import type { SourceListItem } from '../../lib/types'
 
-/** A PDF or a template in the subject's list: open it, or remove it after asking. The server refuses one a star is made
+/** A PDF in the subject's list: open it, or remove it after asking. The server refuses one a topic is made
  * from, saying how many (ruling R16); its sentence takes the question's place and "Close" the keyboard's focus. */
 export function SourceRow({ item, icon, detail, goes, onOpen, onRemoved }: {
   item: SourceListItem; icon: ReactNode; detail: string; goes: string; onOpen: () => void; onRemoved: () => void

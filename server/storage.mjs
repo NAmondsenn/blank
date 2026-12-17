@@ -15,12 +15,12 @@ const MB = 1024 ** 2
 const GB = 1024 ** 3
 const SHORT_OF_SPACE = "The server is short of space, so new files can't be added right now."
 const SHORT_FOR_CHANGES = "The server is short of space, so changes can't be saved right now."
-const MAKE_ROOM = 'Remove a PDF or a star with photos to make room.'
+const MAKE_ROOM = 'Remove a PDF or a topic with photos to make room.'
 const DAY = 24 * 60 * 60 * 1000
 /** What a row takes beyond the text written into it (its numbers, keys and indexes), counted for each of a sample's rows. */
 export const ROW_BYTES = 100
-// A sample's room holds its rows and its files, so any of these makes room (a note can't be removed).
-const sampleFull = limit => `There isn't room for this in the sample's ${describeSize(limit)}. Remove a star, a PDF or a template to make room.`
+// A sample's room holds its rows and its files, so either of these makes room (a note can't be removed).
+const sampleFull = limit => `There isn't room for this in the sample's ${describeSize(limit)}. Remove a topic or a PDF to make room.`
 // An upload's name (accounts.mjs newFileName), with the account's number; and the same with .part while it arrives.
 const UPLOAD = /^(\d+)-[a-f0-9]{24}\.(pdf|jpg)$/
 const ARRIVING = /^\d+-[a-f0-9]{24}\.(pdf|jpg)\.part$/

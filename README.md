@@ -208,14 +208,17 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   disk the files go to with less than `BLANK_MIN_FREE_BYTES` free, counting everyone's uploads still arriving. A sample's
   rows (its sources, stars, sittings, rounds and cards: what is written into them, and 100 bytes for each row besides)
   count against its limit together with its files, so a sample that is full is told "There isn't room for this in the
-  sample's 25 MB. Remove a star, a PDF or a template to make room." whatever it was adding, a sitting included.
+  sample's 25 MB. Remove a topic or a PDF to make room." whatever it was adding, a sitting included.
 - **Room for everything else** (ruling R30). Nobody but the admin saves any change (every POST, PUT or PATCH under
   `/api` but signing out and uploads, which have their own check) while the disk has less than `BLANK_MIN_FREE_BYTES`
   free: 507, "The server is short of space, so changes can't be saved right now.". Each account keeps at most 1,000
   stars, 500 sources (PDFs, notes and templates) and 5,000 cards (a sample 100, 50 and 200), and a sitting has at most
   200 rounds; a sample also keeps at most 1,000 sittings and 5,000 rounds (ruling R35), and a start refused makes
   nothing; past one, 507 with a sentence saying what to remove. A star has at most 2,000 points and a send at most
-  200 cards (400, each with its sentence); the page stops at both before it sends. A star's point count and a source's
+  200 cards (400, each with its sentence); the page stops at both before it sends. A note (`POST /api/sources` with
+  `kind: 'note'`) holds at most 2,000 lines, each a heading, a paragraph or a point of up to 4,000 characters and
+  nothing else (no pictures; any other field is dropped): past either, 400 "A note can hold up to 2,000 lines." or "A
+  line in a note can be up to 4,000 characters.", and a line of any other shape "That note could not be read.". A star's point count and a source's
   item count are kept in their rows (`point_count`, `item_count`, filled in for older rows at start), so lists never read
   whole contents.
 - **Uploads.** A PDF must start `%PDF-` and a photo with a JPEG's first bytes, or it is refused (415, "That file isn't a
@@ -230,7 +233,12 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   `X-Frame-Options: DENY`, and over HTTPS `Strict-Transport-Security` (a year).
 - **Removing files.** `DELETE /api/topics/:id` removes a star with its sittings and rounds, and its rounds' photos once
   nothing else of the account names them. `DELETE /api/sources/:id` removes a source no star is made from (otherwise 409,
-  "This PDF is used by 2 stars."), and its PDF once nothing else names the file. Both act on the account's own rows only.
+  "This PDF is used by 2 topics."), and its PDF once nothing else names the file. Both act on the account's own rows only.
 
-Not built yet (see the design's order): reading notes from Notes, sending cards to GetFlashed. In the preview, notes are
-seeded and cards are kept in Blank's own database.
+**Notes.** New topic's first choice is his notes (his look, 17 December): he writes one in Blank, a title and a page
+with one point per line, a line starting with `#` a heading (not a point, but what a round with hints shows), and it is
+kept under the subject as a note source; or he picks one he wrote. Either is then used as any note is: the whole note or
+the sections he picks. Templates are no longer offered; stars already made from one keep working.
+
+Not built yet (see the design's order): reading notes from Notes, sending cards to GetFlashed. In the preview, the
+sample's notes are seeded and cards are kept in Blank's own database.

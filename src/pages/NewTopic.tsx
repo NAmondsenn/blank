@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { api, errorText } from '../lib/api'
 import { query } from '../lib/router'
-import { NO_SUBJECTS, readableColour } from '../lib/sky'
+import { readableColour } from '../lib/sky'
 import { starName } from '../lib/topic'
 import type { SourceListItem, Subject } from '../lib/types'
 import { FactsPicker } from './newtopic/FactsPicker'
@@ -12,13 +12,13 @@ import { NameIt } from './newtopic/NameIt'
 import { NotePicker } from './newtopic/NotePicker'
 import { PdfPicker } from './newtopic/PdfPicker'
 import { Step } from './newtopic/Step'
-import { TemplatePicker } from './newtopic/TemplatePicker'
 import './newtopic.css'
 
-// A new star (/new): its constellation, what it recalls (a note or its sections, lecture slides from a PDF, a template of
-// prompts, or the subject's key facts), its points, and its name. "Add the star" places it and opens the sky on it, the
-// new dust cloud picked with "Light it" ready. A subject Tidal removed takes no new stars (ruling R17), so it is never
-// offered. PDFs and templates can be removed here when no star is made from them (ruling R16).
+// A new topic (/new): its subject, what it recalls (his notes: one he writes here or one he wrote, whole or the sections
+// he picks; lecture slides from a PDF; or the subject's key facts), its points, and its name. "Add the topic" places its
+// star and opens the sky on it, the new dust cloud picked with "Light it" ready. Plain words wherever he chooses or fills
+// something in (his look, 17 December): a subject, a topic. A subject Tidal removed takes no new topics (ruling R17), so
+// it is never offered. PDFs can be removed here when no topic is made from them (ruling R16).
 
 export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string }) {
   const [subjects, setSubjects] = useState<Subject[] | null>(null)
@@ -40,7 +40,7 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
   }, [])
   useEffect(() => { void reload() }, [reload])
 
-  // Only a subject still in Tidal takes a new star; with just one, it is picked already.
+  // Only a subject still in Tidal takes a new topic; with just one, it is picked already.
   const open = useMemo(() => (subjects ?? []).filter(s => !s.gone), [subjects])
   const subject = open.find(s => s.id === subjectId) ?? (open.length === 1 && subjectId == null ? open[0] : null)
   const mine = subject ? sources.filter(s => s.subjectId === subject.id) : []
@@ -61,15 +61,15 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
   } else if (!open.length) {
     body = (
       <div className="nt-alone">
-        <h2>No constellations yet</h2>
-        <p>{NO_SUBJECTS} Then come back to add its first star.</p>
+        <h2>No subjects yet</h2>
+        <p>Add a subject in Tidal first. Then come back to add its first topic.</p>
         {tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}
       </div>
     )
   } else {
     body = (
       <>
-        <Step n={1} title="Its constellation" done={!!subject} focus={moved}
+        <Step n={1} title="Subject" done={!!subject} focus={moved}
           summary={subject && <SubjectName subject={subject} />}
           onChange={open.length > 1 ? () => chooseSubject(null) : undefined}>
           <div className="nt-subjects">
@@ -98,11 +98,10 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
         )}
 
         {subject && kind && (
-          <Step key={kind} n={3} title={kind === 'pdf' ? 'Pick the slides' : kind === 'note' ? 'Pick the note' : kind === 'template' ? 'Your template' : 'Key facts'}
+          <Step key={kind} n={3} title={kind === 'pdf' ? 'Pick the slides' : kind === 'note' ? 'Your note' : 'Key facts'}
             done={!!draft} focus={moved} summary={draft?.from} onChange={() => step(() => setDraft(null))}>
-            {kind === 'note' && <NotePicker subject={subject} notes={mine.filter(s => s.kind === 'note')} onPick={pick} onKind={chooseKind} />}
+            {kind === 'note' && <NotePicker subject={subject} notes={mine.filter(s => s.kind === 'note')} onChanged={reload} onPick={pick} />}
             {kind === 'pdf' && <PdfPicker subject={subject} pdfs={mine.filter(s => s.kind === 'pdf')} onChanged={reload} onPick={pick} />}
-            {kind === 'template' && <TemplatePicker subject={subject} templates={mine.filter(s => s.kind === 'template')} onChanged={reload} onPick={pick} />}
             {kind === 'keyfacts' && <FactsPicker subject={subject} onPick={pick} onKind={chooseKind} />}
           </Step>
         )}
@@ -119,8 +118,8 @@ export function NewTopic({ path, tidalUrl }: { path: string; tidalUrl: string })
   return (
     <main className="nt" style={subject ? ({ '--c': subject.colour } as CSSProperties) : undefined}>
       <header className="nt-head">
-        <h1>A new star</h1>
-        <p>Every topic is a star. Pick what it recalls and it takes its place in its constellation, waiting to be lit.</p>
+        <h1>New topic</h1>
+        <p>Pick a subject and what to revise from. The topic then shows in your sky as a star, ready for its first test.</p>
       </header>
       {body}
     </main>

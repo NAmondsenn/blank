@@ -304,6 +304,22 @@ route('GET', '/api/sources', async (req, res, { account }) => {
 
 route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 200, sourceOut(own('sources', params.id, account.id))))
 
+// A note's lines (ruling R30, his look of 17 December: he writes notes in Blank): at most NOTE_LINES, each a heading, a
+// paragraph or a point of at most NOTE_LINE characters, kept with only its words, level or depth and key fact mark. Text
+// only: a note made here never holds a picture.
+const NOTE_LINES = 2000
+const NOTE_LINE = 4000
+const NOTE_TYPES = new Set(['heading', 'para', 'bullet'])
+const inRange = (v, low, high, fallback) => (Number.isInteger(v) && v >= low && v <= high ? v : fallback)
+function noteBlock(b) {
+  if (!NOTE_TYPES.has(b.type) || typeof b.text !== 'string') throw new HttpError(400, 'That note could not be read.')
+  if (b.text.length > NOTE_LINE) throw new HttpError(400, `A line in a note can be up to ${fmt(NOTE_LINE)} characters.`)
+  const out = b.type === 'heading' ? { type: b.type, level: inRange(b.level, 1, 6, 1), text: b.text }
+    : b.type === 'bullet' ? { type: b.type, depth: inRange(b.depth, 0, 6, 0), text: b.text }
+      : { type: b.type, text: b.text }
+  return b.keyFact === true ? { ...out, keyFact: true } : out
+}
+
 // A PDF source names one of the account's own uploads, so its pages can be served to the account that made it.
 function checkSourceContent(kind, content, accountId) {
   if (!content || typeof content !== 'object') throw new HttpError(400, 'The source has no content.')
@@ -317,6 +333,8 @@ function checkSourceContent(kind, content, accountId) {
     if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Those slides could not be read.')
   } else if (kind === 'note') {
     if (!Array.isArray(content.blocks) || !content.blocks.every(isObject)) throw new HttpError(400, 'That note could not be read.')
+    if (content.blocks.length > NOTE_LINES) throw new HttpError(400, `A note can hold up to ${fmt(NOTE_LINES)} lines.`)
+    return { blocks: content.blocks.map(noteBlock) }
   } else throw new HttpError(400, 'That kind of source is unknown.')
   return content
 }
@@ -329,7 +347,7 @@ route('POST', '/api/sources', async (req, res, { account }) => {
   const title = str(b.title)
   const cap = capFor(account, 500, 50)
   if (db.get('select count(*) as n from sources where account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs, notes and templates. Remove one to make room.`)
+    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs and notes. Remove one to make room.`)
   }
   const text = JSON.stringify(content)
   roomForRows(account, ROW_BYTES + bytesOf(title, text))
@@ -357,7 +375,7 @@ const SOURCE_WORD = { pdf: 'PDF', note: 'note', template: 'template' }
 route('DELETE', '/api/sources/:id', (req, res, { account, params }) => {
   const s = own('sources', params.id, account.id)
   const stars = db.get('select count(*) as n from topics where source_id = ? and account_id = ?', s.id, account.id).n
-  if (stars) throw new HttpError(409, `This ${SOURCE_WORD[s.kind] ?? 'source'} is used by ${stars} ${stars === 1 ? 'star' : 'stars'}.`)
+  if (stars) throw new HttpError(409, `This ${SOURCE_WORD[s.kind] ?? 'source'} is used by ${stars} ${stars === 1 ? 'topic' : 'topics'}.`)
   const file = s.kind === 'pdf' ? JSON.parse(s.content).file : null
   db.run('delete from sources where id = ? and account_id = ?', s.id, account.id)
   if (typeof file === 'string') storage.removeUnused(account.id, [file])
@@ -521,7 +539,7 @@ route('POST', '/api/topics', async (req, res, { account }) => {
   const points = checkPoints(b.points)
   const cap = capFor(account, 1000, 100)
   if (db.get('select count(*) as n from topics where account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} stars. Delete one to make room.`)
+    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} topics. Delete one to make room.`)
   }
   const [selection, pointsText] = [JSON.stringify(b.selection ?? null), JSON.stringify(points)]
   roomForRows(account, ROW_BYTES + bytesOf(name, selection, pointsText))
@@ -611,7 +629,7 @@ route('POST', '/api/sittings', async (req, res, { account }) => {
   const t = own('topics', b.topicId, account.id)
   const cap = capFor(account, Infinity, SAMPLE_SITTINGS)
   if (cap < Infinity && db.get('select count(*) as n from sittings where account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} sittings. Delete a star to make room.`)
+    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} sittings. Delete a topic to make room.`)
   }
   roomForRows(account, ROW_BYTES)
   const at = now()
@@ -658,7 +676,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   }
   const cap = capFor(account, Infinity, SAMPLE_ROUNDS)
   if (cap < Infinity && db.get('select count(*) as n from rounds r join sittings x on x.id = r.sitting_id where x.account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} rounds. Delete a star to make room.`)
+    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} rounds. Delete a topic to make room.`)
   }
   const pointIds = new Set(JSON.parse(t.points).map(p => p.id))
   const kind = ['full', 'missed', 'hints'].includes(b.kind) ? b.kind : null

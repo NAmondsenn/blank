@@ -47,10 +47,10 @@ function setup(t, options = {}) {
   return { dir, filesDir, disk, storage, write }
 }
 
-const MAKE_ROOM = 'Remove a PDF or a star with photos to make room.'
+const MAKE_ROOM = 'Remove a PDF or a topic with photos to make room.'
 const ROOM = `There isn't room for this in your 100 bytes for files. ${MAKE_ROOM}`
 // A sample's room holds its rows as well as its files, and a note can't be removed.
-const SAMPLE_FULL = size => `There isn't room for this in the sample's ${size}. Remove a star, a PDF or a template to make room.`
+const SAMPLE_FULL = size => `There isn't room for this in the sample's ${size}. Remove a topic or a PDF to make room.`
 const SHORT = "The server is short of space, so new files can't be added right now."
 const OTHER = { id: 4, sample: 0, tidal_id: '0b7c6d5e-4f3a-4b2c-9d1e-0f1a2b3c4d5e' }
 
@@ -329,7 +329,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
     assert.equal(round.status, 201)
   }
 
-  assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${source}`)).json, { error: 'This PDF is used by 2 stars.' })
+  assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${source}`)).json, { error: 'This PDF is used by 2 topics.' })
   // Another account can remove nothing of these, and a page on another site can't remove anything.
   const stranger = await sampleSignIn(blank)
   assert.equal((await api(blank, stranger, 'DELETE', `/topics/${one}`)).status, 404)
@@ -343,7 +343,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
   assert.ok(files().includes(shared), 'a photo another star still uses stays')
   const left = await api(blank, cookie, 'DELETE', `/sources/${source}`)
   assert.equal(left.status, 409)
-  assert.deepEqual(left.json, { error: 'This PDF is used by 1 star.' })
+  assert.deepEqual(left.json, { error: 'This PDF is used by 1 topic.' })
   assert.equal((await api(blank, cookie, 'DELETE', `/topics/${two}`)).status, 200)
   assert.ok(!files().includes(shared))
   assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${source}`)).json, { ok: true })
@@ -354,7 +354,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
 
   // A note or a template says what it is.
   const note = (await api(blank, cookie, 'GET', '/sources')).json.sources.find(s => s.title === 'Week 6: Shortest paths')
-  assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 stars.' })
+  assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 topics.' })
 })
 
 /* ---------- Room for rows (ruling R30) ---------- */
@@ -390,14 +390,14 @@ test("a sample's 101st star is refused with a sentence, as are its 51st PDF, not
   assert.equal(hundredth.status, 201)
   const topic = await star('One too many')
   assert.equal(topic.status, 507)
-  assert.deepEqual(topic.json, { error: 'The sample can have up to 100 stars. Delete one to make room.' })
+  assert.deepEqual(topic.json, { error: 'The sample can have up to 100 topics. Delete one to make room.' })
 
   fill(db, 49 - count('sources'), FILLER_SOURCE, me, subjectId)
   const note = () => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Notes', content: { blocks: [] } })
   assert.equal((await note()).status, 201)
   const source = await note()
   assert.equal(source.status, 507)
-  assert.deepEqual(source.json, { error: 'The sample can keep up to 50 PDFs, notes and templates. Remove one to make room.' })
+  assert.deepEqual(source.json, { error: 'The sample can keep up to 50 PDFs and notes. Remove one to make room.' })
 
   const sitting = (await api(blank, cookie, 'POST', '/sittings', { topicId: hundredth.json.id })).json.id
   fill(db, 199, `insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 0, 'hints', 'typed', '{}', 0, 1, 1)`, sitting)
@@ -436,14 +436,14 @@ test("a sample's 1,001st sitting and 5,001st round are refused with their senten
   const round = () => api(blank, cookie, 'POST', `/sittings/${open}/rounds`, { kind: 'full', mode: 'typed', results: { a: 1 } })
   assert.equal((await round()).status, 201)
   const over = await round()
-  assert.deepEqual([over.status, over.json], [507, { error: 'The sample can keep up to 5,000 rounds. Delete a star to make room.' }])
+  assert.deepEqual([over.status, over.json], [507, { error: 'The sample can keep up to 5,000 rounds. Delete a topic to make room.' }])
   assert.equal(rounds(), 5000, 'a refused round saves nothing')
 
   // Its 1,000th sitting starts and its 1,001st is refused.
   fill(db, 999 - sittings(), FILLER_SITTING, me, topicId)
   assert.equal((await start()).status, 201)
   const refused = await start()
-  assert.deepEqual([refused.status, refused.json], [507, { error: 'The sample can keep up to 1,000 sittings. Delete a star to make room.' }])
+  assert.deepEqual([refused.status, refused.json], [507, { error: 'The sample can keep up to 1,000 sittings. Delete a topic to make room.' }])
   assert.equal(sittings(), 1000, 'a refused start makes nothing')
 })
 
@@ -492,8 +492,8 @@ test('everyone but the admin keeps to the caps: 1,000 stars, 500 PDFs, notes and
     assert.equal((await card()).status, 201)
     const [s, n, c] = [await star(), await note(), await card()]
     if (capped) {
-      assert.deepEqual([s.status, s.json], [507, { error: 'You can have up to 1,000 stars. Delete one to make room.' }])
-      assert.deepEqual([n.status, n.json], [507, { error: 'You can keep up to 500 PDFs, notes and templates. Remove one to make room.' }])
+      assert.deepEqual([s.status, s.json], [507, { error: 'You can have up to 1,000 topics. Delete one to make room.' }])
+      assert.deepEqual([n.status, n.json], [507, { error: 'You can keep up to 500 PDFs and notes. Remove one to make room.' }])
       assert.deepEqual([c.status, c.json], [507, { error: 'Blank can keep up to 5,000 cards for you, and these would go past that.' }])
     } else {
       assert.deepEqual([s.status, n.status, c.status], [201, 201, 201], 'the admin has no caps')
@@ -532,7 +532,9 @@ test("a sample's rows count against its 25 MB together with its files", async t 
   t.after(() => blank.stop())
   const cookie = await sampleSignIn(blank)
   const subjectId = (await api(blank, cookie, 'GET', '/home')).json.subjects[0].id
-  const note = bytes => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Big', content: { blocks: [{ type: 'text', text: 'x'.repeat(bytes) }] } })
+  // A note of `bytes` characters, in lines of at most 4,000 (a note's own cap).
+  const lines = bytes => Array.from({ length: Math.ceil(bytes / 4000) }, (_, i) => ({ type: 'para', text: 'x'.repeat(Math.min(4000, bytes - i * 4000)) }))
+  const note = bytes => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Big', content: { blocks: lines(bytes) } })
   // The seeded sky is well under 100 kB, so one 100 kB note fits and another 200 kB does not.
   assert.equal((await note(100_000)).status, 201)
   const big = await note(200_000)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, errorText } from '../../lib/api'
 import { useStudyClock } from '../../lib/clock'
 import { navigate } from '../../lib/router'
+import { hintsFor } from '../../lib/points'
 import { draftKey, missedIn, owesPing, presentOnStep, roundInProgress, roundKey as roundKeyOf, shouldPing, sittingKeys } from '../../lib/sitting'
 import type { PingState, RoundInProgress } from '../../lib/sitting'
 import { useWakeLock } from '../../lib/wake-lock'
@@ -45,7 +46,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const FINAL: Record<number, string> = {
   401: "You've been signed out.",
   403: 'Your account is waiting for approval.',
-  404: 'This star was deleted on another screen.',
+  404: 'This topic was deleted on another screen.',
 }
 const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0)
 /** A finish that trying again won't help: one of the above, or a 400, which says in the server's words what was wrong. */
@@ -85,6 +86,9 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const { data, id, account } = setup
   const { topic, subject } = data
   const allIds = useMemo(() => topic.points.map(p => p.id), [topic.points])
+  // The headings a round with hints shows: none that only repeat the topic's name, so there may be none at all, and then
+  // a round with hints is not offered.
+  const hints = useMemo(() => hintsFor(topic.points, topic.name), [topic.points, topic.name])
   const roundKey = roundKeyOf(account, id)
   const skyHref = `/sky?subject=${subject.id}&star=${topic.id}`
 
@@ -299,7 +303,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
 
   return {
     data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, saving, ending, end, clock, skyHref,
-    setKind, setMode, setMarks, setTarget, setPhoto, write,
+    hasHints: hints.length > 0, setKind, setMode, setMarks, setTarget, setPhoto, write,
     blank: () => setPhase('blanking'),
     written: () => go('write'),
     markIt: () => go('mark'),

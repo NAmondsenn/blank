@@ -28,15 +28,17 @@ export function Writing({ s }: { s: Sitting }) {
 function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
   const { data, kind, ids, mode } = s
   const points = useMemo(() => data.topic.points.filter(p => ids.includes(p.id)), [data.topic.points, ids])
-  const hints = kind === 'hints' || kind === 'missed' ? hintsFor(points) : []
+  // Never a heading that only repeats the topic's name (hintsFor), so a round on the missed points may have none to show.
+  const hints = kind === 'hints' || kind === 'missed' ? hintsFor(points, data.topic.name) : []
+  const missed = ids.length === 1 ? '1 missed point' : `${ids.length} missed points`
   // Room below the page for the keyboard, so the last line can always be scrolled clear of it and the dock.
   return (
     <main className="sit-main sit-write" style={{ '--kb': `${keyboard}px` } as CSSProperties}>
       <SkyStar s={s} />
-      {hints.length > 0 && (
+      {(hints.length > 0 || kind === 'missed') && (
         <div className="sit-hints">
-          <p className="sit-hints-say">{kind === 'missed' ? `${ids.length === 1 ? '1 missed point' : `${ids.length} missed points`}, from` : 'Hints'}</p>
-          <ul>{hints.map(h => <li key={h}>{h}</li>)}</ul>
+          <p className="sit-hints-say">{kind === 'missed' ? (hints.length ? `${missed}, from` : missed) : 'Hints'}</p>
+          {hints.length > 0 && <ul>{hints.map(h => <li key={h}>{h}</li>)}</ul>}
         </div>
       )}
       {mode === 'typed' ? <Sheet s={s} /> : <Paper s={s} />}

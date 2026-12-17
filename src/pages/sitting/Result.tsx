@@ -7,8 +7,8 @@ import { LitStar, Switch } from './Controls'
 import type { Sitting } from './useSitting'
 
 // Step 5, the round's result: the score (in the colour of the stage a full round at it leaves the star in), what it
-// means, how far to the go until target, the rounds so far, and the next steps: go again, with hints, on the missed
-// points, through the material first if he likes, or finish. Once the target is reached, finishing comes first. The
+// means, how far to the go until target, the rounds so far, and the next steps: go again, with hints (when there are
+// any), on the missed points, through the material first if he likes, or finish. Once the target is reached, finishing comes first. The
 // points still missed can go to GetFlashed.
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -61,7 +61,7 @@ export function ResultStep({ s, sent, onSent }: { s: Sitting; sent: string | nul
           : <button type="button" className="pill sit-next-go" onClick={() => again('full')}>Go again</button>}
         <div className="sit-next-more">
           {done && <button type="button" className="pill-glass" onClick={() => again('full')}>Go again</button>}
-          <button type="button" className="pill-glass" onClick={() => again('hints')}>Go again with hints</button>
+          {s.hasHints && <button type="button" className="pill-glass" onClick={() => again('hints')}>Go again with hints</button>}
           {missed.length > 0 && <button type="button" className="pill-glass" onClick={() => again('missed')}>Go again on the {missed.length} missed</button>}
         </div>
         <Switch label="Look at it again first" on={look} onChange={setLook} />

@@ -1,4 +1,4 @@
-// The last step: the star's name, its points tidied if wanted, and adding it.
+// The last step: the topic's name, its points tidied if wanted, and adding it.
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
@@ -54,7 +54,7 @@ export function NameIt({ subject, draft, onDraft }: { subject: Subject; draft: D
       {error && <p className="nt-error" role="alert">{error}</p>}
       {!tidying && (
         <div className="nt-go nt-add-star">
-          <button type="button" className="pill" disabled={busy || !draft.name.trim() || !count || !!tooMany} onClick={() => void add()}>Add the star</button>
+          <button type="button" className="pill" disabled={busy || !draft.name.trim() || !count || !!tooMany} onClick={() => void add()}>Add the topic</button>
         </div>
       )}
     </div>

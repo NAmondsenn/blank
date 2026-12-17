@@ -247,6 +247,45 @@ test('a template becomes a topic, and rounds are checked and scored', async () =
   assert.deepEqual(full.body.topic.sittings[0].rounds.map(x => x.kind), ['full', 'missed', 'hints'])
 })
 
+test('a note written in Blank is kept under its subject, line for line, and becomes a topic like any note', async () => {
+  const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
+  const blocks = [
+    { type: 'heading', level: 1, text: 'Stored XSS' },
+    { type: 'bullet', depth: 0, text: 'The script is saved on the server.' },
+    // Anything but a line's own words, level or depth is not kept.
+    { type: 'bullet', depth: 0, text: 'It runs for every visitor.', onclick: 'alert(1)' },
+  ]
+  const note = await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'Cross-site scripting', content: { blocks, extra: 1 } })
+  assert.equal(note.status, 201)
+  assert.deepEqual([note.body.kind, note.body.subjectId, note.body.title, note.body.meta], ['note', subjectId, 'Cross-site scripting', { blocks: 3 }])
+  assert.deepEqual(note.body.content, { blocks: [blocks[0], blocks[1], { type: 'bullet', depth: 0, text: 'It runs for every visitor.' }] })
+  const listed = (await call('GET', '/api/sources')).body.sources.find(s => s.id === note.body.id)
+  assert.deepEqual([listed.kind, listed.subjectId, listed.meta], ['note', subjectId, { blocks: 3 }])
+  const points = [{ id: 'b1', text: 'The script is saved on the server.', heading: 'Stored XSS' }, { id: 'b2', text: 'It runs for every visitor.', heading: 'Stored XSS' }]
+  const topic = await call('POST', '/api/topics', { subjectId, sourceId: note.body.id, name: 'Cross-site scripting', selection: { note: note.body.id, headings: null }, points })
+  assert.equal(topic.status, 201)
+  const full = (await call('GET', `/api/topics/${topic.body.id}`)).body
+  assert.equal(full.topic.sourceKind, 'note')
+  assert.deepEqual(full.source.content.blocks.map(b => b.text), ['Stored XSS', 'The script is saved on the server.', 'It runs for every visitor.'])
+  assert.equal((await call('DELETE', `/api/topics/${topic.body.id}`)).status, 200)
+  assert.equal((await call('DELETE', `/api/sources/${note.body.id}`)).status, 200)
+})
+
+test('a note keeps to its caps, 2,000 lines of up to 4,000 characters and text only, each refusal a sentence', async () => {
+  const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
+  const post = blocks => call('POST', '/api/sources', { subjectId, kind: 'note', title: 'Capped', content: { blocks } })
+  const line = text => ({ type: 'bullet', depth: 0, text })
+  assert.deepEqual(await post(Array.from({ length: 2001 }, () => line('A point'))), { status: 400, body: { error: 'A note can hold up to 2,000 lines.' } })
+  assert.deepEqual(await post([line('x'.repeat(4001))]), { status: 400, body: { error: 'A line in a note can be up to 4,000 characters.' } })
+  for (const block of [{ type: 'image', src: '/files/x.jpg' }, { type: 'text', text: 'A' }, { type: 'bullet', text: 7 }, { type: 'heading' }]) {
+    assert.deepEqual(await post([block]), { status: 400, body: { error: 'That note could not be read.' } }, JSON.stringify(block))
+  }
+  const most = await post([...Array.from({ length: 1999 }, () => line('A point')), line('x'.repeat(4000))])
+  assert.equal(most.status, 201)
+  assert.equal(most.body.meta.blocks, 2000)
+  assert.equal((await call('DELETE', `/api/sources/${most.body.id}`)).status, 200)
+})
+
 test("a star's source must be one of its own subject's", async () => {
   const [mine, another] = (await call('GET', '/api/home')).body.subjects
   const source = await call('POST', '/api/sources', { subjectId: mine.id, kind: 'template', title: 'Elsewhere', content: { prompts: [{ prompt: 'P', answer: 'An answer.' }] } })

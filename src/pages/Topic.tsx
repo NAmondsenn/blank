@@ -44,7 +44,7 @@ export function TopicPage({ id }: { id: number }) {
   if (gone) {
     return (
       <main className="topic topic-alone">
-        <h1>This star isn't in your sky</h1>
+        <h1>This topic isn't in your sky</h1>
         <p>It may have been deleted, or the link is wrong.</p>
         <Link className="pill" to="/sky">Open your sky</Link>
       </main>
@@ -55,7 +55,7 @@ export function TopicPage({ id }: { id: number }) {
       <main className="topic topic-alone" aria-busy={!error}>
         {error ? (
           <>
-            <h1>The star didn't open</h1>
+            <h1>The topic didn't open</h1>
             <p role="alert">{error}</p>
             <button type="button" className="pill-glass" onClick={load}>Try again</button>
           </>
@@ -112,7 +112,7 @@ function TopicView({ data, onChange, onReload, reloadError }: {
       <Points topic={topic} onSaved={t => { onChange({ ...data, topic: { ...topic, ...t } }); onReload() }} />
       {reloadError && (
         <div className="topic-stale" role="alert">
-          <p>The star didn't refresh. {reloadError}</p>
+          <p>The topic didn't refresh. {reloadError}</p>
           <button type="button" className="pill-glass topic-small" onClick={onReload}>Try again</button>
         </div>
       )}
@@ -166,7 +166,7 @@ function Name({ topic, onRenamed }: { topic: TopicFull; onRenamed: (t: TopicFull
     return (
       <div className="topic-name" data-long={topic.name.length > 40 || undefined}>
         <h1 id="topic-name">{topic.name}</h1>
-        <button ref={renameRef} type="button" className="topic-icon" aria-label="Rename this star" title="Rename" onClick={() => { setValue(topic.name); setEditing(true) }}>
+        <button ref={renameRef} type="button" className="topic-icon" aria-label="Rename this topic" title="Rename" onClick={() => { setValue(topic.name); setEditing(true) }}>
           <PenLine size={18} aria-hidden="true" />
         </button>
       </div>
@@ -383,8 +383,8 @@ function PointList({ points }: { points: Point[] }) {
 
 // ---------- deleting ----------
 
-/** Deleting the star, after asking: its sittings and history go with it. Refused, the reason takes the question's place
- * and "Close" the keyboard's focus, as removing a PDF or a template does on a new star. */
+/** Deleting the topic, after asking: its sittings and history go with it. Refused, the reason takes the question's place
+ * and "Close" the keyboard's focus, as removing a PDF does on a new topic. */
 function Delete({ topic }: { topic: TopicFull }) {
   const { asking, busy, error, ask, keep, run, askRef, keepRef } = useAskFirst()
   const remove = () => run(async () => {
@@ -396,7 +396,7 @@ function Delete({ topic }: { topic: TopicFull }) {
     return (
       <div className="topic-delete">
         <button ref={askRef} type="button" className="topic-danger" onClick={ask}>
-          <Trash2 size={17} aria-hidden="true" />Delete this star
+          <Trash2 size={17} aria-hidden="true" />Delete this topic
         </button>
       </div>
     )
