@@ -169,6 +169,9 @@ function sourceOut(s, full = true) {
 const fmt = n => n.toLocaleString('en-GB')
 const capFor = (account, user, sample) => (account.admin ? Infinity : account.sample ? sample : user)
 const ROUNDS_MAX = 200
+// A sample's sittings and rounds, by count (ruling R35); other accounts have no cap on either.
+const SAMPLE_SITTINGS = 1000
+const SAMPLE_ROUNDS = 5000
 const POINTS_MAX = 2000
 const CARDS_AT_ONCE = 200
 const bytesOf = (...texts) => texts.reduce((n, t) => n + Buffer.byteLength(t), 0)
@@ -600,11 +603,16 @@ const goUntilOf = v => {
 // A new sitting, with its go until target (`target`: 1 to 100, or 0 or left out for none; anything else is a 400 and
 // starts nothing). It never waits for Tidal: `tidal` is 'pending' while its timer is settled with Tidal in the
 // background (tidal-sync.mjs), or 'off' when it can't count in Tidal (a sample account, a subject that isn't Tidal's).
-// Its start is its first activity. A sample's sittings take room as its other rows do (a 507 with a sentence once full).
+// Its start is its first activity. A sample's sittings take room as its other rows do (a 507 with a sentence once full),
+// and a sample keeps up to 1,000 of them; a start refused either way makes nothing.
 route('POST', '/api/sittings', async (req, res, { account }) => {
   const b = await readJson(req)
   const target = b.target === undefined ? null : goUntilOf(b.target)
   const t = own('topics', b.topicId, account.id)
+  const cap = capFor(account, Infinity, SAMPLE_SITTINGS)
+  if (cap < Infinity && db.get('select count(*) as n from sittings where account_id = ?', account.id).n >= cap) {
+    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} sittings. Delete a star to make room.`)
+  }
   roomForRows(account, ROW_BYTES)
   const at = now()
   const id = Number(db.run('insert into sittings (account_id, topic_id, started, target, active_at) values (?, ?, ?, ?, ?)',
@@ -629,6 +637,7 @@ route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }
 
 // A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.
 // The sitting and its star are looked up again once the body has arrived: the star may have been deleted meanwhile (a 404).
+// A sitting keeps up to 200 rounds, and a sample up to 5,000 in all (a 507 with a sentence; the admin has no cap).
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
   const held = own('sittings', params.id, account.id)
   const b = await readJson(req)
@@ -638,6 +647,10 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   if (s.ended != null) throw new HttpError(409, 'This sitting has already ended.')
   if (!account.admin && db.get('select count(*) as n from rounds where sitting_id = ?', s.id).n >= ROUNDS_MAX) {
     throw new HttpError(507, `A sitting can have up to ${ROUNDS_MAX} rounds. Finish this one and start another.`)
+  }
+  const cap = capFor(account, Infinity, SAMPLE_ROUNDS)
+  if (cap < Infinity && db.get('select count(*) as n from rounds r join sittings x on x.id = r.sitting_id where x.account_id = ?', account.id).n >= cap) {
+    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} rounds. Delete a star to make room.`)
   }
   const pointIds = new Set(JSON.parse(t.points).map(p => p.id))
   const kind = ['full', 'missed', 'hints'].includes(b.kind) ? b.kind : null

@@ -126,9 +126,10 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     finish, so its Done stops it, when no other sitting on the subject has been in use since it began: the owner is
     finished, deleted, or has sent nothing since (Back, then another star of the subject). While the PC is in use on the
     subject, the phone's Done leaves the timer to it. The mirror of that: the owner's Done, while another open sitting
-    on the subject has been in use since someone was last at the owner (heard from no more than two minutes before it,
-    as pages are heard from about once a minute), hands that sitting the timer instead of stopping it, and that
-    sitting's Done stops it. So the phone's time still counts after the PC's Done.
+    on the subject has been in use since the owner began and since someone was last at the owner (heard from no more
+    than two minutes before that, as pages are heard from about once a minute), hands that sitting the timer instead of
+    stopping it, and that sitting's Done stops it. So the phone's time still counts after the PC's Done, while a sitting
+    left by Back before the owner began is never handed the timer.
   - `POST /api/sittings/:id/activity` takes `{ seconds, target }`, each optional: the page's clock in whole seconds
     (kept to 12 hours) and its go until target, a whole percentage from 1 to 100 or 0 for none. Anything else (null,
     true, "60", 2.5, 101) is a 400 and changes nothing. It answers `{ ok: true, tidal }`, `tidal` being `'pending'`
@@ -154,7 +155,7 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     starts nothing once the sitting has finished and stops a timer it started too late itself. Finishing again gives the
     same answer and changes nothing, but tries a stop owed on its subject again. A stop that failed is owed on the
     account's subject, kept apart from the sitting: the hourly sweep tries it again (the guarded stop, or the timer
-    handed to a sitting on the subject in use since) for a day, then gives it up.
+    handed to a sitting on the subject heard from since the stop became owed) for a day, then gives it up.
   - `DELETE /api/topics/:id` takes the star's sittings with it, so first it makes the guarded stop for any of them that
     owns the timer (an open one that counted takes it over first, as a finish would; the star's own sittings never
     count as in use). The delete waits for that, each call to Tidal within two seconds, and goes ahead whatever Tidal
@@ -193,7 +194,8 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   `/api` but signing out and uploads, which have their own check) while the disk has less than `BLANK_MIN_FREE_BYTES`
   free: 507, "The server is short of space, so changes can't be saved right now.". Each account keeps at most 1,000
   stars, 500 sources (PDFs, notes and templates) and 5,000 cards (a sample 100, 50 and 200), and a sitting has at most
-  200 rounds; past one, 507 with a sentence saying what to remove. A star has at most 2,000 points and a send at most
+  200 rounds; a sample also keeps at most 1,000 sittings and 5,000 rounds (ruling R35), and a start refused makes
+  nothing; past one, 507 with a sentence saying what to remove. A star has at most 2,000 points and a send at most
   200 cards (400, each with its sentence); the page stops at both before it sends. A star's point count and a source's
   item count are kept in their rows (`point_count`, `item_count`, filled in for older rows at start), so lists never read
   whole contents.

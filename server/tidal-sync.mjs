@@ -19,9 +19,9 @@
 // still owed, and the hourly sweep tries it again for a day (as does a finish again on the subject). A sitting that
 // counted in Tidal without owning the timer (it carried on one another sitting started) takes it over at its finish when
 // no other sitting on the subject has been in use since it began; the mirror of that, the owner hands the timer to
-// another sitting on the subject in use since someone was last at the owner (a second device) instead of stopping it,
-// and that sitting's finish stops it. So a timer Blank started never runs on after the last sitting on it is done, nor
-// stops under one still in use.
+// another sitting on the subject in use with it (a second device: heard from since the owner began, and no more than two
+// minutes before someone was last at the owner, or later) instead of stopping it, and that sitting's finish stops it. So
+// a timer Blank started never runs on after the last sitting on it is done, nor stops under one still in use.
 // What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs, not paused, on the
 // sitting's subject. At most once a minute Blank passes activity on while it counts, and only looks while it is off.
 //
@@ -40,8 +40,11 @@ export const ACTIVITY_EVERY_MS = 60_000
 export const OWED_FOR_MS = 24 * 60 * 60_000
 /**
  * Pages are heard from at most once a minute while someone is at a sitting, so of two sittings in use together either
- * may last have been heard from a minute or so before the other. One heard from within two minutes before a moment counts
- * as in use since then.
+ * may last have been heard from a minute or so before the other. So at the owner's own stop (its Done, the sweep's finish
+ * of it, or its star's delete), another sitting heard from within two minutes before someone was last at the owner counts
+ * as in use with it, if it has been heard from since the owner began as well (stopOwned). That moment is the only one
+ * with slack: a stop owed and tried again hands the timer only to a sitting heard from since (retryOwed), as one in use at
+ * the stop itself was handed it then.
  */
 export const IN_USE_SLACK_MS = 2 * 60_000
 
@@ -366,16 +369,17 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
       on conflict (account_id, subject) do update set since = excluded.since`, accountId, subject, now())
 
   /**
-   * The account's open sitting on Tidal subject `subject` that someone has been at since `since` (heard from at most
-   * IN_USE_SLACK_MS before it, or later), the latest such, leaving out the sittings of topic `except` (a star being
-   * deleted): a second device still in use, which a timer Blank started is handed to rather than stopped under.
+   * The account's open sitting on Tidal subject `subject` heard from after `after` (its last activity, or its start if it
+   * has none), the latest such, leaving out the sittings of topic `except` (a star being deleted): a second device still
+   * in use, which a timer Blank started is handed to rather than stopped under. The slack for pings a minute apart is the
+   * caller's to allow: the owner's own stop allows it (stopOwned), a stop owed tried again does not (retryOwed).
    */
-  const inUseOn = (accountId, subject, since, except = 0) => db.get(`select x.id, x.started from sittings x
+  const inUseOn = (accountId, subject, after, except = 0) => db.get(`select x.id, x.started from sittings x
     join topics t on t.id = x.topic_id and t.account_id = x.account_id
     join subjects j on j.id = t.subject_id and j.account_id = t.account_id
     where x.account_id = ? and x.ended is null and x.topic_id != ? and j.tidal_id = ? and j.gone = 0
       and coalesce(x.active_at, x.started) > ?
-    order by coalesce(x.active_at, x.started) desc, x.id desc limit 1`, accountId, except, subject, since - IN_USE_SLACK_MS)
+    order by coalesce(x.active_at, x.started) desc, x.id desc limit 1`, accountId, except, subject, after)
 
   /** Gives the timer to sitting `to` (from inUseOn), whose own finish then makes the guarded stop. Whether it took it. */
   const handTo = (to, accountId) =>
@@ -424,29 +428,35 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     if (owned && !isOpen(sittingId, accountId, started)) await stopOwned(sittingId, accountId, started)
   }
 
-  /** The sitting's word while it goes on. */
-  function labelOf(sittingId, accountId) {
-    const row = sittingOf(sittingId, accountId)
+  /** The sitting's word while it goes on (named by its number and start). */
+  function labelOf(sittingId, accountId, started) {
+    const row = sameSitting(sittingId, accountId, started)
     return row && row.ended === null && (row.tidal === 'pending' || row.tidal === 'counting') ? row.tidal : 'off'
   }
 
   /**
    * The guarded stop, for a sitting that owns the timer (named by its number and start), one at a time per sitting. An
-   * open sitting on the subject that someone has been at since they were last at this one (inUseOn; a star being deleted,
-   * `except`, never counts its own) is handed the timer instead, and Tidal is asked nothing. Otherwise, as Tidal's `stop`
-   * stops whatever timer runs, Tidal is asked where the timer is first, and it is stopped only while it is Blank's own on
-   * the sitting's subject (running or paused); anything else (Tidal's own, another app's, another subject's) is left
-   * alone. Either way the sitting no longer owns a timer. A read or a stop that fails is owed on the subject (owe).
+   * open sitting on the subject in use with this one (inUseOn: heard from since this one began, and no more than
+   * IN_USE_SLACK_MS before someone was last at it; a star being deleted, `except`, never counts its own) is handed the
+   * timer instead, and Tidal is asked nothing. Otherwise, as Tidal's `stop` stops whatever timer runs, Tidal is asked
+   * where the timer is first, and it is stopped only while it is Blank's own on the sitting's subject (running or paused);
+   * anything else (Tidal's own, another app's, another subject's) is left alone. Either way the sitting no longer owns a
+   * timer. A read or a stop that fails is owed on the subject (owe) if the sitting still had the timer by then.
    */
   async function stopOwned(sittingId, accountId, started, except = 0) {
     for (let under = stopping.get(sittingId); under; under = stopping.get(sittingId)) await under
     const row = sameSitting(sittingId, accountId, started)
     if (!row?.tidal_started) return
-    const disown = () => db.run('update sittings set tidal_started = 0 where id = ? and account_id = ? and started = ?', sittingId, accountId, started).changes > 0
+    // Whether this sitting still had the timer: a newer start may have taken it while the stop was out (settle).
+    const disown = () =>
+      db.run('update sittings set tidal_started = 0 where id = ? and account_id = ? and started = ? and tidal_started = 1', sittingId, accountId, started).changes > 0
     const link = linkOf(sittingId, accountId)
     // Its subject was deleted in Tidal, which stops a timer on it, or Tidal can't be asked: nothing is left to stop.
     if (!link) return void disown()
-    const to = inUseOn(accountId, link.subject, row.active_at ?? row.started, except)
+    // In use with this sitting: heard from no more than IN_USE_SLACK_MS before someone was last at it, and since it began,
+    // as takeOver judges. So a sitting left by Back before this one began, which a takeover in this same finish has just
+    // judged silent, is never handed the timer back.
+    const to = inUseOn(accountId, link.subject, Math.max((row.active_at ?? row.started) - IN_USE_SLACK_MS, row.started), except)
     if (to && db.tx(() => handTo(to, accountId) && disown())) return
     const job = track(stopping, sittingId, (async () => {
       const timer = await ask(accountId, link.grant, 'read the timer', () => client.timer(link.grant))
@@ -462,9 +472,10 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
 
   /**
    * A stop owed on the account's Tidal subject, tried again (by the sweep, or a finish again on the subject), one at a
-   * time per account and subject. A sitting on the subject in use since it was owed is handed the timer, as by a stop
-   * (stopOwned); otherwise the guarded stop. Kept while Tidal still can't be reached; dropped once made, once the timer is
-   * not Blank's own on the subject, or once Tidal can't be asked at all (the account's grant has ended).
+   * time per account and subject. A sitting on the subject heard from since it was owed (with no slack) is handed the
+   * timer, as by a stop (stopOwned); otherwise the guarded stop. Kept while Tidal still can't be reached; dropped once
+   * made, once the timer is not Blank's own on the subject, or once Tidal can't be asked at all (the account's grant has
+   * ended).
    */
   async function retryOwed(accountId, subject) {
     const key = `${accountId} ${subject}`
@@ -474,6 +485,7 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
     const drop = () => db.run('delete from owed_stops where account_id = ? and subject = ? and since = ?', accountId, subject, owed.since).changes > 0
     const grant = enabled ? accounts.tidalGrant(accounts.get(accountId)) : null
     if (!grant) return void drop()
+    // Heard from since the stop became owed, with no slack: a sitting in use at the stop itself was handed the timer then.
     const to = inUseOn(accountId, subject, owed.since)
     if (to && db.tx(() => handTo(to, accountId) && drop())) return
     const job = track(retrying, key, (async () => {
@@ -554,20 +566,25 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
      * while Tidal has not answered yet, the start is tried again; while counting, the activity is passed on (keeping
      * Tidal's idle clock going); while off, Blank only looks at the timer, so another subject's or app's timer is never
      * kept going or woken by it. Answers with what Tidal said last. A sitting whose subject has gone from Tidal is off.
+     * The sitting is the one with that number when the call came: its star may be deleted during the wait and the number
+     * given to a new sitting, which this leaves alone (the sitting is gone, so off).
      */
     async activity(sittingId, accountId) {
+      const started = sittingOf(sittingId, accountId)?.started ?? null
       await settling.get(sittingId)
-      const link = linkOf(sittingId, accountId)
+      const found = linkOf(sittingId, accountId)
+      const link = found && found.started === started ? found : null
       if (!link) {
-        db.run(`update sittings set tidal = 'off' where id = ? and account_id = ? and ended is null and tidal in ('pending', 'counting')`, sittingId, accountId)
-        return labelOf(sittingId, accountId)
+        db.run(`update sittings set tidal = 'off' where id = ? and account_id = ? and started = ? and ended is null and tidal in ('pending', 'counting')`,
+          sittingId, accountId, started)
+        return labelOf(sittingId, accountId, started)
       }
       const at = now()
       // Claimed in one statement, so pings at the same moment make one call.
-      const claimed = db.run(`update sittings set tidal_activity_at = ? where id = ? and account_id = ? and ended is null
-        and (tidal_activity_at is null or tidal_activity_at <= ?)`, at, sittingId, accountId, at - ACTIVITY_EVERY_MS).changes
+      const claimed = db.run(`update sittings set tidal_activity_at = ? where id = ? and account_id = ? and started = ? and ended is null
+        and (tidal_activity_at is null or tidal_activity_at <= ?)`, at, sittingId, accountId, started, at - ACTIVITY_EVERY_MS).changes
       if (claimed) {
-        const word = labelOf(sittingId, accountId)
+        const word = labelOf(sittingId, accountId, started)
         if (word === 'pending') await track(settling, sittingId, settle(sittingId, accountId, link))
         else {
           const timer = word === 'counting'
@@ -576,7 +593,7 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
           if (timer) heard(sittingId, accountId, link, timer)
         }
       }
-      return labelOf(sittingId, accountId)
+      return labelOf(sittingId, accountId, started)
     },
 
     /** The finish as the route makes it: the word at once, the stop behind it (see finish). */

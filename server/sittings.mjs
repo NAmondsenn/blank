@@ -66,7 +66,7 @@ export function latestOpenSitting(db, accountId, now) {
 /**
  * First, the stops owed: a stop of Tidal's timer that failed (Tidal down or slow) at a finish or as a star was deleted is
  * kept by account and subject (tidal-sync.mjs), and tried again here (`timer.retryOwed`, the guarded stop, or the timer
- * handed to a sitting on the subject in use since) for a day after it became owed; after that it is given up. Then it
+ * handed to a sitting on the subject heard from since) for a day after it became owed; after that it is given up. Then it
  * finishes every sitting with no activity for 12 hours at `now`, oldest first: ended at its last activity, its time the
  * clock kept then (at most 12 hours), and, through `timer.end`, counted or not in Tidal by what Tidal said last, with
  * Tidal's timer stopped if it is still Blank's own and the sitting has it (a sitting is finished even if Tidal can't be

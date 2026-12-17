@@ -370,6 +370,9 @@ const FILLER_TOPIC = `insert into topics (account_id, subject_id, source_kind, n
   values (?, ?, 'keyfacts', 'Filler', 'null', '[]', 1, 1, 100, 100)`
 const FILLER_SOURCE = `insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'note', 'Filler', '{"blocks":[]}', 1, 1)`
 const FILLER_CARD = `insert into cards (account_id, subject_id, front, back, created) values (?, ?, 'Front', 'Back', 1)`
+// A finished sitting on a star, and a round on a sitting.
+const FILLER_SITTING = 'insert into sittings (account_id, topic_id, started, ended) values (?, ?, 1, 2)'
+const FILLER_ROUND = `insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 0, 'hints', 'typed', '{}', 0, 1, 1)`
 const cardsOf = n => Array.from({ length: n }, (_, i) => ({ front: `Front ${i}`, back: `Back ${i}` }))
 
 test("a sample's 101st star is refused with a sentence, as are its 51st PDF, note or template, a sitting's 201st round and its 201st card", async t => {
@@ -411,6 +414,59 @@ test("a sample's 101st star is refused with a sentence, as are its 51st PDF, not
   assert.deepEqual(past.json, { error: 'The sample can keep up to 200 cards, and these would go past that.' })
   assert.equal((await cards(50)).status, 201)
   assert.equal(count('cards'), 200)
+})
+
+test("a sample's 1,001st sitting and 5,001st round are refused with their sentences, and a refused start makes nothing", async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1' })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const db = await blank.db()
+  const me = db.prepare('select id from accounts where sample = 1').get().id
+  const sittings = () => db.prepare('select count(*) as n from sittings where account_id = ?').get(me).n
+  const rounds = () => db.prepare('select count(*) as n from rounds r join sittings x on x.id = r.sitting_id where x.account_id = ?').get(me).n
+  assert.ok(sittings() <= 100 && rounds() <= 500, `the seeded sample is well under both caps (${sittings()} sittings, ${rounds()} rounds)`)
+  const subjectId = db.prepare('select id from subjects where account_id = ? order by id limit 1').get(me).id
+  const topicId = (await api(blank, cookie, 'POST', '/topics', { subjectId, name: 'Star', selection: null, points: [{ id: 'a', text: 'A point' }] })).json.id
+  const start = () => api(blank, cookie, 'POST', '/sittings', { topicId })
+
+  // The account's 5,000th round is saved and its 5,001st refused, on a sitting far from its own 200.
+  const open = (await start()).json.id
+  const done = Number(db.prepare(FILLER_SITTING).run(me, topicId).lastInsertRowid)
+  fill(db, 4999 - rounds(), FILLER_ROUND, done)
+  const round = () => api(blank, cookie, 'POST', `/sittings/${open}/rounds`, { kind: 'full', mode: 'typed', results: { a: 1 } })
+  assert.equal((await round()).status, 201)
+  const over = await round()
+  assert.deepEqual([over.status, over.json], [507, { error: 'The sample can keep up to 5,000 rounds. Delete a star to make room.' }])
+  assert.equal(rounds(), 5000, 'a refused round saves nothing')
+
+  // Its 1,000th sitting starts and its 1,001st is refused.
+  fill(db, 999 - sittings(), FILLER_SITTING, me, topicId)
+  assert.equal((await start()).status, 201)
+  const refused = await start()
+  assert.deepEqual([refused.status, refused.json], [507, { error: 'The sample can keep up to 1,000 sittings. Delete a star to make room.' }])
+  assert.equal(sittings(), 1000, 'a refused start makes nothing')
+})
+
+test('only a sample has a cap on sittings and rounds: an account and the admin start their 1,001st sitting and save their 5,001st round', async t => {
+  const tidal = await startFakeTidal()
+  t.after(() => tidal.close())
+  tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel' })
+  const blank = await startBlank({}, { tidal })
+  t.after(() => blank.stop())
+  const db = await blank.db()
+  for (const tidalId of [tidal.addAccount().id, ADMIN_ID]) {
+    tidal.addSubject(tidalId, { name: 'CSC2032 Algorithms' })
+    const cookie = await signInAs(blank, tidal, tidalId)
+    const subjectId = (await api(blank, cookie, 'GET', '/home')).json.subjects[0].id
+    const me = db.prepare('select id from accounts where tidal_id = ?').get(tidalId).id
+    const topicId = (await api(blank, cookie, 'POST', '/topics', { subjectId, name: 'Star', selection: null, points: [{ id: 'a', text: 'A point' }] })).json.id
+    fill(db, 1000, FILLER_SITTING, me, topicId)
+    fill(db, 5000, FILLER_ROUND, db.prepare('select max(id) as id from sittings where account_id = ?').get(me).id)
+    const start = await api(blank, cookie, 'POST', '/sittings', { topicId })
+    assert.equal(start.status, 201, 'the 1,001st sitting starts')
+    const round = await api(blank, cookie, 'POST', `/sittings/${start.json.id}/rounds`, { kind: 'full', mode: 'typed', results: { a: 1 } })
+    assert.equal(round.status, 201, 'the 5,001st round is saved')
+  }
 })
 
 test('everyone but the admin keeps to the caps: 1,000 stars, 500 PDFs, notes and templates, and 5,000 cards', async t => {
