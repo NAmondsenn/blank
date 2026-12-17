@@ -1,7 +1,8 @@
 // The front page for visitors: what a sign-in that came back says (as Notes words it), the address without it, the
-// admin's anonymous sky made ready for the map (ruling R4: places, stages, fades and colours, nothing that names), the
-// numbers beside it, and how a sample account is told apart. Pure, so test/front.test.mjs runs this file in Node with
-// type stripping (only erasable syntax here, and the imports keep their .ts so Node can follow them).
+// admin's anonymous sky made ready for the map (rulings R4 and R28: places, stages, fades, colours and numbered
+// constellations, nothing that names), the numbers beside it, and how a sample account is told apart. Pure, so
+// test/front.test.mjs runs this file in Node with type stripping (only erasable syntax here, and the imports keep their
+// .ts so Node can follow them).
 import type { Me, PreviewData, SkyStar, Stage, StarState, Subject } from './types'
 import { countsText, stageLabel } from './sky.ts'
 import { durationText } from './tonight.ts'
@@ -45,15 +46,16 @@ export function withoutSignin(path: string): string {
 const MIDDLE: Record<Stage, number> = { new: 0, shining: 0.875, cooling: 0.625, giant: 0.375, dying: 0.125, nova: 0, remnant: 0 }
 
 /** The admin's sky as the map draws it: each star numbered by its place in the list, nameless, and the stars of one
- * colour in one nameless constellation, so its lines join them as the sky's do. */
+ * group in one nameless constellation in the group's colour, so its lines join them as the sky's do (ruling R28: two
+ * subjects in one colour stay two constellations). */
 export function previewSky(data: PreviewData): { subjects: Subject[]; stars: SkyStar[] } {
-  const byColour = new Map<string, number>()
+  const byGroup = new Map<number, number>()
   const subjects: Subject[] = []
   const stars = data.stars.map((s, i): SkyStar => {
-    let subjectId = byColour.get(s.colour)
+    let subjectId = byGroup.get(s.group)
     if (subjectId === undefined) {
-      subjectId = byColour.size + 1
-      byColour.set(s.colour, subjectId)
+      subjectId = byGroup.size + 1
+      byGroup.set(s.group, subjectId)
       subjects.push({ id: subjectId, code: '', name: '', colour: s.colour, examDate: null, gone: false, sky: { cx: 0, cy: 0, r: 0 } })
     }
     const star: StarState = {

@@ -1,8 +1,9 @@
 // What a visitor who has not signed in sees of Blank (GET /api/preview, type PreviewData): the admin's sky as anonymous
-// stars, each only a place, a stage, how far it has faded and its subject's colour, with how many stars are in each stage
-// and three numbers for this week. Nothing that names or contains a topic, point, source, subject or exam leaves this
-// file: every value is a number worked out here, a stage from the star model's own list, or a colour checked to be
-// #rrggbb (anything else is swapped for a plain one, so no text stored as a colour can pass).
+// stars, each only a place, a stage, how far it has faded, its subject's colour and which constellation it is in, with how
+// many stars are in each stage and three numbers for this week. Nothing that names or contains a topic, point, source,
+// subject or exam leaves this file: every value is a number worked out here, a stage from the star model's own list, or a
+// colour checked to be #rrggbb (anything else is swapped for a plain one, so no text stored as a colour can pass). The
+// constellation is a small number counted here (ruling R28), never a subject's id.
 import { STAGES } from './stars.mjs'
 import { COLOUR, accountTopics } from './sky-data.mjs'
 import { weekFigures } from './stats.mjs'
@@ -20,13 +21,14 @@ export function previewData(db, accountId, now) {
   if (accountId === null || accountId === undefined) return { stars: [], counts, healedThisWeek: 0, minutesThisWeek: 0, sittingsThisWeek: 0 }
   const colours = new Map(db.all('select id, colour from subjects where account_id = ?', accountId).map(s => [s.id, s.colour]))
   const topics = accountTopics(db, accountId, now)
-  const stars = []
+  const placed = []
   for (const topic of topics) {
     const stage = STAGES.find(each => each === topic.star.stage)
     if (!stage || !Number.isFinite(topic.x) || !Number.isFinite(topic.y)) continue
     counts[stage] += 1
     const colour = colours.get(topic.subjectId)
-    stars.push({
+    placed.push({
+      subjectId: topic.subjectId,
       x: topic.x,
       y: topic.y,
       stage,
@@ -34,8 +36,15 @@ export function previewData(db, accountId, now) {
       colour: typeof colour === 'string' && COLOUR.test(colour) ? colour.toLowerCase() : PLAIN,
     })
   }
-  // By place, so the order says nothing about when each was made.
-  stars.sort((a, b) => a.x - b.x || a.y - b.y)
+  // By place, so the order says nothing about when each was made; then each subject's stars are one constellation,
+  // numbered 1, 2, 3 as each first appears in that order (ruling R28), so two subjects in one colour stay two and the
+  // number carries no id. The subject's id stays here.
+  placed.sort((a, b) => a.x - b.x || a.y - b.y)
+  const groups = new Map()
+  const stars = placed.map(({ subjectId, ...star }) => {
+    if (!groups.has(subjectId)) groups.set(subjectId, groups.size + 1)
+    return { ...star, group: groups.get(subjectId) }
+  })
   const { week, healed } = weekFigures(topics, now)
   return { stars, counts, healedThisWeek: healed.count, minutesThisWeek: Math.round(week.seconds / 60), sittingsThisWeek: week.sittings }
 }

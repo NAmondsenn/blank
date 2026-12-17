@@ -11,11 +11,11 @@ import { SkyMap } from '../components/stars/SkyMap'
 import { StarIcon } from '../components/stars/Star'
 import './front.css'
 
-// The front page, like Tidal's: what a visitor sees before signing in. The admin's sky, live, as anonymous stars (ruling
-// R4: places, stages and colours, no names, no labels) with its numbers, and where the main content starts the sign-in
-// card: Sign in with Tidal, Google when Tidal offers it, a new Tidal account, and in the preview the sample. An account
-// waiting for approval sees the waiting card in its place, in Notes' words, and Blank opens by itself once Tidal
-// approves it. A declined account is never named (ruling R10): it sees the plain front page.
+// The front page, like Tidal's: what a visitor sees before signing in. The admin's sky, live, as anonymous stars (rulings
+// R4 and R28: places, stages, colours and numbered constellations, no names, no labels) with its numbers, and where the
+// main content starts the sign-in card: Sign in with Tidal, Google when Tidal offers it, a new Tidal account, and in the
+// preview the sample. An account waiting for approval sees the waiting card in its place, in Notes' words, and Blank
+// opens by itself once Tidal approves it. A declined account is never named (ruling R10): it sees the plain front page.
 
 const CHECK_EVERY = 30_000
 

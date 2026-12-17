@@ -17,7 +17,7 @@ const { STAGES } = await import('../server/stars.mjs')
 const { previewData, previewCache } = await import('../server/preview.mjs')
 
 const DAY = 24 * 60 * 60 * 1000
-const STAR_KEYS = ['colour', 'fade', 'stage', 'x', 'y']
+const STAR_KEYS = ['colour', 'fade', 'group', 'stage', 'x', 'y']
 const BODY_KEYS = ['counts', 'healedThisWeek', 'minutesThisWeek', 'sittingsThisWeek', 'stars']
 const zeros = () => Object.fromEntries(STAGES.map(stage => [stage, 0]))
 
@@ -61,7 +61,26 @@ function numbersOnly(body) {
     assert.ok(Number.isFinite(star.x) && Number.isFinite(star.y) && Number.isFinite(star.fade))
     assert.ok(STAGES.includes(star.stage), star.stage)
     assert.match(star.colour, /^#[0-9a-f]{6}$/)
+    assert.ok(Number.isInteger(star.group) && star.group >= 1, String(star.group))
   }
+}
+
+/** The subject behind each of the preview's stars, found by its place (a test's own look into the database). */
+function subjectsOf(db, accountId, stars) {
+  const at = new Map(db.all('select sky_x as x, sky_y as y, subject_id from topics where account_id = ?', accountId).map(t => [`${t.x},${t.y}`, t.subject_id]))
+  return stars.map(s => at.get(`${s.x},${s.y}`))
+}
+
+/** That the stars' groups are one per subject, numbered 1, 2, 3 in the order each first appears in the place-sorted list. */
+function groupsBySubject(body, subjects) {
+  const seen = []
+  body.stars.forEach((star, i) => {
+    if (!seen.includes(star.group)) seen.push(star.group)
+    const same = body.stars.filter((_, j) => subjects[j] === subjects[i]).map(s => s.group)
+    assert.ok(same.every(g => g === star.group), 'one subject, one group')
+  })
+  assert.deepEqual(seen, seen.map((_, i) => i + 1), 'numbered by first appearance')
+  assert.equal(seen.length, new Set(subjects).size, 'one group per subject')
 }
 
 /* ---------- Units ---------- */
@@ -97,6 +116,47 @@ test("the admin's sky as anonymous stars: where each is, its stage and fade, its
   const other = addAccount(db, 'other')
   seedSample(db, other, now)
   assert.equal(previewData(db, admin, now).stars.length, 28)
+})
+
+test('each star says which constellation it is in as a small number, never an id: one per subject, by first appearance in place order (ruling R28)', t => {
+  const db = freshDb(t)
+  const now = Date.now()
+  const admin = addAccount(db, 'admin')
+  // Subject ids that are not 1, 2, 3, so a group that were an id would show.
+  for (let i = 0; i < 5; i++) db.run("insert into subjects (account_id, code, name, colour, slot, sky_cx, sky_cy, sky_r) values (?, ?, 'x', '#ffffff', 0, 0, 0, 0)", addAccount(db, `filler${i}`), `F${i}`)
+  seedSample(db, admin, now)
+  const body = previewData(db, admin, now)
+  numbersOnly(body)
+  const subjects = subjectsOf(db, admin, body.stars)
+  assert.ok(subjects.every(id => id > 5), 'the subjects are not numbered from 1')
+  groupsBySubject(body, subjects)
+  assert.equal(body.stars[0].group, 1)
+})
+
+test('two subjects in one colour, or two whose colours are not colours, stay two constellations (ruling R28)', t => {
+  const db = freshDb(t)
+  const now = Date.now()
+  const admin = addAccount(db, 'admin')
+  seedSample(db, admin, now)
+  // Every subject in one colour.
+  db.run("update subjects set colour = '#45e6cf' where account_id = ?", admin)
+  const one = previewData(db, admin, now)
+  numbersOnly(one)
+  assert.ok(one.stars.every(s => s.colour === '#45e6cf'))
+  const subjects = subjectsOf(db, admin, one.stars)
+  assert.equal(new Set(subjects).size, 3)
+  groupsBySubject(one, subjects)
+  assert.equal(new Set(one.stars.map(s => s.group)).size, 3)
+  // Every subject's colour unusable, so each is drawn plain.
+  db.run("update subjects set colour = 'not a colour' where account_id = ?", admin)
+  const plain = previewData(db, admin, now)
+  numbersOnly(plain)
+  assert.ok(plain.stars.every(s => s.colour === '#a3a8cf'))
+  groupsBySubject(plain, subjectsOf(db, admin, plain.stars))
+  assert.equal(new Set(plain.stars.map(s => s.group)).size, 3)
+  // Still nothing that names: no id, no code, no name.
+  const text = JSON.stringify(plain)
+  for (const word of ['"id"', 'subject', 'CSC20', 'name', 'code']) assert.ok(!text.includes(word), word)
 })
 
 test('a colour that is not #rrggbb is never passed on: the star gets a plain one', t => {

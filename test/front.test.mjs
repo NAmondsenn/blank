@@ -9,11 +9,11 @@ const counts = (over = {}) => ({ new: 0, shining: 0, cooling: 0, giant: 0, dying
 const empty = { stars: [], counts: counts(), healedThisWeek: 0, minutesThisWeek: 0, sittingsThisWeek: 0 }
 const preview = {
   stars: [
-    { x: 300, y: 200, stage: 'shining', fade: 0, colour: '#45e6cf' },
-    { x: 340, y: 260, stage: 'dying', fade: 0, colour: '#45e6cf' },
-    { x: 900, y: 500, stage: 'remnant', fade: 0.4, colour: '#b592ff' },
-    { x: 960, y: 540, stage: 'giant', fade: 0, colour: '#b592ff' },
-    { x: 1200, y: 700, stage: 'new', fade: 0, colour: '#45e6cf' },
+    { x: 300, y: 200, stage: 'shining', fade: 0, colour: '#45e6cf', group: 1 },
+    { x: 340, y: 260, stage: 'dying', fade: 0, colour: '#45e6cf', group: 1 },
+    { x: 900, y: 500, stage: 'remnant', fade: 0.4, colour: '#b592ff', group: 2 },
+    { x: 960, y: 540, stage: 'giant', fade: 0, colour: '#b592ff', group: 2 },
+    { x: 1200, y: 700, stage: 'new', fade: 0, colour: '#45e6cf', group: 1 },
   ],
   counts: counts({ shining: 1, dying: 1, remnant: 1, giant: 1, new: 1 }),
   healedThisWeek: 2,
@@ -60,13 +60,25 @@ test('the anonymous sky becomes stars the map can draw, with no name anywhere', 
   assert.equal(sky.stars[2].star.fade, 0.4)
 })
 
-test('stars of one colour share a constellation, so its lines join them', () => {
+test("stars of one group share a constellation, so its lines join them, in the group's colour", () => {
   const sky = previewSky(preview)
   assert.equal(sky.subjects.length, 2)
   assert.deepEqual(sky.subjects.map(s => s.colour), ['#45e6cf', '#b592ff'])
   const teal = sky.subjects[0].id
   assert.deepEqual(sky.stars.filter(s => s.subjectId === teal).map(s => s.id), [1, 2, 5])
   assert.ok(sky.subjects.every(s => s.gone === false && s.examDate === null))
+})
+
+test('two groups in one colour, or two drawn plain, stay two constellations (ruling R28)', () => {
+  const at = (x, group, colour) => ({ x, y: x, stage: 'shining', fade: 0, colour, group })
+  for (const colour of ['#45e6cf', '#a3a8cf']) {
+    const sky = previewSky({ ...preview, stars: [at(100, 1, colour), at(200, 2, colour), at(300, 1, colour), at(400, 2, colour)] })
+    assert.equal(sky.subjects.length, 2, colour)
+    assert.ok(sky.subjects.every(s => s.colour === colour && s.code === '' && s.name === ''))
+    const [a, b] = sky.subjects.map(s => s.id)
+    assert.notEqual(a, b)
+    assert.deepEqual(sky.stars.map(s => s.subjectId), [a, b, a, b])
+  }
 })
 
 test("each star's life is its stage's middle, so a red giant and a dying star are drawn their size", () => {

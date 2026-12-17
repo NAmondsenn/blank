@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
+import { errorText } from './api'
 import type { Size } from './sky'
 
 /** An element's size in CSS pixels, kept up to date; null until it has been laid out. */
@@ -58,4 +59,47 @@ export function useMedia(query: string): boolean {
     return () => list.removeEventListener('change', change)
   }, [query])
   return on
+}
+
+/**
+ * Asking first, before something that can't be undone (deleting a star, removing a PDF or a template). `ask` opens the
+ * question and `keep` closes it; `run` does the thing, and if it is refused (the server's sentence, through errorText)
+ * the refusal shows in place of the action, whose button goes. Focus goes where a keyboard expects it: onto the quiet
+ * answer ("Keep it", or "Close" once refused, through keepRef) as the question opens and again as a refusal appears, and
+ * back onto the button that asked (askRef) once it closes.
+ */
+export function useAskFirst() {
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const askRef = useRef<HTMLButtonElement>(null)
+  const keepRef = useRef<HTMLButtonElement>(null)
+  const wasAsking = useRef(false)
+
+  useEffect(() => {
+    if (asking) keepRef.current?.focus()
+    else if (wasAsking.current) askRef.current?.focus()
+    wasAsking.current = asking
+  }, [asking, error])
+
+  const ask = () => {
+    setError('')
+    setAsking(true)
+  }
+  const keep = () => {
+    setError('')
+    setAsking(false)
+  }
+  /** Does it; on success the caller moves on (the row goes, or the page), so busy stays until then. */
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return { asking, busy, error, ask, keep, run, askRef, keepRef }
 }

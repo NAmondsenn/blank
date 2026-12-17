@@ -4,9 +4,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  lifeChart, litBeforeWindow, sittingWords, openSittingWords, missedText, pointText, missedPointText, rangeLabel, starName,
-  slidesName, noteName, uploadErrorText, PdfReadError, NAME_MAX,
+  lifeChart, litBeforeWindow, lifeSaid, sittingWords, openSittingWords, missedText, pointText, missedPointText, canJoin, joinPoints,
+  rangeLabel, starName, slidesName, noteName, uploadErrorText, NAME_MAX,
 } from '../src/lib/topic.ts'
+import { PdfReadError } from '../src/lib/pdf-error.ts'
 import { ApiError, UNREACHABLE } from '../src/lib/api.ts'
 
 process.env.TZ = 'Europe/London'
@@ -128,6 +129,41 @@ test('a sitting still open: under way, its rounds so far and its clock, no score
 
 // ---------- points ----------
 
+test('two whole slides under one heading say which slide each is', () => {
+  const a = { id: 's3', kind: 'whole', text: 'Example', heading: 'Example', slide: 3 }
+  const b = { id: 's4', kind: 'whole', text: 'Example', heading: 'Example', slide: 4 }
+  assert.deepEqual([pointText(a), pointText(b)], ['Whole slide 4', 'Whole slide 5'])
+  assert.deepEqual([missedPointText(a), missedPointText(b)], ['Example, whole slide 4', 'Example, whole slide 5'])
+})
+
+test('tidying joins a point only with the next one under the same heading', () => {
+  const pts = [
+    { id: 'a', kind: 'text', text: 'Relax every edge', heading: 'Bellman-Ford' },
+    { id: 'b', kind: 'text', text: 'V - 1 times.', heading: 'Bellman-Ford' },
+    { id: 'c', kind: 'text', text: 'Greedy by distance.', heading: 'Dijkstra' },
+    { id: 'd', kind: 'whole', text: 'A worked example', heading: 'Dijkstra', slide: 4 },
+  ]
+  assert.equal(canJoin(pts, 0), true)
+  assert.equal(canJoin(pts, 1), false, 'not across a heading')
+  assert.equal(canJoin(pts, 2), false, 'not with a whole slide')
+  assert.equal(canJoin(pts, 3), false, 'nothing after the last')
+  const joined = joinPoints(pts, 0)
+  assert.deepEqual(joined.map(p => p.id), ['a', 'c', 'd'])
+  assert.equal(joined[0].text, 'Relax every edge V - 1 times.')
+  assert.equal(joined[0].heading, 'Bellman-Ford')
+  assert.equal(joinPoints(pts, 1), pts, 'refused: the list as it was')
+})
+
+test("the chart's sentence for a screen reader, with each stage's article", () => {
+  assert.equal(lifeSaid(false, 0, 'new'), 'Its life over the last 60 days: not lit yet.')
+  assert.equal(lifeSaid(true, 1, 'shining'), 'Its life over the last 60 days: 1 sitting counted, and it is shining now.')
+  assert.equal(lifeSaid(true, 3, 'cooling'), 'Its life over the last 60 days: 3 sittings counted, and it is cooling now.')
+  assert.equal(lifeSaid(true, 2, 'giant'), 'Its life over the last 60 days: 2 sittings counted, and it is a red giant now.')
+  assert.equal(lifeSaid(true, 4, 'dying'), 'Its life over the last 60 days: 4 sittings counted, and it is dying now.')
+  assert.equal(lifeSaid(true, 0, 'nova'), 'Its life over the last 60 days: 0 sittings counted, and it is a supernova now.')
+  assert.equal(lifeSaid(true, 1, 'remnant'), 'Its life over the last 60 days: 1 sitting counted, and it is a remnant now.')
+})
+
 test('how often a point was missed: whole rounds, a half rounded', () => {
   assert.equal(missedText({ missed: 3, seen: 5 }), '3 of 5 rounds')
   assert.equal(missedText({ missed: 2.5, seen: 4 }), '3 of 4 rounds')
@@ -136,11 +172,11 @@ test('how often a point was missed: whole rounds, a half rounded', () => {
 
 test("a point's words: its text, a whole slide, a picture", () => {
   assert.equal(pointText({ id: 'a', kind: 'text', text: 'Relax every edge V - 1 times', heading: 'Bellman-Ford' }), 'Relax every edge V - 1 times')
-  assert.equal(pointText({ id: 'b', kind: 'whole', text: 'A worked example', heading: 'A worked example', slide: 3 }), 'The whole slide')
+  assert.equal(pointText({ id: 'b', kind: 'whole', text: 'A worked example', heading: 'A worked example', slide: 3 }), 'Whole slide 4')
   assert.equal(pointText({ id: 'c', kind: 'whole', text: 'The handshake', heading: 'TCP', image: '/demo/handshake.svg' }), 'Picture: The handshake')
   assert.equal(pointText({ id: 'd', kind: 'whole', text: '', heading: 'TCP', image: '/x.png' }), 'A picture')
   // Out of its heading's group, as the most missed list shows it.
-  assert.equal(missedPointText({ id: 'b', kind: 'whole', text: 'x', heading: 'A worked example', slide: 3 }), 'A worked example, the whole slide')
+  assert.equal(missedPointText({ id: 'b', kind: 'whole', text: 'x', heading: 'A worked example', slide: 3 }), 'A worked example, whole slide 4')
   assert.equal(missedPointText({ id: 'a', kind: 'text', text: 'Relax every edge', heading: 'Bellman-Ford' }), 'Relax every edge')
   assert.equal(missedPointText({ id: 'c', kind: 'whole', text: 'The handshake', heading: 'TCP', image: '/x.png' }), 'Picture: The handshake')
 })

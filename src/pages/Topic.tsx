@@ -4,9 +4,9 @@ import { ArrowLeft, PenLine, Trash2 } from 'lucide-react'
 import { ApiError, api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { SOURCE_LABEL } from '../lib/format'
-import { useSize } from '../lib/hooks'
+import { useAskFirst, useSize } from '../lib/hooks'
 import { agoText, countdownText, readableColour, stageLabel, verbFor } from '../lib/sky'
-import { NAME_MAX, lifeChart, litBeforeWindow, missedPointText, missedText, openSittingWords, pointText, sittingWords } from '../lib/topic'
+import { NAME_MAX, lifeChart, lifeSaid, litBeforeWindow, missedPointText, missedText, openSittingWords, pointText, sittingWords } from '../lib/topic'
 import type { Point, Sitting, TopicData, TopicFull } from '../lib/types'
 import { group } from '../components/Material'
 import { subjectLine } from '../components/stars/SkyCard'
@@ -20,6 +20,10 @@ import './topic.css'
 
 const SHOWN_SITTINGS = 8
 const UNKNOWN_COLOUR = '#a3a8cf'
+/** Room around the life chart's plot: the band labels to its right (less on a chart under 520 px wide) and the dates
+ * below. The sheet takes the room the chart was drawn with as custom properties, so the words of an empty chart sit
+ * over the plot whatever the width. */
+const CHART_ROOM = { top: 10, bottom: 30, right: 92, narrowRight: 74, narrowBelow: 520 }
 
 export function TopicPage({ id }: { id: number }) {
   const [data, setData] = useState<TopicData | null>(null)
@@ -59,10 +63,14 @@ export function TopicPage({ id }: { id: number }) {
       </main>
     )
   }
-  return <TopicView data={data} onChange={setData} onReload={load} />
+  return <TopicView data={data} onChange={setData} onReload={load} reloadError={error} />
 }
 
-function TopicView({ data, onChange, onReload }: { data: TopicData; onChange: (d: TopicData) => void; onReload: () => void }) {
+/** The page once the star has opened. A later load that fails (after saving the points) leaves the star as it is and
+ * says so, with a way to try again. */
+function TopicView({ data, onChange, onReload, reloadError }: {
+  data: TopicData; onChange: (d: TopicData) => void; onReload: () => void; reloadError: string
+}) {
   const { topic, subject, star, open } = data
   const now = useMemo(() => Date.now(), [data])
   const colour = subject?.colour ?? UNKNOWN_COLOUR
@@ -101,7 +109,13 @@ function TopicView({ data, onChange, onReload }: { data: TopicData; onChange: (d
         <MostMissed topic={topic} />
       </div>
 
-      <Points topic={topic} onSaved={onReload} />
+      <Points topic={topic} onSaved={t => { onChange({ ...data, topic: { ...topic, ...t } }); onReload() }} />
+      {reloadError && (
+        <div className="topic-stale" role="alert">
+          <p>The star didn't refresh. {reloadError}</p>
+          <button type="button" className="pill-glass topic-small" onClick={onReload}>Try again</button>
+        </div>
+      )}
       <Delete topic={topic} />
     </main>
   )
@@ -191,22 +205,22 @@ function LifePanel({ data }: { data: TopicData }) {
   const { life, topic, star } = data
   const counted = topic.sittings.filter(s => s.cold != null).length
   const width = Math.floor(size?.w ?? 0)
-  const narrow = width > 0 && width < 520
+  const narrow = width > 0 && width < CHART_ROOM.narrowBelow
   const height = narrow ? 190 : 240
+  const { top, bottom } = CHART_ROOM
+  const right = narrow ? CHART_ROOM.narrowRight : CHART_ROOM.right
   const now = life.length ? life[life.length - 1].at : Date.now()
   const chart = width
-    ? lifeChart(life, { now, box: { width, height, top: 10, right: narrow ? 74 : 92, bottom: 30, left: 0 }, litBefore: litBeforeWindow(life, counted), ticks: narrow ? 3 : 5 })
+    ? lifeChart(life, { now, box: { width, height, top, right, bottom, left: 0 }, litBefore: litBeforeWindow(life, counted), ticks: narrow ? 3 : 5 })
     : null
-  const plotW = width - (narrow ? 74 : 92)
+  const plotW = width - right
   const lit = !!chart?.line
-  const said = lit
-    ? `Its life over the last 60 days: ${chart!.jumps.length === 1 ? '1 sitting' : `${chart!.jumps.length} sittings`} counted, and it is ${stageLabel(star.stage).toLowerCase()} now.`
-    : 'Its life over the last 60 days: not lit yet.'
+  const said = lifeSaid(lit, chart?.jumps.length ?? 0, star.stage)
 
   return (
     <section className="topic-panel topic-life" aria-labelledby="topic-life-title">
       <h2 id="topic-life-title">Its life, the last 60 days</h2>
-      <div className="topic-chart" ref={ref}>
+      <div className="topic-chart" ref={ref} style={{ '--chart-right': `${right}px`, '--chart-bottom': `${bottom}px` } as CSSProperties}>
         {chart && (
           <svg width={width} height={height} role="img" aria-label={said} focusable="false">
             {chart.bands.map(b => (
@@ -216,7 +230,7 @@ function LifePanel({ data }: { data: TopicData }) {
                 <text x={plotW + 12} y={b.y + b.h / 2}>{b.label}</text>
               </g>
             ))}
-            <line className="topic-axis" x1={0} x2={plotW} y1={height - 30} y2={height - 30} />
+            <line className="topic-axis" x1={0} x2={plotW} y1={height - bottom} y2={height - bottom} />
             {chart.ticks.map((t, i) => (
               <text key={i} className="topic-tick" x={t.x} y={height - 9} textAnchor={i === 0 ? 'start' : i === chart.ticks.length - 1 ? 'end' : 'middle'}>{t.label}</text>
             ))}
@@ -314,15 +328,16 @@ function MostMissed({ topic }: { topic: TopicFull }) {
   )
 }
 
-function Points({ topic, onSaved }: { topic: TopicFull; onSaved: () => void }) {
+/** The points by heading, and tidying them. A save shows the server's answer at once. */
+function Points({ topic, onSaved }: { topic: TopicFull; onSaved: (t: TopicFull) => void }) {
   const [tidy, setTidy] = useState(false)
   const [error, setError] = useState('')
   const save = async (points: Point[]) => {
     setError('')
     try {
-      await api.put<TopicFull>(`/api/topics/${topic.id}`, { points })
+      const saved = await api.put<TopicFull>(`/api/topics/${topic.id}`, { points })
       setTidy(false)
-      onSaved()
+      onSaved(saved)
     } catch (e) {
       setError(errorText(e))
     }
@@ -356,50 +371,33 @@ function PointList({ points }: { points: Point[] }) {
 
 // ---------- deleting ----------
 
-/** Deleting the star, after asking: its sittings and history go with it. */
+/** Deleting the star, after asking: its sittings and history go with it. Refused, the reason takes the question's place
+ * and "Close" the keyboard's focus, as removing a PDF or a template does on a new star. */
 function Delete({ topic }: { topic: TopicFull }) {
-  const [asking, setAsking] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const keepRef = useRef<HTMLButtonElement>(null)
-  const askRef = useRef<HTMLButtonElement>(null)
-  const wasAsking = useRef(false)
-
-  useEffect(() => {
-    if (asking) keepRef.current?.focus()
-    else if (wasAsking.current) askRef.current?.focus()
-    wasAsking.current = asking
-  }, [asking])
-
-  const remove = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      await api.del(`/api/topics/${topic.id}`)
-      navigate(`/sky?subject=${topic.subjectId}`, true)
-    } catch (e) {
-      setError(errorText(e))
-      setBusy(false)
-    }
-  }
+  const { asking, busy, error, ask, keep, run, askRef, keepRef } = useAskFirst()
+  const remove = () => run(async () => {
+    await api.del(`/api/topics/${topic.id}`)
+    navigate(`/sky?subject=${topic.subjectId}`, true)
+  })
 
   if (!asking) {
     return (
       <div className="topic-delete">
-        <button ref={askRef} type="button" className="topic-danger" onClick={() => setAsking(true)}>
+        <button ref={askRef} type="button" className="topic-danger" onClick={ask}>
           <Trash2 size={17} aria-hidden="true" />Delete this star
         </button>
       </div>
     )
   }
   return (
-    <div className="topic-delete topic-asking" role="group" aria-labelledby="topic-delete-q">
-      <p id="topic-delete-q"><b>Delete {topic.name}?</b> Its sittings and history go with it, and it can't be brought back.</p>
+    <div className="topic-delete topic-asking" role="group" aria-labelledby={error ? 'topic-delete-error' : 'topic-delete-q'}>
+      {error
+        ? <p id="topic-delete-error" className="topic-error" role="alert">{error}</p>
+        : <p id="topic-delete-q"><b>Delete {topic.name}?</b> Its sittings and history go with it, and it can't be brought back.</p>}
       <div className="topic-delete-go">
-        <button type="button" className="topic-danger topic-danger-go" disabled={busy} onClick={remove}>Delete it</button>
-        <button ref={keepRef} type="button" className="pill-glass" onClick={() => setAsking(false)}>Keep it</button>
+        {!error && <button type="button" className="topic-danger topic-danger-go" disabled={busy} onClick={() => void remove()}>Delete it</button>}
+        <button ref={keepRef} type="button" className="pill-glass" onClick={keep}>{error ? 'Close' : 'Keep it'}</button>
       </div>
-      {error && <p className="topic-error" role="alert">{error}</p>}
     </div>
   )
 }

@@ -62,6 +62,8 @@
 .topic-quiet { margin-top: 12px; color: var(--dim); }
 .topic-error { margin-top: 10px; font-size: 14.5px; color: #ffb4a3; }
 .topic-small { min-height: 44px; font-size: 14.5px; }
+/* A later load that failed: the star stays as it was, with a way to try again. */
+.topic-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; color: #ffb4a3; }
 
 /* The life chart: four quiet bands in the stage colours, the dates along the bottom, the line over them. */
 .topic-chart { position: relative; margin-top: 16px; }
@@ -75,7 +77,7 @@
 .topic-jump { fill: #fff; }
 .topic-first { fill: var(--night); stroke: #fff; stroke-width: 2; }
 .topic-now { fill: var(--sc); stroke: var(--night); stroke-width: 2; filter: drop-shadow(0 0 7px var(--sc)); }
-.topic-chart-empty { position: absolute; inset: 0 92px 30px 0; display: grid; place-items: center; padding: 12px; color: var(--dim); text-align: center; }
+.topic-chart-empty { position: absolute; inset: 0 var(--chart-right) var(--chart-bottom) 0; display: grid; place-items: center; padding: 12px; color: var(--dim); text-align: center; }
 /* On a soft dark of its own, so a band's line doesn't run through the words. */
 .topic-chart-empty span { padding: 8px 16px; border-radius: 999px; background: rgba(10, 11, 34, 0.85); }
 
@@ -189,7 +191,6 @@
   .topic-field { font-size: 20px; }
   .topic-panel { padding: 18px; }
   .topic-panel h2 { font-size: 18px; }
-  .topic-chart-empty { inset: 0 74px 30px 0; }
   .topic-sittings th, .topic-sittings td { padding: 9px 5px; font-size: 14px; }
   .topic-pointlist { columns: auto; }
 }

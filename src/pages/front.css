@@ -88,7 +88,6 @@
 .fp-quiet:hover { text-decoration-color: var(--text); }
 .fp-fine { font-size: 14px; color: var(--dim); text-align: center; }
 .fp-sample { display: grid; gap: 10px; margin-top: 6px; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
-.fp-sample .pill-glass:disabled { opacity: 0.7; cursor: default; }
 .fp-note { padding: 12px 14px; border-radius: 14px; background: rgba(255, 106, 69, 0.14); color: #ffd2c4; font-size: 15px; }
 .fp-error { font-size: 14px; color: #ffb4a3; }
 
@@ -129,6 +128,8 @@
   .fp-actions { gap: 8px; }
   .fp-status { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
   .fp-title { padding-top: 6px; }
+  /* Its glow kept inside the page's own 16 px, so the page never scrolls sideways. */
+  .fp-title::before { inset: -40px -16px -20px; }
   .fp-eyebrow { font-size: 13.5px; }
   .fp-title h1 { margin-top: 6px; font-size: 44px; }
   .fp-line { margin-top: 10px; font-size: 15.5px; }

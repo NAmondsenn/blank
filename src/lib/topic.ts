@@ -7,6 +7,7 @@ import { ApiError } from './api.ts'
 import { marksText } from './sitting.ts'
 import { stageLabel } from './sky.ts'
 import { durationText } from './tonight.ts'
+import { PdfReadError } from './pdf-error.ts'
 
 const DAY = 86_400_000
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
@@ -83,6 +84,17 @@ export function lifeChart(points: readonly { at: number; life: number }[], opts:
   return { line, jumps, bands, ticks, now: last ? { x: x(last.at), y: y(last.life) } : null }
 }
 
+/** A stage as "it is … now" says it, with its article where it needs one. */
+const NOW_WORDS: Record<Stage, string> = {
+  new: 'not lit yet', shining: 'shining', cooling: 'cooling', giant: 'a red giant', dying: 'dying', nova: 'a supernova', remnant: 'a remnant',
+}
+
+/** The life chart in a sentence, for a screen reader: how many sittings counted in the window and how the star is now. */
+export function lifeSaid(lit: boolean, sittings: number, stage: Stage): string {
+  if (!lit) return 'Its life over the last 60 days: not lit yet.'
+  return `Its life over the last 60 days: ${many(sittings, 'sitting', 'sittings')} counted, and it is ${NOW_WORDS[stage]} now.`
+}
+
 // ---------- sittings ----------
 
 /** A sitting's day: "Tue 15 Dec". */
@@ -119,17 +131,34 @@ export const missedText = (m: { missed: number; seen: number }) => `${Math.round
 const isPicture = (p: Point) => p.kind === 'whole' && !!p.image
 const caption = (p: Point) => (p.text && p.text !== 'Picture' ? `Picture: ${p.text}` : 'A picture')
 
-/** A point as its heading's list shows it: its text, "The whole slide", or a picture by its caption. */
+/** A point as its heading's list shows it: its text, a whole slide by its number ("Whole slide 4", so two under one
+ * heading are told apart), or a picture by its caption. */
 export function pointText(p: Point): string {
   if (p.kind === 'text') return p.text
   if (isPicture(p)) return caption(p)
-  return p.slide != null || !p.text ? 'The whole slide' : p.text
+  if (p.slide != null) return `Whole slide ${p.slide + 1}`
+  return p.text || 'The whole slide'
 }
 
-/** A point out of its heading's list, as the most missed list shows it: a whole slide by its title. */
+/** A point out of its heading's list, as the most missed list shows it: a whole slide by its title and number. */
 export function missedPointText(p: Point): string {
   if (p.kind === 'text' || isPicture(p)) return pointText(p)
-  return p.heading ? `${p.heading}, the whole slide` : 'The whole slide'
+  const whole = p.slide != null ? `whole slide ${p.slide + 1}` : 'the whole slide'
+  return p.heading ? `${p.heading}, ${whole}` : `${whole[0].toUpperCase()}${whole.slice(1)}`
+}
+
+/** Whether tidying can join point `i` with the next: two points of text under the same heading. */
+export function canJoin(points: readonly Point[], i: number): boolean {
+  const a = points[i]
+  const b = points[i + 1]
+  return !!a && !!b && a.kind === 'text' && b.kind === 'text' && a.heading === b.heading
+}
+
+/** The points with point `i` and the next joined into one; the list as it was when canJoin says they can't be. */
+export function joinPoints(points: readonly Point[], i: number): readonly Point[] {
+  if (!canJoin(points, i)) return points
+  const a = points[i]
+  return [...points.slice(0, i), { ...a, text: `${a.text} ${points[i + 1].text}` }, ...points.slice(i + 2)]
 }
 
 // ---------- a new star's name ----------
@@ -178,9 +207,6 @@ export function noteName(title: string, sections: readonly string[] | null): str
 }
 
 // ---------- a PDF's failures ----------
-
-/** A PDF that couldn't be read, in words fit to show (src/lib/pdf.ts throws these). */
-export class PdfReadError extends Error {}
 
 const PDF_FAILED = "That PDF couldn't be read. Try saving it again as a PDF."
 

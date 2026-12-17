@@ -131,6 +131,10 @@ a { color: inherit; }
   transition: background 0.15s ease;
 }
 .pill-glass:hover { background: rgba(255, 255, 255, 0.13); }
+/* A pill that does nothing for now (busy, or nothing chosen yet) looks it, and doesn't light up under the pointer. */
+.pill:disabled, .pill-glass:disabled { opacity: 0.45; cursor: default; }
+.pill:disabled { box-shadow: none; transform: none; }
+.pill-glass:disabled { background: rgba(255, 255, 255, 0.08); }
 
 @media (prefers-reduced-motion: reduce) {
   .pill, .pill-glass { transition: none; }

@@ -19,7 +19,13 @@ export function SlideImage({ file, index, width = 640, className = '', eager = f
   useEffect(() => {
     if (!visible) return
     let live = true
-    slideImage(file, index, width).then(s => live && setSrc(s)).catch(e => { console.error('slide', index + 1, e); if (live) setFailed(true) })
+    slideImage(file, index, width)
+      .then(s => { if (live) setSrc(s) })
+      .catch(e => {
+        if (!live) return // gone from the page (the PDF removed, or another opened): nothing to say
+        console.error('slide', index + 1, e)
+        setFailed(true)
+      })
     return () => { live = false }
   }, [visible, file, index, width])
 
