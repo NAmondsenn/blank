@@ -626,7 +626,9 @@ route('POST', '/api/sittings', async (req, res, { account }) => {
 // Either may be left out; a bad one is a 400 and nothing changes. Tidal hears of it at most once a minute. `leaving:
 // true` says the page is left inside the app (Back, a link, any other page; never as it is hidden or closed, ruling
 // R37): kept with the clock as the sitting's leave, Tidal is asked nothing, and the sitting is not in use for Tidal's
-// timer until it is heard from again, when it settles again as a new start would. Anything but true or false is a 400.
+// timer until it is heard from again. `opened: true` says the page has just opened the sitting, as its pings do until
+// one is answered: after a leave, that one settles it again as a new start would (R38), while another page's ping only
+// clears the leave. Each of the two is true or false; anything else is a 400.
 // Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
   const held = own('sittings', params.id, account.id)
@@ -634,9 +636,10 @@ route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const target = b.target === undefined ? undefined : goUntilOf(b.target)
   if (b.leaving !== undefined && typeof b.leaving !== 'boolean') throw new HttpError(400, 'Expected leaving to be true or false.')
+  if (b.opened !== undefined && typeof b.opened !== 'boolean') throw new HttpError(400, 'Expected opened to be true or false.')
   const leaving = b.leaving === true
   const s = sameSitting(held, account.id)
-  const { back } = keepActivity(db, account.id, s.id, now(), { elapsed, target, leaving })
+  const { back } = keepActivity(db, account.id, s.id, now(), { elapsed, target, leaving, opened: b.opened === true })
   send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id, { leaving, back }) })
 })
 

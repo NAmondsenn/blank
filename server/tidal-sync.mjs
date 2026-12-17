@@ -25,8 +25,9 @@
 // second device: heard from since the owner began, and no more than two minutes before someone was last at the owner,
 // or later) instead of stopping it, and that sitting's finish stops it. A sitting whose page said it was left inside
 // the app (Back, a link, any other page; never as it is hidden or closed) is in use for neither until it is heard from
-// again, and then it settles again as a new start would. So a timer Blank started never runs on after the last sitting
-// on it is done, nor stops under one still in use.
+// again; a page opening it again then ("Carry on") settles it again as a new start would, while another page's ping
+// (the sitting open on two) does not. So a timer Blank started never runs on after the last sitting on it is done, nor
+// stops under one still in use.
 // What the sitting says ('counting' or 'off') is what Tidal said last: counting while the timer runs, not paused, on the
 // sitting's subject. At most once a minute Blank passes activity on while it counts, and only looks while it is off.
 //
@@ -605,8 +606,9 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
      * kept going or woken by it. Answers with what Tidal said last. A sitting whose subject has gone from Tidal is off.
      * The sitting is the one with that number when the call came: its star may be deleted during the wait and the number
      * given to a new sitting, which this leaves alone (the sitting is gone, so off). `leaving`: its page says it is left
-     * (kept as left_at by the route), so Tidal is asked nothing. `back`: someone is at it again after a leave ("Carry
-     * on"), so it settles again at once, as a new start would: the timer may have been stopped or moved meanwhile.
+     * (kept as left_at by the route), so Tidal is asked nothing. `back`: a page opens it again after a leave ("Carry
+     * on"; keepActivity), so it settles again at once, as a new start would: the timer may have been stopped or moved
+     * meanwhile. Another page's ping is not `back`, so it never starts a timer he has stopped or moved meanwhile.
      */
     async activity(sittingId, accountId, { leaving = false, back = false } = {}) {
       const started = sittingOf(sittingId, accountId)?.started ?? null

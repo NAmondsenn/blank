@@ -1365,13 +1365,14 @@ test("left by Back, then another star of the subject finished within a minute wh
 /**
  * The sitting rig, with what the activity route does with a page's word (`heard`): it is kept on the sitting, as a leave
  * when the page says it is leaving (it unmounts inside the app: Back, a link, any other page), then the timer is told.
- * `onPrim()` opens a sitting on a second star of the subject: the other device's, or the one gone to by Back.
+ * `opened`: the page has just opened the sitting (its pings say so until one is answered). `onPrim()` opens a sitting on
+ * a second star of the subject: the other device's, or the one gone to by Back.
  */
 async function leaves(t) {
   const rig = await sitting(t)
   const { tidal, user, subject, db, row, clock, timer, id } = rig
-  const heard = (s, { leaving = false } = {}) => {
-    const { back } = keepActivity(db, id, s, clock.at, { leaving })
+  const heard = (s, { leaving = false, opened = false } = {}) => {
+    const { back } = keepActivity(db, id, s, clock.at, { leaving, opened })
     return timer.activity(s, id, { leaving, back })
   }
   const prim = addTopic(db, id, row(subject.id).id, 'Prim')
@@ -1397,7 +1398,7 @@ test("one device: A, Back to B, then back to A, whose Done comes within two minu
   clock.at += 30_000
   assert.equal(await heard(b, { leaving: true }), 'counting', 'Back to A')
   clock.at += 5_000
-  assert.equal(await heard(a), 'counting', '"Carry on"')
+  assert.equal(await heard(a, { opened: true }), 'counting', '"Carry on"')
   clock.at += MINUTE
   finish(a)
   assert.equal(await timer.end(a, id, true), 'counted')
@@ -1527,9 +1528,9 @@ test('a sitting left by Back and opened again ("Carry on") after the timer was s
   assert.equal(await timer.end(b, id, true), 'counted')
   assert.equal(running(), false)
   assert.deepEqual(actions(), ['start', 'stop'])
-  // "Carry on" at A: its first ping settles it again, which starts the timer.
+  // "Carry on" at A: the reopened page's first ping settles it again, which starts the timer.
   clock.at += 30_000
-  assert.equal(await heard(a), 'counting', 'counting again')
+  assert.equal(await heard(a, { opened: true }), 'counting', 'counting again')
   assert.equal(running(), true)
   assert.equal(owns(a), 1, "A's own start, so A's to stop")
   assert.deepEqual(actions(), ['start', 'stop', 'start'])
@@ -1538,6 +1539,61 @@ test('a sitting left by Back and opened again ("Carry on") after the timer was s
   assert.equal(await timer.end(a, id, true), 'counted')
   assert.equal(running(), false)
   assert.deepEqual(actions(), ['start', 'stop', 'start', 'stop'])
+})
+
+test("one sitting on two pages: the phone's page leaves, and the PC page's ping sends no start: another app's timer started meanwhile runs on", async t => {
+  const { tidal, user, clock, timer, id, open, actions, heard, owns } = await leaves(t)
+  const other = tidal.addSubject(user.id, { name: 'CSC2031 Security' })
+  // A starts the timer on the PC's page. On the phone he carries A on, then goes Back.
+  const a = open()
+  timer.start(a, id)
+  assert.equal(await heard(a, { opened: true }), 'counting', "the PC's page")
+  clock.at += 30_000
+  assert.equal(await heard(a, { opened: true }), 'counting', "the phone's page, carrying A on")
+  clock.at += 30_000
+  await heard(a, { leaving: true })
+  // He starts Notes' timer on another subject; the PC's page, still on the read step, pings a minute on.
+  tidal.startTimer(user.id, other.id, { source: 'notes' })
+  clock.at += MINUTE
+  assert.equal(await heard(a), 'off', "Notes' timer runs")
+  assert.deepEqual(actions(), ['start'], 'no start is sent')
+  const now = tidal.studyOf(user.id).timer
+  assert.deepEqual([now.active, now.source, now.subjectId], [true, 'notes', other.id], "Notes' timer runs on")
+  assert.equal(owns(a), 0)
+})
+
+test("after a leave only the page that opens the sitting again settles it again: another page's ping starts nothing, the reopened page's does", async t => {
+  const { clock, timer, id, open, finish, actions, heard, onPrim, owns, running } = await leaves(t)
+  const a = open()
+  timer.start(a, id)
+  assert.equal(await heard(a, { opened: true }), 'counting', "the PC's page")
+  clock.at += 30_000
+  assert.equal(await heard(a, { opened: true }), 'counting', "the phone's page, carrying A on")
+  clock.at += 30_000
+  await heard(a, { leaving: true })
+  // Back on the phone, then another star of the subject, sat and finished: its Done takes the timer over and stops it.
+  clock.at += 5_000
+  const b = onPrim()
+  timer.start(b, id)
+  assert.equal(await heard(b, { opened: true }), 'counting')
+  clock.at += 30_000
+  finish(b)
+  assert.equal(await timer.end(b, id, true), 'counted')
+  assert.equal(running(), false)
+  // The PC's page, still on A's read step, pings: not a return, so nothing is started.
+  clock.at += 30_000
+  assert.equal(await heard(a), 'off')
+  assert.equal(running(), false)
+  assert.deepEqual(actions(), ['start', 'stop'])
+  // He leaves A on the PC as well, and later opens it again on the phone ("Carry on"): that page's first ping settles it
+  // again, and it counts again.
+  clock.at += 10_000
+  await heard(a, { leaving: true })
+  clock.at += 5 * MINUTE
+  assert.equal(await heard(a, { opened: true }), 'counting', 'counting again')
+  assert.equal(running(), true)
+  assert.equal(owns(a), 1)
+  assert.deepEqual(actions(), ['start', 'stop', 'start'])
 })
 
 test("an idle-paused Blank timer woken by another app's activity: Done stops it while it is still Blank's, and leaves it once it is not", async t => {
@@ -1759,8 +1815,11 @@ test('a page left inside the app says so: not in use until heard from again, and
   const kept = await stored(a)
   assert.equal(kept.elapsed, 42)
   assert.equal(typeof kept.left_at, 'number', 'kept as left')
-  // Anything but true or false is a 400 and changes nothing.
-  for (const leaving of [1, 'yes', null, {}]) assert.equal((await say(a, { leaving })).status, 400, JSON.stringify(leaving))
+  // Anything but true or false is a 400 and changes nothing, for `leaving` and for `opened` alike.
+  for (const v of [1, 'yes', null, {}]) {
+    assert.equal((await say(a, { leaving: v })).status, 400, `leaving ${JSON.stringify(v)}`)
+    assert.equal((await say(a, { opened: v })).status, 400, `opened ${JSON.stringify(v)}`)
+  }
   assert.deepEqual(await stored(a), kept)
   // Another star of the subject carries the timer on, and its Done stops it: A, left, is not in use.
   const prim = await api(blank, cookie, 'POST', '/topics', { subjectId, name: 'Prim', selection: null, points: [{ id: 'a', text: 'Grow a tree' }] })
@@ -1770,8 +1829,8 @@ test('a page left inside the app says so: not in use until heard from again, and
   await stopOver(b)
   assert.deepEqual(verbs(actions()), ['start', 'stop'])
   assert.equal(timerOf().active, false)
-  // "Carry on": A's first ping brings it back, and it counts again.
-  assert.equal((await ping(cookie, a)).json.tidal, 'counting')
+  // "Carry on": the reopened page's first ping says so, which brings A back, and it counts again.
+  assert.equal((await say(a, { opened: true })).json.tidal, 'counting')
   assert.equal((await stored(a)).left_at, null)
   assert.deepEqual(verbs(actions()), ['start', 'stop', 'start'])
   assert.deepEqual([timerOf().active, timerOf().source], [true, 'blank'])

@@ -26,18 +26,19 @@ const tidalWord = tidal => (tidal === 'pending' || tidal === 'counting' ? tidal 
 /**
  * Someone is at sitting `sittingId` of the account at `at`: kept as its last activity, with the page's clock (`elapsed`)
  * and go until target when given (undefined leaves each as it is; a null target is go until off). `leaving`: the page
- * says it is left inside the app (it unmounts: Back, a link, any other page), kept as left_at. A sitting that has
- * finished keeps what it had. Returns { open, back }: whether the sitting was open, and whether this is someone at it
- * again after a leave.
+ * says it is left inside the app (it unmounts: Back, a link, any other page), kept as left_at; any other activity clears
+ * that. `opened`: the page has just opened the sitting ("Carry on"), as its pings say until one is answered. A sitting
+ * that has finished keeps what it had. Returns { open, back }: whether the sitting was open, and whether this is a page
+ * opening it again after a leave (another page's ping, the sitting open on two, is not).
  */
-export function keepActivity(db, accountId, sittingId, at, { elapsed, target, leaving = false } = {}) {
+export function keepActivity(db, accountId, sittingId, at, { elapsed, target, leaving = false, opened = false } = {}) {
   return db.tx(() => {
     const was = db.get('select left_at from sittings where id = ? and account_id = ? and ended is null', sittingId, accountId)
     if (!was) return { open: false, back: false }
     db.run('update sittings set active_at = ?, left_at = ? where id = ? and account_id = ?', at, leaving ? at : null, sittingId, accountId)
     if (elapsed !== undefined) db.run('update sittings set elapsed = ? where id = ? and account_id = ?', elapsed, sittingId, accountId)
     if (target !== undefined) db.run('update sittings set target = ? where id = ? and account_id = ?', target, sittingId, accountId)
-    return { open: true, back: was.left_at !== null && !leaving }
+    return { open: true, back: was.left_at !== null && !leaving && opened }
   })
 }
 

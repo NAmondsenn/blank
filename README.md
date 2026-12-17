@@ -120,9 +120,10 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     `{ id, tidal }`: `'pending'` while Blank, in the background, asks Tidal
     where the timer is and starts it on the topic's subject with the topic's name, unless it already runs live there (a
     paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A start Tidal answers with 404
-    (it no longer has the subject) makes the sitting `'off'` for good, as does a read that finds the subject deleted in
-    Tidal. A sitting owns the timer when its own start was answered with Blank's timer on that subject, and then it
-    alone of the account's sittings does. A start Tidal never answered at all (a timeout, or the connection dropped once
+    (it no longer has the subject) makes the sitting `'off'`, and it is not tried again unless he opens the sitting
+    again after leaving it (below); a read that finds the subject deleted in Tidal makes it `'off'` for good. A sitting
+    owns the timer when its own start was answered with Blank's timer on that subject, and then it alone of the
+    account's sittings does. A start Tidal never answered at all (a timeout, or the connection dropped once
     it was sent) may have been made, so the sitting owns the timer too, beside any other, and stays `'pending'`: its
     finish (the sweep's included) or its star's delete makes the guarded stop, at once if it has finished or gone by the
     time the call ends, and a start never made leaves no Blank timer to stop. A sitting that carried on a timer another
@@ -142,12 +143,16 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after the step
     began or the last touch (past that a page left open goes quiet, so it can't vouch for him forever). It keeps the
     screen on meanwhile where the browser can. As the page is hidden it sends the one this minute owes at once (fetch's
-    keepalive, as JSON). As the sitting page is left inside the app (Back, a link, any other page) it always sends one
-    with `leaving: true` (keepalive too; anything but true or false is a 400), and never as it is hidden or closed, so a
-    phone locked for paper writing is still in use. The leave keeps the clock and target as any activity does and asks
-    Tidal nothing. Until the sitting is heard from again (any activity or round) it is not in use for Tidal's timer: it
-    is never handed the timer, nor keeps another sitting from taking it over. Its first activity after that ("Carry
-    on") settles it again at once, as a new start would, so it counts again if the timer was stopped meanwhile. A round
+    keepalive, as JSON). As the sitting page is left inside the app (Back, a link, any other page) it sends one with
+    `leaving: true` (keepalive too), unless the sitting's finish has gone through or is under way (after a finish that
+    failed the sitting is still open, so it is sent); never as it is hidden or closed, so a phone locked for paper
+    writing is still in use. The leave keeps the clock and target as any activity does and asks Tidal nothing. Until the
+    sitting is heard from again (any activity or round, from any page) it is not in use for Tidal's timer: it is never
+    handed the timer, nor keeps another sitting from taking it over. A page that has just opened the sitting says
+    `opened: true` on its pings until one is answered. The first of those after a leave ("Carry on") settles the sitting
+    again at once, as a new start would, so it counts again if the timer was stopped meanwhile; a ping from another page
+    still open on the sitting only clears the leave, so it never starts a timer he has stopped, paused or moved to
+    another app meanwhile. `leaving` and `opened` are each true or false; anything else is a 400. A round
     saved (`POST /api/sittings/:id/rounds`) carries the clock as `seconds` too, checked the same way and kept as an
     activity keeps it. At most once a minute Blank then
     asks Tidal: while `'counting'` it passes the activity on, which keeps Tidal's idle clock going;

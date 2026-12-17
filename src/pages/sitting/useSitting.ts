@@ -16,8 +16,10 @@ import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKi
 // any input, and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after
 // the step began or the last touch (ruling R26), with the screen kept on meanwhile (R27). As the page is hidden, the
 // one this minute owes goes at once (R25). As it is left inside the app (Back, a link, any other page), it says so with
-// the clock, always (R37); never as it is hidden or closed, as a phone locked for paper writing is still in use. Each
-// round saved carries the clock as well.
+// the clock unless its finish has gone through or is under way (R37); never as it is hidden or closed, as a phone
+// locked for paper writing is still in use. Until one is answered, its pings say it has just opened the sitting, so
+// that only this page's return after a leave settles it again with Tidal (R38). Each round saved carries the clock as
+// well.
 
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
@@ -129,8 +131,12 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // ---------- activity ----------
   // The read step and paper writing count as someone there (ruling R26): `present` while they do, for the wake lock.
   const steady = !ended && (phase === 'read' || (phase === 'write' && mode === 'paper'))
-  const live = useRef({ target, ended })
-  live.current = { target, ended }
+  // `failed`: a finish that failed, which leaves the sitting open on the server (so leaving it still says so).
+  const live = useRef({ target, ended, failed: ending?.failed ?? false })
+  live.current = { target, ended, failed: ending?.failed ?? false }
+  // This page has just opened the sitting: its pings say so until one is answered, so that after a leave the server
+  // settles it again for this page ("Carry on") and never for another page still open on it (ruling R38).
+  const opening = useRef(true)
   const lastPing = useRef(0)
   const lastInput = useRef(Date.now())
   const steadySince = useRef<number | null>(steady ? Date.now() : null)
@@ -153,15 +159,20 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const ping = useCallback((hidden: boolean) => {
     lastPing.current = Date.now()
     const body: ActivityBody = { seconds: clock.seconds(), target: live.current.target ?? 0 }
+    if (opening.current) body.opened = true
     const path = `/api/sittings/${id}/activity`
     ;(hidden ? api.postKept<SittingActivity>(path, body) : api.post<SittingActivity>(path, body))
-      .then(r => { if (!live.current.ended) setTidal(r.tidal) })
+      .then(r => {
+        opening.current = false
+        if (!live.current.ended) setTidal(r.tidal)
+      })
       .catch(() => { /* Tidal's word stays as it was; the next minute tries again */ })
   }, [id, clock.seconds])
   // Left inside the app: the clock as a ping carries it, marked as leaving, so the server no longer counts the sitting in
   // use until it hears from it again. It goes a moment later, unless this sitting's page is back by then.
   const leave = useCallback(() => {
-    if (live.current.ended) return
+    // Not once the finish has gone through or is under way; after one that failed, the sitting is still open.
+    if (live.current.ended && !live.current.failed) return
     const body: ActivityBody = { seconds: clock.seconds(), target: live.current.target ?? 0, leaving: true }
     clearTimeout(leaves.get(id))
     leaves.set(id, setTimeout(() => {
