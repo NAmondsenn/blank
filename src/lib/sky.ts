@@ -332,12 +332,12 @@ export function frame(points: readonly Point[], view: Size, inset: Inset = NO_IN
   return { tx: pad.left + freeW / 2 - ((minX + maxX) / 2) * z, ty: pad.top + freeH / 2 - ((minY + maxY) / 2) * z, z }
 }
 
-/** The camera at zoom z, keeping the plane's point under the screen point `at` where it is. */
 /** The zoom the dotted lines are drawn for (pages I1): the camera's own once it settles; while it moves (an ease, a pinch)
  * the one it had at rest, so nothing inside the moving world is drawn again each frame. The lines snap sharp at the end,
  * as the stars do. */
 export const lineZoom = (atRest: number | null, z: number, moving: boolean) => (moving && atRest != null ? atRest : z)
 
+/** The camera at zoom z, keeping the plane's point under the screen point `at` where it is. */
 export function zoomAt(cam: Camera, z: number, at: Point): Camera {
   const x = (at.x - cam.tx) / cam.z
   const y = (at.y - cam.ty) / cam.z

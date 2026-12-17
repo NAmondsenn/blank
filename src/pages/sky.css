@@ -59,6 +59,10 @@
   /* A tablet, or a phone on its side: touch targets of 44 px, as on a phone (pages I2). */
   .sky-chips button { height: 44px; }
 }
+/* Touch at any width (a tablet in landscape is wider than 1100 px): 44 px too. A desktop with a mouse keeps 40 px. */
+@media (pointer: coarse) {
+  .sky-chips button { height: 44px; }
+}
 
 /* ---------- the card ---------- */
 

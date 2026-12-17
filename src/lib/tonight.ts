@@ -204,7 +204,6 @@ export function needLine(code: string, star: StarState, now: number, first: bool
   return `${code}, ${first ? 'last tested ' : ''}${agoText(star.lastTested, now)}`
 }
 
-/** The supernova moment's words: when it was last tested and how it went, then what happens next. */
 /** The supernova the moment plays: one already open while its star is still a supernova or a remnant, or else the newest
  * unseen one that still is. A star reignited since (in another tab, before a reload) keeps its novaAt, so it is still
  * unseen, but it shines: it never gets the moment, and an open one closes. */
@@ -214,6 +213,7 @@ export function momentStar(open: number | null, home: { novaUnseen: readonly num
   return home.novaUnseen.find(lost) ?? null
 }
 
+/** The supernova moment's words: when it was last tested and how it went, then what happens next. */
 export function novaText(star: StarState, now: number): string {
   const next = "What's left of it will fade over the next few weeks unless you reignite it."
   if (star.lastTested == null) return next

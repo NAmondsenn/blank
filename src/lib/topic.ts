@@ -170,6 +170,8 @@ export const NAME_MAX = 120
 export const POINTS_MAX = 2000
 /** The plain line under a pick of more than POINTS_MAX points, whose Continue (or Add the star) is held back; '' within it. */
 export const tooManyPoints = (count: number) => (count > POINTS_MAX ? 'A topic can have up to 2,000 points. Pick fewer to go on.' : '')
+/** The line under a new star's name: "1 point to recall.", "2,345 points to recall." (written as the cap's line is). */
+export const pointsToRecall = (count: number) => `${count.toLocaleString('en-GB')} ${count === 1 ? 'point' : 'points'} to recall.`
 
 /** Slides as ranges, numbered from 1: "1–3, 5, 7–9". */
 export function rangeLabel(xs: readonly number[]): string {
