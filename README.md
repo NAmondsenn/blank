@@ -159,7 +159,9 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
   - `DELETE /api/topics/:id` takes the star's sittings with it, so first it makes the guarded stop for any of them that
     owns the timer (an open one that counted takes it over first, as a finish would; the star's own sittings never
     count as in use). The delete waits for that, each call to Tidal within two seconds, and goes ahead whatever Tidal
-    says: a stop that fails is owed, as at a finish, and outlives the star.
+    says: a stop that fails is owed, as at a finish, and outlives the star. It does not wait for a sitting's start still
+    out to Tidal: when that answer lands, unless an open sitting on the subject already has the timer, the timer it
+    began is handed to a sitting on the subject begun since, or else stopped (owed, as at a finish, if that fails).
   - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
     `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
     (its `tidal` is Tidal's live word, not how it will finish). A sample account's is always `'none'`.

@@ -863,10 +863,104 @@ test("a ping waiting on its sitting's start touches nothing of a new sitting giv
   clock.at += MINUTE
   const n = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, ?)', id, topic, clock.at).lastInsertRowid)
   assert.equal(n, s, 'the number is given again')
-  const before = db.get('select * from sittings where id = ?', n)
+  // What a ping writes. (The timer S's start began is handed to N, which began since: the settle's doing, not the ping's.)
+  const pinged = () => db.get('select tidal, tidal_activity_at from sittings where id = ?', n)
+  const before = pinged()
   hold.release()
   assert.equal(await ping, 'off', 'S is gone')
-  assert.deepEqual(db.get('select * from sittings where id = ?', n), before, "N's Tidal ping clock and word are as they were")
+  assert.deepEqual(pinged(), before, "N's Tidal ping clock and word are as they were")
+})
+
+/**
+ * The sitting rig, and S: a sitting on a star of its own whose start reaches Tidal, which starts the timer. Tidal's answer
+ * is held back: `deleteStar()` deletes S's star as the route deletes one, and then `land()` lets the answer through.
+ */
+async function goneWhileStarting(t) {
+  let hold = null
+  const rig = await sitting(t, {
+    wrap: client => ({
+      ...client,
+      timerAction: async (grant, body) => {
+        const reply = await client.timerAction(grant, body)
+        if (body.action === 'start' && hold && !hold.reached) {
+          hold.reached = true
+          await hold.promise
+        }
+        return reply
+      },
+    }),
+  })
+  const { tidal, user, subject, db, row, clock, timer, id } = rig
+  const prim = addTopic(db, id, row(subject.id).id, 'Prim')
+  const s = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, ?)', id, prim, clock.at).lastInsertRowid)
+  hold = { reached: false }
+  hold.promise = new Promise(resolve => (hold.release = resolve))
+  timer.start(s, id)
+  for (let i = 0; i < 300 && !hold.reached; i++) await sleep(10)
+  assert.ok(hold.reached, 'the start reached Tidal')
+  assert.equal(tidal.studyOf(user.id).timer.active, true)
+  /** The guarded stop first (S has no timer of its own yet), then the rows. */
+  const deleteStar = async () => {
+    await timer.beforeDelete(prim, id)
+    db.run('delete from topics where id = ? and account_id = ?', prim, id)
+    assert.equal(db.get('select count(*) as n from sittings where id = ?', s).n, 0, 'S went with its star')
+  }
+  /** Lets Tidal's answer to S's start through, and resolves once S's settle is over (S's number not given again yet). */
+  const land = async () => {
+    hold.release()
+    assert.equal(await timer.activity(s, id), 'off', 'its settle is over, and it is gone')
+  }
+  const running = () => tidal.studyOf(user.id).timer.active
+  const owed = () => db.all('select subject from owed_stops where account_id = ?', id).map(o => o.subject)
+  const owns = x => db.get('select tidal_started from sittings where id = ?', x).tidal_started
+  return { ...rig, s, deleteStar, land, running, owed, owns }
+}
+
+test("a start that lands after its sitting has gone with its star leaves no timer running: the stop is made at once", async t => {
+  const { deleteStar, land, running, owed, actions } = await goneWhileStarting(t)
+  await deleteStar()
+  await land()
+  assert.equal(running(), false, 'the timer its start began is stopped')
+  assert.deepEqual(actions(), ['start', 'stop'])
+  assert.deepEqual(owed(), [])
+})
+
+test("a start that lands after its sitting has gone while Tidal is down for the stop: the stop is owed, and the next sweep makes it", async t => {
+  const { tidal, subject, db, clock, timer, deleteStar, land, running, owed, actions } = await goneWhileStarting(t)
+  await deleteStar()
+  tidal.fail = 'network'
+  await land()
+  tidal.fail = null
+  assert.deepEqual(owed(), [subject.id], 'the stop is owed')
+  assert.equal(running(), true, 'the stop did not reach Tidal')
+  clock.at += 60 * MINUTE
+  await sweepIdleSittings({ db, timer, now: clock.at })
+  assert.equal(running(), false, 'the next sweep made it')
+  assert.deepEqual(owed(), [])
+  assert.deepEqual(actions(), ['start', 'stop'])
+})
+
+test('a start that lands after its sitting has gone hands the timer to a sitting on the subject begun since, and not to one left before', async t => {
+  const { db, clock, timer, id, s, topic, open, finish, deleteStar, land, running, owns, actions } = await goneWhileStarting(t)
+  // N begins after S's start, and carries on the timer it began; A, on the subject, was last at a minute before S began.
+  const began = clock.at
+  clock.at += 10_000
+  const n = open()
+  timer.start(n, id)
+  assert.equal(await timer.activity(n, id), 'counting')
+  assert.equal(owns(n), 0, 'carried on, not started')
+  await deleteStar()
+  const a = Number(db.run('insert into sittings (account_id, topic_id, started, active_at) values (?, ?, ?, ?)',
+    id, topic, began - 2 * MINUTE, began - MINUTE).lastInsertRowid)
+  assert.notEqual(a, s, "S's number is not given again yet")
+  await land()
+  assert.deepEqual([owns(a), owns(n)], [0, 1], 'N was handed the timer, and A was not')
+  assert.equal(running(), true, "N's time still counts")
+  assert.deepEqual(actions(), ['start'])
+  finish(n)
+  assert.equal(await timer.end(n, id, true), 'counted')
+  assert.equal(running(), false, "N's Done stopped it")
+  assert.deepEqual(actions(), ['start', 'stop'])
 })
 
 test('a start Tidal answers with 404 (the subject is no longer there) is off, and is not tried again', async t => {
