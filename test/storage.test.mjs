@@ -397,7 +397,7 @@ test("a sample's 101st star is refused with a sentence, as are its 51st PDF, not
   assert.equal((await note()).status, 201)
   const source = await note()
   assert.equal(source.status, 507)
-  assert.deepEqual(source.json, { error: 'The sample can keep up to 50 PDFs and notes. Remove one to make room.' })
+  assert.deepEqual(source.json, { error: 'The sample can keep up to 50 PDFs and notes. Remove a PDF to make room.' })
 
   const sitting = (await api(blank, cookie, 'POST', '/sittings', { topicId: hundredth.json.id })).json.id
   fill(db, 199, `insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 0, 'hints', 'typed', '{}', 0, 1, 1)`, sitting)
@@ -493,7 +493,7 @@ test('everyone but the admin keeps to the caps: 1,000 stars, 500 PDFs, notes and
     const [s, n, c] = [await star(), await note(), await card()]
     if (capped) {
       assert.deepEqual([s.status, s.json], [507, { error: 'You can have up to 1,000 topics. Delete one to make room.' }])
-      assert.deepEqual([n.status, n.json], [507, { error: 'You can keep up to 500 PDFs and notes. Remove one to make room.' }])
+      assert.deepEqual([n.status, n.json], [507, { error: 'You can keep up to 500 PDFs and notes. Remove a PDF to make room.' }])
       assert.deepEqual([c.status, c.json], [507, { error: 'Blank can keep up to 5,000 cards for you, and these would go past that.' }])
     } else {
       assert.deepEqual([s.status, n.status, c.status], [201, 201, 201], 'the admin has no caps')

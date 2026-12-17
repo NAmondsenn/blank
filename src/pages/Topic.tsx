@@ -59,7 +59,7 @@ export function TopicPage({ id }: { id: number }) {
             <p role="alert">{error}</p>
             <button type="button" className="pill-glass" onClick={load}>Try again</button>
           </>
-        ) : <p className="topic-loading">Opening the star…</p>}
+        ) : <p className="topic-loading">Opening the topic…</p>}
       </main>
     )
   }
@@ -175,7 +175,7 @@ function Name({ topic, onRenamed }: { topic: TopicFull; onRenamed: (t: TopicFull
   return (
     <form className="topic-rename" onSubmit={e => { e.preventDefault(); void save() }}>
       <h1 id="topic-name" className="sr-only">{topic.name}</h1>
-      <label className="sr-only" htmlFor="topic-name-field">The star's name</label>
+      <label className="sr-only" htmlFor="topic-name-field">The topic's name</label>
       <input
         id="topic-name-field"
         className="topic-field"

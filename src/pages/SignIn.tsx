@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, errorText } from '../lib/api'
+import { useMedia } from '../lib/hooks'
 import { navigate } from '../lib/router'
 import { previewFigures, signinMessage, skySummary, waitingName, withoutSignin } from '../lib/front'
 import type { PreviewFigures } from '../lib/front'
@@ -75,6 +76,8 @@ function usePreview() {
 /** The sky's window: the made-up sky with its dying stars and supernovas named, a quiet clear sky while there are no
  * stars, or a line while it loads or can't. */
 function SkyWindow({ data, failed }: { data: PreviewData | null; failed: boolean }) {
+  // On a phone the window is too small for names across its lines: there it shows the stars alone (review M2).
+  const phone = useMedia('(max-width: 760px)')
   if (!data) {
     return (
       <div className="fp-window">
@@ -91,7 +94,7 @@ function SkyWindow({ data, failed }: { data: PreviewData | null; failed: boolean
   }
   return (
     <div className="fp-window">
-      <SkyMap stars={data.stars} subjects={data.subjects} interactive={false} camera="fixed" labels="urgent" tags="code" label={skySummary(data)} />
+      <SkyMap stars={data.stars} subjects={data.subjects} interactive={false} camera="fixed" labels={phone ? 'none' : 'urgent'} tags="code" label={skySummary(data)} />
     </div>
   )
 }

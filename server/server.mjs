@@ -347,7 +347,7 @@ route('POST', '/api/sources', async (req, res, { account }) => {
   const title = str(b.title)
   const cap = capFor(account, 500, 50)
   if (db.get('select count(*) as n from sources where account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs and notes. Remove one to make room.`)
+    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs and notes. Remove a PDF to make room.`)
   }
   const text = JSON.stringify(content)
   roomForRows(account, ROW_BYTES + bytesOf(title, text))

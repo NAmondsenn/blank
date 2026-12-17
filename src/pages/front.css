@@ -109,6 +109,7 @@
 .fp-stages-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .fp-total { font-size: 15px; font-weight: 600; }
 .fp-stages ul { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 900px) and (max-width: 1119px) { .fp-stages ul { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 18px; } }
 .fp-stages li { display: grid; grid-template-rows: auto auto auto 1fr; justify-items: center; align-content: start; gap: 4px; text-align: center; }
 .fp-stages li b { margin-top: 4px; font-size: 24px; line-height: 1.1; font-weight: 600; color: var(--sc); }
 .fp-stage-name { font-size: 13.5px; line-height: 1.3; font-weight: 600; }
