@@ -12,7 +12,9 @@
 .con-more { grid-row: 5; justify-self: start; align-self: start; }
 
 .con-head { font-size: inherit; letter-spacing: normal; }
-.con-head a { display: inline-grid; grid-template-columns: 10px auto; column-gap: 10px; align-items: center; max-width: 100%; color: var(--text); text-decoration: none; }
+/* At least 44 px tall even for a subject with no name, whose code alone is one 24 px line (pages I2, found by the final
+   checks). */
+.con-head a { display: inline-grid; grid-template-columns: 10px auto; column-gap: 10px; align-items: center; min-height: 44px; max-width: 100%; color: var(--text); text-decoration: none; }
 .con-head i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px 2px var(--c); }
 .con-code { font-size: 18px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
 .con-name { grid-column: 2; margin-top: 2px; font-size: 14px; line-height: 1.4; font-weight: 400; color: var(--dim); overflow-wrap: anywhere; }
