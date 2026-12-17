@@ -134,7 +134,9 @@ create index if not exists sessions_account on sessions(account_id);
 // subject besides those whose start went unanswered, and a finished one only while that stop is under way (one that
 // fails is owed in owed_stops). tidal_activity_at: when Blank last asked Tidal anything for it. See tidal-sync.mjs.
 // elapsed: the page's clock, in seconds, as its last activity said; active_at: when someone was last at the sitting (its
-// start, an activity or a round), so an open one can be carried on and one left for 12 hours finished. See sittings.mjs.
+// start, an activity or a round), so an open one can be carried on and one left for 12 hours finished; left_at: when its
+// page last said it was left inside the app (Back, a link, any other page; never as it is hidden or closed), until
+// someone is at it again: until then it is not in use for Tidal's timer (tidal-sync.mjs). See sittings.mjs.
 // point_count: a topic's number of points, and item_count: a source's number of slides, prompts or blocks, each written
 // with what it counts, so lists never parse whole contents to count them (ruling R30).
 const ADDED = {
@@ -143,7 +145,7 @@ const ADDED = {
   sources: [['item_count', 'integer']],
   exams: [['tidal_id', 'text']],
   sittings: [['tidal', 'text'], ['tidal_started', 'integer not null default 0'], ['tidal_activity_at', 'integer'], ['elapsed', 'integer not null default 0'],
-    ['active_at', 'integer']],
+    ['active_at', 'integer'], ['left_at', 'integer']],
 }
 
 // Made once the columns they cover are there. One subject or exam of an account per Tidal id; null ids never clash.

@@ -25,16 +25,19 @@ const tidalWord = tidal => (tidal === 'pending' || tidal === 'counting' ? tidal 
 
 /**
  * Someone is at sitting `sittingId` of the account at `at`: kept as its last activity, with the page's clock (`elapsed`)
- * and go until target when given (undefined leaves each as it is; a null target is go until off). A sitting that has
- * finished keeps what it had. Returns whether the sitting was open.
+ * and go until target when given (undefined leaves each as it is; a null target is go until off). `leaving`: the page
+ * says it is left inside the app (it unmounts: Back, a link, any other page), kept as left_at. A sitting that has
+ * finished keeps what it had. Returns { open, back }: whether the sitting was open, and whether this is someone at it
+ * again after a leave.
  */
-export function keepActivity(db, accountId, sittingId, at, { elapsed, target } = {}) {
+export function keepActivity(db, accountId, sittingId, at, { elapsed, target, leaving = false } = {}) {
   return db.tx(() => {
-    const open = db.run('update sittings set active_at = ? where id = ? and account_id = ? and ended is null', at, sittingId, accountId).changes > 0
-    if (!open) return false
+    const was = db.get('select left_at from sittings where id = ? and account_id = ? and ended is null', sittingId, accountId)
+    if (!was) return { open: false, back: false }
+    db.run('update sittings set active_at = ?, left_at = ? where id = ? and account_id = ?', at, leaving ? at : null, sittingId, accountId)
     if (elapsed !== undefined) db.run('update sittings set elapsed = ? where id = ? and account_id = ?', elapsed, sittingId, accountId)
     if (target !== undefined) db.run('update sittings set target = ? where id = ? and account_id = ?', target, sittingId, accountId)
-    return true
+    return { open: true, back: was.left_at !== null && !leaving }
   })
 }
 

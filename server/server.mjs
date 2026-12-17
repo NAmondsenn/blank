@@ -623,16 +623,21 @@ route('POST', '/api/sittings', async (req, res, { account }) => {
 // The page says someone is at the sitting: once at its start, then at most once a minute while someone is there (and
 // as the page is hidden, rulings R25 and R26). Each keeps the page's clock (`seconds`) and its go until `target` (0 for
 // none) when sent, so a sitting opened again carries on from them (sittings.mjs); a finished sitting keeps what it had.
-// Either may be left out; a bad one is a 400 and nothing changes. Tidal hears of it at most once a minute. Always
-// { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
+// Either may be left out; a bad one is a 400 and nothing changes. Tidal hears of it at most once a minute. `leaving:
+// true` says the page is left inside the app (Back, a link, any other page; never as it is hidden or closed, ruling
+// R37): kept with the clock as the sitting's leave, Tidal is asked nothing, and the sitting is not in use for Tidal's
+// timer until it is heard from again, when it settles again as a new start would. Anything but true or false is a 400.
+// Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
   const held = own('sittings', params.id, account.id)
   const b = await readJson(req)
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const target = b.target === undefined ? undefined : goUntilOf(b.target)
+  if (b.leaving !== undefined && typeof b.leaving !== 'boolean') throw new HttpError(400, 'Expected leaving to be true or false.')
+  const leaving = b.leaving === true
   const s = sameSitting(held, account.id)
-  keepActivity(db, account.id, s.id, now(), { elapsed, target })
-  send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id) })
+  const { back } = keepActivity(db, account.id, s.id, now(), { elapsed, target, leaving })
+  send(res, 200, { ok: true, tidal: await timer.activity(s.id, account.id, { leaving, back }) })
 })
 
 // A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.

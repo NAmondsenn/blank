@@ -15,7 +15,9 @@ import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKi
 // The server hears that someone is at the sitting at most once a minute, with the clock and the go until target: after
 // any input, and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after
 // the step began or the last touch (ruling R26), with the screen kept on meanwhile (R27). As the page is hidden, the
-// one this minute owes goes at once (R25). Each round saved carries the clock as well.
+// one this minute owes goes at once (R25). As it is left inside the app (Back, a link, any other page), it says so with
+// the clock, always (R37); never as it is hidden or closed, as a phone locked for paper writing is still in use. Each
+// round saved carries the clock as well.
 
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
@@ -49,6 +51,10 @@ const isFinal = (status: number) => status === 400 || status in FINAL
 /** Why it failed, as whole sentences: never a browser's own words (a call that never got there says so plainly). */
 const said = (e: unknown) => FINAL[statusOf(e)] ?? errorText(e)
 const unsaved = (e: unknown): Saving => ({ busy: false, error: said(e), status: statusOf(e) })
+
+/** A sitting page's leave, by the sitting's number, queued as the page unmounts: the same sitting's page back at once
+ * (StrictMode mounts each page twice as it starts) takes it back, so only a page really left says it was. */
+const leaves = new Map<number, ReturnType<typeof setTimeout>>()
 
 /** Clears what this browser kept under the account's sitting `id`, for a new sitting: its number can be one a deleted
  * star's sitting had, and nothing kept under it is this one's. */
@@ -152,7 +158,21 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
       .then(r => { if (!live.current.ended) setTidal(r.tidal) })
       .catch(() => { /* Tidal's word stays as it was; the next minute tries again */ })
   }, [id, clock.seconds])
+  // Left inside the app: the clock as a ping carries it, marked as leaving, so the server no longer counts the sitting in
+  // use until it hears from it again. It goes a moment later, unless this sitting's page is back by then.
+  const leave = useCallback(() => {
+    if (live.current.ended) return
+    const body: ActivityBody = { seconds: clock.seconds(), target: live.current.target ?? 0, leaving: true }
+    clearTimeout(leaves.get(id))
+    leaves.set(id, setTimeout(() => {
+      leaves.delete(id)
+      api.postKept<SittingActivity>(`/api/sittings/${id}/activity`, body).catch(() => { /* the sweep finishes it in time */ })
+    }, 0))
+  }, [id, clock.seconds])
   useEffect(() => {
+    // Back at once (StrictMode's second mount): the leave just queued is taken back.
+    clearTimeout(leaves.get(id))
+    leaves.delete(id)
     const touch = () => { lastInput.current = Date.now() }
     const events = ['pointerdown', 'keydown', 'scroll', 'touchstart', 'input'] as const
     events.forEach(e => window.addEventListener(e, touch, { passive: true, capture: true }))
@@ -176,14 +196,15 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     document.addEventListener('visibilitychange', seen)
     window.addEventListener('pagehide', hide)
     return () => {
-      // Left inside the app (the browser's Back, the back gesture), no pagehide comes: the owed one goes now (pages M4).
-      hide()
+      // Left inside the app (the browser's Back, the back gesture, a link), no pagehide comes: the leave goes instead,
+      // with the clock the owed ping would have carried (pages M4). A page closed or hidden never runs this.
+      leave()
       events.forEach(e => window.removeEventListener(e, touch, { capture: true }))
       clearInterval(every)
       document.removeEventListener('visibilitychange', seen)
       window.removeEventListener('pagehide', hide)
     }
-  }, [ping, stateAt, showPresent])
+  }, [id, ping, leave, stateAt, showPresent])
 
   // ---------- the steps ----------
   const go = (next: Phase) => {

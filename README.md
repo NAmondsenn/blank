@@ -133,7 +133,7 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     on the subject has been in use since the owner began and since someone was last at the owner (heard from no more
     than two minutes before that, as pages are heard from about once a minute), hands that sitting the timer instead of
     stopping it, and that sitting's Done stops it. So the phone's time still counts after the PC's Done, while a sitting
-    left by Back before the owner began is never handed the timer.
+    left by Back before the owner began is never handed the timer, nor is one whose page said it was left (below).
   - `POST /api/sittings/:id/activity` takes `{ seconds, target }`, each optional: the page's clock in whole seconds
     (kept to 12 hours) and its go until target, a whole percentage from 1 to 100 or 0 for none. Anything else (null,
     true, "60", 2.5, 101) is a 400 and changes nothing. It answers `{ ok: true, tidal }`, `tidal` being `'pending'`
@@ -142,8 +142,14 @@ They are Tidal's, read and changed through the account's grant (`server/tidal-sy
     and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after the step
     began or the last touch (past that a page left open goes quiet, so it can't vouch for him forever). It keeps the
     screen on meanwhile where the browser can. As the page is hidden it sends the one this minute owes at once (fetch's
-    keepalive, as JSON). A round saved (`POST /api/sittings/:id/rounds`) carries the clock as `seconds` too, checked the
-    same way and kept as an activity keeps it. At most once a minute Blank then
+    keepalive, as JSON). As the sitting page is left inside the app (Back, a link, any other page) it always sends one
+    with `leaving: true` (keepalive too; anything but true or false is a 400), and never as it is hidden or closed, so a
+    phone locked for paper writing is still in use. The leave keeps the clock and target as any activity does and asks
+    Tidal nothing. Until the sitting is heard from again (any activity or round) it is not in use for Tidal's timer: it
+    is never handed the timer, nor keeps another sitting from taking it over. Its first activity after that ("Carry
+    on") settles it again at once, as a new start would, so it counts again if the timer was stopped meanwhile. A round
+    saved (`POST /api/sittings/:id/rounds`) carries the clock as `seconds` too, checked the same way and kept as an
+    activity keeps it. At most once a minute Blank then
     asks Tidal: while `'counting'` it passes the activity on, which keeps Tidal's idle clock going;
     while `'off'` it only looks at the timer, so another subject's or app's timer is never kept going or woken by it;
     while `'pending'` it tries the start again. Each answer keeps `tidal` up to date: a timer paused by hand in Tidal

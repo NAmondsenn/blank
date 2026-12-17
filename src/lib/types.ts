@@ -153,7 +153,8 @@ export type SittingStart = { id: number; tidal: TidalTimer }
 
 /** POST /api/sittings/:id/activity, with the page's clock in whole seconds and its go until target (1 to 100, or 0 for
  * none). Each may be left out; anything else is a 400. A round saved carries the clock too (`seconds`). */
-export type ActivityBody = { seconds?: number; target?: number }
+/** `leaving`: the sitting page is left inside the app (it unmounts), never sent as it is hidden or closed. */
+export type ActivityBody = { seconds?: number; target?: number; leaving?: boolean }
 export type SittingActivity = { ok: true; tidal: TidalTimer }
 
 /** A round as the page keeps it: its marks by point (which say which points it was on). */
