@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { api, ApiError, errorText } from '../lib/api'
 import { Link, query } from '../lib/router'
 import type { SittingStart, StartBody, TopicData } from '../lib/types'
-import { MilkyWay } from '../components/stars/MilkyWay'
+import { NightSky } from '../components/stars/NightSky'
 import { StarIcon } from '../components/stars/Star'
 import { HealMoment } from '../components/stars/HealMoment'
 import { Bar } from './sitting/Bar'
@@ -116,7 +116,7 @@ function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; on
   // The moment and the finished page say how the star stands as the finish answered.
   const endedAt = useMemo(() => (s.end ? Date.now() : 0), [s.end])
   // The night behind it all never changes, so marking a point or a new step doesn't draw its stars again.
-  const night = useMemo(() => <div className="sit-night" aria-hidden="true"><MilkyWay band={false} /></div>, [])
+  const night = useMemo(() => <div className="sit-night" aria-hidden="true"><NightSky /></div>, [])
 
   const blankIt = () => {
     const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -188,7 +188,7 @@ function Finishing({ s }: { s: Sitting }) {
 function Opening() {
   return (
     <div className="sit sit-opening" aria-busy="true">
-      <div className="sit-night" aria-hidden="true"><MilkyWay band={false} /></div>
+      <div className="sit-night" aria-hidden="true"><NightSky /></div>
       <span className="st-tw"><StarIcon stage="shining" size={34} /></span>
       <p className="sr-only">Opening the sitting</p>
     </div>
@@ -198,9 +198,9 @@ function Opening() {
 function Trouble({ error, gone }: { error: string; gone: boolean }) {
   return (
     <div className="sit sit-opening">
-      <div className="sit-night" aria-hidden="true"><MilkyWay band={false} /></div>
+      <div className="sit-night" aria-hidden="true"><NightSky /></div>
       <div className="sit-trouble" role="alert">
-        <h1>{gone ? 'This star is not in your sky' : "The sitting didn't open"}</h1>
+        <h1>{gone ? 'This topic is not in your sky' : "The sitting didn't open"}</h1>
         <p>{gone ? 'It may have been deleted on another screen.' : error}</p>
         <Link className="pill" to="/sky" replace>Back to your sky</Link>
       </div>

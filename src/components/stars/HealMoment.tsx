@@ -6,7 +6,7 @@ import { healWords, marksSpoken, marksText, roundChip } from '../../lib/sitting'
 import type { HealArt, HealWords } from '../../lib/sitting'
 import { minutesText } from '../../lib/tonight'
 import type { RoundSummary, SittingEnd, SkyStar, Stage } from '../../lib/types'
-import { MilkyWay } from './MilkyWay'
+import { NightSky } from './NightSky'
 import { StarIcon } from './Star'
 import './heal.css'
 
@@ -58,7 +58,7 @@ export function HealMoment({ name, end, skyHref, now, onClose }: {
         if (!ref.current?.open) close()
       }}
     >
-      <MilkyWay band={false} />
+      <NightSky />
       <HealArtwork art={words.art} from={end.before.stage} to={end.after.stage} />
       <div className="hl-text" data-stage={words.stage}>
         <p className="hl-tag"><i aria-hidden="true" />{words.tag}</p>

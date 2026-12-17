@@ -1,6 +1,6 @@
 import './stars.css'
 
-// Every gradient, filter and shape the star marks, the list icons and the Milky Way draw with, from the Stars mockups.
+// Every gradient, filter and shape the star marks and the list icons draw with, from the Stars mockups.
 // Mounted once in App, in a hidden SVG (not display: none, which some browsers would draw nothing from); every other SVG
 // on the page points into it by id. The keyframes come with it, from stars.css.
 
@@ -40,10 +40,6 @@ export function SkyDefs() {
           <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves={4} seed={15} result="t" />
           <feDisplacementMap in="SourceGraphic" in2="t" scale="40" xChannelSelector="R" yChannelSelector="G" />
           <feGaussianBlur stdDeviation="5" />
-        </filter>
-        {/* the other constellations, shadowed out while one is in focus */}
-        <filter id="st-mute" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2200" height="1600">
-          <feColorMatrix type="saturate" values="0" />
         </filter>
 
         <g id="st-shine">
@@ -87,32 +83,6 @@ export function SkyDefs() {
         </symbol>
         <symbol id="st-i-remnant" viewBox="-13 -13 26 26"><circle r="10" fill="#d79ac4" opacity="0.35" /><circle r="6" fill="#9fb4ff" opacity="0.25" /></symbol>
         <symbol id="st-i-new" viewBox="-13 -13 26 26"><circle r="10" fill="#3a2d52" /><circle r="3" fill="#ff9a6a" opacity="0.5" /></symbol>
-
-        {/* the Milky Way: a haze, clouds of light, dark lanes of dust and a brighter core, each across the band */}
-        <linearGradient id="st-band-haze" x1="0" x2="0" y1="0" y2="1">
-          {stops([[0, '#7f8cff', 0], [0.1, '#7f8cff', 0.02], [0.19, '#8692ff', 0.08], [0.3, '#909cff', 0.13], [0.5, '#a3adff', 0.16], [0.7, '#909cff', 0.13], [0.81, '#8692ff', 0.08], [0.9, '#7f8cff', 0.02], [1, '#7f8cff', 0]])}
-        </linearGradient>
-        <linearGradient id="st-band" x1="0" x2="0" y1="0" y2="1">
-          {stops([[0, '#fff', 0], [0.12, '#fff', 0.35], [0.3, '#fff', 0.8], [0.5, '#fff', 0.95], [0.7, '#fff', 0.8], [0.88, '#fff', 0.35], [1, '#fff', 0]])}
-        </linearGradient>
-        <linearGradient id="st-band-lane" x1="0" x2="0" y1="0" y2="1">
-          {stops([[0, '#fff', 0], [0.3, '#fff', 0.85], [0.55, '#fff', 1], [0.8, '#fff', 0.6], [1, '#fff', 0]])}
-        </linearGradient>
-        <linearGradient id="st-band-core" x1="0" x2="0" y1="0" y2="1">
-          {stops([[0, '#eef0ff', 0], [0.5, '#f4f0ff', 0.16], [1, '#eef0ff', 0]])}
-        </linearGradient>
-        <filter id="st-milky" x="-20%" y="-50%" width="140%" height="200%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.0045 0.013" numOctaves={5} seed={3} result="t" />
-          <feColorMatrix in="t" type="matrix" values="0 0 0 0 .62  0 0 0 0 .66  0 0 0 0 1  0 0 0 1.6 -.48" result="c" />
-          <feComposite in="c" in2="SourceGraphic" operator="in" result="m" />
-          <feGaussianBlur in="m" stdDeviation="2.5" />
-        </filter>
-        <filter id="st-lanes" x="-20%" y="-50%" width="140%" height="200%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.0032 0.024" numOctaves={4} seed={11} result="t" />
-          <feColorMatrix in="t" type="matrix" values="0 0 0 0 .01  0 0 0 0 .012  0 0 0 0 .05  0 0 0 3.3 -1.3" result="c" />
-          <feComposite in="c" in2="SourceGraphic" operator="in" result="m" />
-          <feGaussianBlur in="m" stdDeviation="3.5" />
-        </filter>
       </defs>
     </svg>
   )

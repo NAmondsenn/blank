@@ -6,9 +6,10 @@ import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
   cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement, needYouText, scaleLabels,
-  lineZoom,
+  lineZoom, LIFE_ORDER, stageMeans, stageToDo,
 } from '../src/lib/sky.ts'
 import { placeStar, subjectSlot } from '../server/sky.mjs'
+import { STAGES } from '../server/stars.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 
 process.env.TZ = 'Europe/London'
@@ -767,4 +768,23 @@ test("the dotted lines keep the width they had at rest while the camera moves, a
   assert.equal(lineZoom(null, 0.8, true), 0.8, 'the first camera is taken as it is, moving or not')
   assert.equal(lineZoom(0.8, 1.6, true), 0.8, 'an ease or a pinch under way keeps the width it had at rest')
   assert.equal(lineZoom(0.8, 1.6, false), 1.6, 'settled, the lines are drawn for the new zoom')
+})
+
+// ---------- the key: what each stage means, and what to do about it ----------
+
+test("the key goes through a star's life in order, every stage once, as the star model has them", () => {
+  assert.deepEqual(LIFE_ORDER, ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant'])
+  assert.deepEqual([...LIFE_ORDER].sort(), [...STAGES].sort())
+})
+
+test('each stage says in plain words what it means and what to do about it (his look, 17 December)', () => {
+  assert.deepEqual(LIFE_ORDER.map(s => [stageLabel(s), stageMeans(s), stageToDo(s)]), [
+    ['Not lit yet', 'Never tested', 'Test it to light it'],
+    ['Shining', 'Remembered', 'Nothing to do yet'],
+    ['Cooling', 'Starting to fade', 'Test it soon'],
+    ['Red giant', 'Fading fast', 'Test it to heal it'],
+    ['Dying', 'Nearly forgotten', 'Test it now'],
+    ['Supernova', 'Forgotten', 'Test it to reignite it'],
+    ['Remnant', 'Forgotten a while ago', 'Test it to reignite it'],
+  ])
 })

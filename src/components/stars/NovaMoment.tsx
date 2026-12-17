@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { Link } from '../../lib/router'
 import { novaText } from '../../lib/tonight'
 import type { SkyStar } from '../../lib/types'
-import { MilkyWay } from './MilkyWay'
+import { NightSky } from './NightSky'
 import './nova.css'
 
 // The supernova moment (stars-nova): a star he hasn't seen go, shown once, full screen over Tonight. The dying star
@@ -66,7 +66,7 @@ export function NovaMoment({ star, now, onSeen, onClose }: {
         if (!ref.current?.open) close()
       }}
     >
-      <MilkyWay band={false} />
+      <NightSky />
       <NovaArt />
       <div className="nv-text">
         <p className="nv-when">{when}</p>

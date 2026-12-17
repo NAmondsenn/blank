@@ -4,23 +4,22 @@ import { ChevronLeft } from 'lucide-react'
 import { api, errorText } from '../lib/api'
 import { Link, navigate, query } from '../lib/router'
 import { useMedia } from '../lib/hooks'
-import { NO_SUBJECTS, SKY_INTRO, skyCountText, stageLabel, viewAnnouncement } from '../lib/sky'
+import { LIFE_ORDER, NO_SUBJECTS, SKY_INTRO, skyCountText, stageLabel, stageMeans, stageToDo, viewAnnouncement } from '../lib/sky'
 import type { Inset } from '../lib/sky'
-import type { SkyData, Stage } from '../lib/types'
-import { MilkyWay } from '../components/stars/MilkyWay'
+import type { SkyData } from '../lib/types'
+import { NightSky } from '../components/stars/NightSky'
 import { SkyMap } from '../components/stars/SkyMap'
 import { ConstellationCard, SkyCard, StarCard } from '../components/stars/SkyCard'
 import { StarIcon } from '../components/stars/Star'
 import './sky.css'
 
-// The whole sky (stars-sky): every topic a star, a constellation for each subject, the Milky Way behind them. The address
+// The whole sky (stars-sky): every topic a star, a constellation for each subject, the deep night behind them. The address
 // holds what is shown (?subject= brings one constellation forward, ?star= picks a star), so Tonight's lists can open the
-// sky on either. Bringing a constellation forward shadows the others out where they are (his note 3, rulings R20 and
-// R20b): from 1100 px wide the camera stays; narrower, it frames the constellation but stays far enough out for its
+// sky on either. Bringing a constellation forward quietens the others to half strength where they are (his note 3, rulings
+// R20 and R20b; his look): from 1100 px wide the camera stays; narrower, it frames the constellation but stays far enough out for its
 // neighbours to show. Beside the map a card says what the picked star, the constellation or the whole sky needs; on a
 // phone the card is a sheet over the bottom of the map.
 
-const KEY: Stage[] = ['shining', 'cooling', 'giant', 'dying', 'nova', 'remnant', 'new']
 /** Below 1100 px, how much closer than the whole sky the camera may go to frame a constellation. */
 const FOCUS_ZOOM = 1.5
 const sameInset = (a: Inset | null, b: Inset) => !!a && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
@@ -197,7 +196,7 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
 
   return (
     <main className="sky" ref={pageRef} style={zoomAt}>
-      <MilkyWay />
+      <NightSky />
 
       <header className="sky-top" ref={topRef}>
         {!phone && (
@@ -249,12 +248,16 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
       <p className="sr-only" role="status">{announce}</p>
 
       {hasStars && (!phone || keyOpen) && (
+        // What each star means in plain words, and what to do about it (his look, 17 December: the names alone said
+        // nothing), in a star's life order.
         <div className="sky-key" ref={keyRef}>
-          <ul aria-label="Key">
-            {KEY.map(s => (
-              <li key={s}>
+          <ul aria-label="Key: what each star means">
+            {LIFE_ORDER.map(s => (
+              <li key={s} data-stage={s}>
                 <StarIcon stage={s} size={18} />
-                {stageLabel(s)}
+                <span className="sky-key-name">{stageLabel(s)}</span>
+                <span className="sky-key-means">{stageMeans(s)}</span>
+                <span className="sky-key-do">{stageToDo(s)}</span>
               </li>
             ))}
           </ul>
@@ -266,7 +269,7 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
           <h2>Nothing in your sky yet</h2>
           {/* A topic needs a subject (ruling R17): with none yet, the way on is Tidal. */}
           <p>{subjects.length ? SKY_INTRO : NO_SUBJECTS}</p>
-          {subjects.length > 0 && <Link className="pill" to="/new">Light your first star</Link>}
+          {subjects.length > 0 && <Link className="pill" to="/new">Add your first topic</Link>}
           {!subjects.length && tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}
         </div>
       )}

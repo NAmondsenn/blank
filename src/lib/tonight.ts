@@ -184,8 +184,8 @@ export function listOrder<T extends { id: number; star: StarState }>(stars: read
   })
 }
 
-/** How long a star in trouble has left, in the two parts a wide row sets on two lines (stars-home): ['2 days', 'left'],
- * ['1 day', 'left']; on its last day ['Last day']; one that has gone supernova ['Gone']. */
+/** How long a star in trouble has left, in its two parts: ['2 days', 'left'], ['1 day', 'left']; on its last day
+ * ['Last day']; one that has gone supernova ['Gone']. */
 export function leftParts(star: StarState): string[] {
   if (star.stage === 'nova' || star.stage === 'remnant') return ['Gone']
   const days = star.daysLeft ?? 0
@@ -193,7 +193,7 @@ export function leftParts(star: StarState): string[] {
   return [many(days, 'day', 'days'), 'left']
 }
 
-/** The same on one line, as a phone's row says it: "2 days left", "Last day", "Gone". */
+/** The same on one line, as every row on Tonight says it: "2 days left", "Last day", "Gone". */
 export const leftText = (star: StarState) => leftParts(star).join(' ')
 
 /** A row's second line on Tonight: its constellation and when it was last tested ("last tested" said on the first row

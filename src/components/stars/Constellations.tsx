@@ -8,7 +8,7 @@ import './constellations.css'
 
 // The constellations as columns (stars-home): each subject's code and name, its health, and its stars, the ones that
 // need him first. His note 3: a star opens the sky toggled to its constellation with that star picked, the others
-// still there but shadowed out; the header and "All N stars" open the sky on the constellation. Tonight shows the first
+// still there at half strength; the header and "All N stars" open the sky on the constellation. Tonight shows the first
 // few of each; the topics page every one. Each column's parts share rows with its neighbours' (constellations.css), so
 // a name that wraps doesn't push its bar out of line.
 

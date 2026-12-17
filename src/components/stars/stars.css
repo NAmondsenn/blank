@@ -35,7 +35,7 @@
 
 .st-icon { display: block; flex: none; overflow: visible; }
 
-/* The Milky Way and the faint stars: drawn once into a layer of their own, as nothing in them moves. */
+/* The night's faint stars (NightSky): drawn once into a layer of their own, as nothing in them moves. */
 .mw { position: absolute; inset: 0; overflow: hidden; pointer-events: none; contain: strict; will-change: transform; }
 .mw svg { display: block; }
 

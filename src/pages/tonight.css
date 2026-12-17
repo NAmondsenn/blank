@@ -1,7 +1,7 @@
 /* Tonight (Tonight.tsx). Wide, as stars-home: the words on the left over a soft dark, the sky's window bleeding off to the
    right, the figures in a row, the constellations in three columns. On a phone, as stars-phone: the date and title, the
-   most urgent constellation framed, its chips, and a sheet holding the rest. The night itself (the band and the faint
-   stars) stays put while the page scrolls over it, like the glows behind every page. */
+   most urgent constellation framed, its chips, and a sheet holding the rest. The night itself (the faint stars) stays
+   put while the page scrolls over it, like the glows behind every page. */
 
 .tn { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 44px 50px; }
 .tn-night { position: fixed; inset: 0; z-index: -1; opacity: 0.6; pointer-events: none; }
@@ -11,7 +11,7 @@
 .tn-hero { display: grid; grid-template-columns: 380px minmax(0, 1fr); min-height: 650px; }
 
 .tn-lead { position: relative; z-index: 2; grid-column: 1; grid-row: 1; padding-top: 26px; }
-/* A soft dark behind the words, so they read over the band and any star under them. */
+/* A soft dark behind the words, so they read over any star under them. */
 .tn-lead::before {
   content: '';
   position: absolute;
@@ -30,7 +30,7 @@
 .tn-need .sky-row { min-height: 0; padding: 9px 0; border-top: 0; }
 .tn-need .sky-row b { font-size: 18px; line-height: 1.2; }
 .tn-need .sky-row small { font-size: 13.5px; line-height: 1.5; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tn-need .sky-row-aside { font-size: 14px; line-height: 1.15; font-weight: 700; }
+.tn-need .sky-row-aside { font-size: 14px; line-height: 1.15; font-weight: 700; white-space: nowrap; text-align: right; }
 .tn-more { display: inline-flex; align-items: center; min-height: 44px; color: var(--dim); font-size: 14.5px; font-weight: 600; text-decoration: none; }
 .tn-more:hover { color: var(--text); }
 .tn-calm { margin-top: 26px; font-size: 15px; color: var(--dim); }

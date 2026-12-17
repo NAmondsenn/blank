@@ -42,10 +42,10 @@
 .sm[data-moving] .sm-world { will-change: transform; }
 .sm-svg { display: block; overflow: visible; }
 
-/* The other constellations while one is in focus: still there, shadowed out, without colour, quiet. The dim is at once
-   (pages I1): a fade, theirs or their lines', would draw every dimmed constellation again under its plane-wide filter
-   each frame, while the camera eases. */
-.sm-dim { opacity: 0.22; filter: url(#st-mute); }
+/* The other constellations while one is in focus: still there and clearly visible, only quieter: their stars and their
+   lines at half strength, in their own colours (his look, 17 December: near black was far too dark). No filter, and the
+   dim is at once (pages I1): a fade would draw every dimmed constellation again each frame while the camera eases. */
+.sm-dim { opacity: 0.5; }
 .sm-dim :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift) { animation-play-state: paused; }
 /* Dotted lines a steady hairline wide at any zoom: drawn for the zoom the camera settles at (--line-z, set by the map
    only once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. */
@@ -56,7 +56,6 @@
   stroke-dasharray: calc(1.4px / var(--line-z, var(--cam-z))) calc(4.2px / var(--line-z, var(--cam-z)));
   stroke-linecap: round;
 }
-.sm-dim .sm-lines { opacity: 0.3; }
 .sm-glow { transition: opacity 0.7s ease; }
 
 /* Buttons and labels, at the camera's positions but never scaled by it. */

@@ -4,11 +4,11 @@ import { api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { useMedia, useScrollFade, useSize } from '../lib/hooks'
 import { NO_SUBJECTS, SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
-import { brightFigure, chipText, examFigure, healedFigure, leftParts, leftText, momentStar, needLine, urgentSubject, weekFigure } from '../lib/tonight'
+import { brightFigure, chipText, examFigure, healedFigure, leftText, momentStar, needLine, urgentSubject, weekFigure } from '../lib/tonight'
 import type { HomeData, SkyStar, Subject } from '../lib/types'
 import { Constellations } from '../components/stars/Constellations'
 import { Figure } from '../components/stars/Figure'
-import { MilkyWay } from '../components/stars/MilkyWay'
+import { NightSky } from '../components/stars/NightSky'
 import { NovaMoment } from '../components/stars/NovaMoment'
 import { Health, StarRow } from '../components/stars/SkyCard'
 import { SkyMap } from '../components/stars/SkyMap'
@@ -88,7 +88,7 @@ export function TonightPage({ tidalUrl }: { tidalUrl: string }) {
   const props = { data, error, onRetry: load, now, onPick: pick, headingRef, tidalUrl }
   return (
     <main className="tn">
-      <div className="tn-night" aria-hidden="true"><MilkyWay /></div>
+      <div className="tn-night" aria-hidden="true"><NightSky /></div>
       {phone ? <PhoneTonight {...props} /> : <WideTonight {...props} />}
       {novaStar && <NovaMoment star={novaStar} now={now} onSeen={() => seen(novaStar.id)} onClose={closeMoment} />}
     </main>
@@ -227,12 +227,9 @@ function NeedList({ stars, subjects, now, phone }: { stars: SkyStar[]; subjects:
   const needs = needYou(stars)
   if (!needs.length) return <p className="tn-calm">Nothing needs you tonight.</p>
   const code = (s: SkyStar) => subjects.find(x => x.id === s.subjectId)?.code ?? ''
-  // How long each has left: on two lines in a wide row ("2 days" over "left", as stars-home sets it), one on a phone.
-  const left = (s: SkyStar) => {
-    if (phone) return s.star.stage === 'nova' ? 'Supernova' : leftText(s.star)
-    const [time, word] = leftParts(s.star)
-    return word ? <>{time}<br />{word}</> : time
-  }
+  // How long each has left, always on one line and to the right ("2 days left", "Gone"), so the column reads evenly
+  // (his look, 17 December: "2 days" over "left" beside a one-line "Gone" looked uneven).
+  const left = (s: SkyStar) => (phone && s.star.stage === 'nova' ? 'Supernova' : leftText(s.star))
   return (
     <section className="tn-need" aria-labelledby="tn-need-title">
       <h2 id="tn-need-title">{needYouText(needs.length)}</h2>
@@ -325,7 +322,7 @@ function EmptySky({ hasSubjects, tidalUrl, line = false }: { hasSubjects: boolea
       {hasSubjects ? (
         <>
           {line && <p>{SKY_INTRO}</p>}
-          <Link className="pill" to="/new">Light your first star</Link>
+          <Link className="pill" to="/new">Add your first topic</Link>
         </>
       ) : (
         <>

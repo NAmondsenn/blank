@@ -6,7 +6,7 @@ import type { PreviewFigures } from '../lib/front'
 import { SKY_INTRO } from '../lib/sky'
 import type { Me, PreviewData } from '../lib/types'
 import { BlankMark } from '../components/stars/Brand'
-import { MilkyWay } from '../components/stars/MilkyWay'
+import { NightSky } from '../components/stars/NightSky'
 import { SkyMap } from '../components/stars/SkyMap'
 import { StarIcon } from '../components/stars/Star'
 import './front.css'
@@ -33,14 +33,14 @@ export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
 
   return (
     <div className="fp">
-      <div className="fp-night" aria-hidden="true"><MilkyWay /></div>
+      <div className="fp-night" aria-hidden="true"><NightSky /></div>
       <header className="app-head fp-head">
         <span className="app-brand"><BlankMark size={38} />Blank</span>
         {waiting && <SignOut me={me} onMe={onMe} />}
       </header>
       <main className="fp-hero">
         <div className="fp-title">
-          <p className="fp-eyebrow"><i aria-hidden="true" />Preview · made-up data</p>
+          <p className="fp-eyebrow">Preview · made-up data</p>
           <h1>Blank</h1>
           <p className="fp-line">{SKY_INTRO}</p>
         </div>
@@ -218,20 +218,24 @@ function SignOut({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
   )
 }
 
-/** The sky's numbers: how many stars are in each stage of a star's life, and this week's revising. */
+/** The sky's numbers: how many stars are in each stage of a star's life, with what the stage means, and this week's
+ * revising. */
 function Numbers({ figures }: { figures: PreviewFigures }) {
   return (
     <section className="fp-numbers" aria-labelledby="fp-numbers-title">
       <h2 id="fp-numbers-title" className="sr-only">The sky in numbers</h2>
       <div className="fp-panel fp-stages">
-        <p className="fp-label">In the sky now</p>
-        <p className="fp-total">{figures.total === 1 ? '1 star' : `${figures.total} stars`}</p>
+        <div className="fp-stages-head">
+          <p className="fp-label">In the sky now</p>
+          <p className="fp-total">{figures.total === 1 ? '1 star' : `${figures.total} stars`}</p>
+        </div>
         <ul>
           {figures.stages.map(s => (
             <li key={s.stage} data-stage={s.stage}>
               <StarIcon stage={s.stage} size={30} />
-              <span>{s.label}</span>
               <b>{s.count}</b>
+              <span className="fp-stage-name">{s.label}</span>
+              <span className="fp-stage-means">{s.means}</span>
             </li>
           ))}
         </ul>
