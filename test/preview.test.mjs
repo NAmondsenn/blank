@@ -15,14 +15,14 @@ const { previewData, previewCache } = await import('../server/preview.mjs')
 
 const DAY = 24 * 60 * 60 * 1000
 const BODY_KEYS = ['counts', 'healedThisWeek', 'minutesThisWeek', 'sittingsThisWeek', 'stars', 'subjects']
-const CODES = ['CSC2031', 'CSC2032', 'CSC2035']
+const CODES = ['Artificial Intelligence', 'The Solar System', 'World War II']
 
 /** That `body` is a made-up sky as the map draws it, with its numbers: 28 stars in 3 subjects, every stage there, and
  * believable figures for this week. */
 function madeUp(body) {
   assert.deepEqual(Object.keys(body).sort(), BODY_KEYS)
   assert.deepEqual(body.subjects.map(s => s.code), CODES)
-  assert.ok(body.subjects.every(s => s.name && /^#[0-9a-f]{6}$/i.test(s.colour)))
+  assert.ok(body.subjects.every(s => (s.name || s.code) && /^#[0-9a-f]{6}$/i.test(s.colour)))
   assert.equal(body.stars.length, 28)
   const subjects = new Set(body.subjects.map(s => s.id))
   assert.ok(body.stars.every(s => subjects.has(s.subjectId) && s.name && Number.isFinite(s.x) && Number.isFinite(s.y)))
@@ -65,7 +65,7 @@ test('the preview is a made-up sky: 28 topics in 3 subjects, every stage there, 
   const body = previewData(now)
   madeUp(body)
   // Names show, since none of it is real; a remnant fades, a living star does not.
-  assert.ok(body.stars.some(s => s.name === 'Bellman-Ford'))
+  assert.ok(body.stars.some(s => s.name === 'D-Day'))
   assert.ok(body.stars.some(s => s.star.stage === 'remnant' && s.star.fade > 0))
   assert.ok(body.stars.filter(s => s.star.stage === 'shining').every(s => s.star.fade === 0))
 })

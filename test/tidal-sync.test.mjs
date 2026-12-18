@@ -2050,7 +2050,7 @@ test('a sample account sits without ever calling Tidal', async t => {
   const before = calls()
   const cookie = await sampleSignIn(blank)
   const sky = (await api(blank, cookie, 'GET', '/sky')).json
-  const topicId = sky.stars.find(s => s.name === 'Requirements').id
+  const topicId = sky.stars.find(s => s.name === 'Comets').id
   const start = await startSitting(cookie, topicId)
   assert.equal(start.status, 201)
   assert.equal(start.json.tidal, 'off')

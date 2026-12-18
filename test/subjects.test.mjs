@@ -87,7 +87,7 @@ test('a sample: the subject is made in Blank only, in a colour of the seed palet
   assert.ok(!sky.some(s => s.colour === made.colour), 'a colour no subject of the sample has')
   // The same name gives it back, as Tidal compares names.
   assert.equal((await add(cookie, 'PHILOSOPHY  of Mind')).json.subject.id, made.id)
-  assert.equal((await add(cookie, 'csc2032 algorithm design and analysis')).json.subject.id, sky.find(s => s.code === 'CSC2032').id)
+  assert.equal((await add(cookie, 'world war II')).json.subject.id, sky.find(s => s.code === 'World War II').id)
   const colours = new Set([...sky, made].map(s => s.colour))
   for (let i = 5; i <= 12; i++) {
     const next = await add(cookie, `Subject ${i}`)

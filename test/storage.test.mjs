@@ -353,7 +353,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
   assert.deepEqual(files(), [])
 
   // A note or a template says what it is.
-  const note = (await api(blank, cookie, 'GET', '/sources')).json.sources.find(s => s.title === 'Week 6: Shortest paths')
+  const note = (await api(blank, cookie, 'GET', '/sources')).json.sources.find(s => s.title === 'Lesson 5: Turning points')
   assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 topics.' })
 })
 

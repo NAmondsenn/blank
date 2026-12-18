@@ -39,7 +39,7 @@ const inside = (a, b) => a.x >= b.x - 1e-9 && a.y >= b.y - 1e-9 && a.x + a.w <= 
 // ---------- constellation lines ----------
 
 test('each constellation is joined by n - 1 lines that reach every one of its stars, and no line joins two constellations', () => {
-  const stars = MOCKUP_STARS.map((s, i) => ({ id: i + 1, subjectId: { CSC2032: 10, CSC2031: 20, CSC2035: 30 }[s.code], x: s.x, y: s.y }))
+  const stars = MOCKUP_STARS.map((s, i) => ({ id: i + 1, subjectId: { 'World War II': 10, 'Artificial Intelligence': 20, 'The Solar System': 30 }[s.code], x: s.x, y: s.y }))
   const edges = constellationLines(stars)
   const subjectOf = new Map(stars.map(s => [s.id, s.subjectId]))
   for (const e of edges) {

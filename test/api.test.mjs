@@ -17,7 +17,7 @@ let BASE
 let cookie = ''
 let other = '' // a second account's session cookie
 let sampleId // the sample account's number, which its files are named with
-let healedSitting // the sitting that heals Bellman-Ford
+let healedSitting // the sitting that heals D-Day
 let uploaded // a file the sample account uploaded
 let sqlite // the server's database, opened alongside it to make old-style rows
 
@@ -66,7 +66,7 @@ test('the sample sign-in opens a new account seeded with the sample sky', async 
   assert.ok(Number.isInteger(sampleId) && sampleId > 0)
   const home = await call('GET', '/api/home')
   assert.equal(home.status, 200)
-  assert.deepEqual(home.body.subjects.map(s => s.code), ['CSC2031', 'CSC2032', 'CSC2035'])
+  assert.deepEqual(home.body.subjects.map(s => s.code), ['Artificial Intelligence', 'The Solar System', 'World War II'])
   assert.equal(home.body.stars.length, 28)
 })
 
@@ -86,47 +86,47 @@ test('the sample home: every star at its mockup stage, the next exam, the figure
     assert.equal(star.y, want.y)
     assert.ok(star.pointCount >= 4 && star.pointCount <= 8)
   }
-  const bf = starNamed(home.stars, 'Bellman-Ford')
+  const bf = starNamed(home.stars, 'D-Day')
   assert.equal(bf.star.daysLeft, 2)
   assert.equal(bf.rounds, 6)
-  assert.equal(starNamed(home.stars, 'Concurrency hazards').star.daysLeft, 4)
-  const xss = starNamed(home.stars, 'Cross-site scripting')
+  assert.equal(starNamed(home.stars, 'Black holes').star.daysLeft, 4)
+  const xss = starNamed(home.stars, 'Neural networks')
   assert.ok(Math.abs(xss.star.novaAt - (now - 3 * HOUR)) < 5 * 60_000)
   assert.deepEqual(home.novaUnseen, [xss.id])
 
   assert.match(home.today, /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) \d{1,2} [A-Z][a-z]+$/)
   assert.equal(home.nextExam.days, 30)
   assert.equal(home.nextExam.kind, 'exam')
-  assert.equal(codeOf.get(home.nextExam.subjectId), 'CSC2032')
-  assert.equal(home.nextExam.durationMin, 120)
+  assert.equal(codeOf.get(home.nextExam.subjectId), 'World War II')
+  assert.equal(home.nextExam.durationMin, 90)
   assert.equal(home.week.inTidal, null, 'a sample is never linked to Tidal, so its week says nothing about Tidal')
-  const csc2032 = home.subjects.find(s => s.code === 'CSC2032')
-  assert.equal(csc2032.examDate, new Date(home.nextExam.at).toLocaleDateString('en-CA'))
-  assert.equal(home.subjects.find(s => s.code === 'CSC2031').examDate, null) // coursework is not an exam
-  assert.deepEqual(csc2032.sky, { cx: 470, cy: 560, r: 330 })
-  assert.equal(csc2032.gone, false)
+  const wwii = home.subjects.find(s => s.code === 'World War II')
+  assert.equal(wwii.examDate, new Date(home.nextExam.at).toLocaleDateString('en-CA'))
+  assert.equal(home.subjects.find(s => s.code === 'Artificial Intelligence').examDate, null) // coursework is not an exam
+  assert.deepEqual(wwii.sky, { cx: 470, cy: 560, r: 330 })
+  assert.equal(wwii.gone, false)
 
   assert.deepEqual([home.bright.bright, home.bright.total, home.bright.trouble, home.bright.lost, home.bright.notLit], [12, 28, 6, 3, 7])
-  assert.equal(home.bright.first.name, 'Bellman-Ford')
+  assert.equal(home.bright.first.name, 'D-Day')
   assert.equal(home.week.sittings, 5)
   assert.equal(home.week.seconds, 7800)
   assert.equal(home.week.subjects, 3)
   assert.equal(home.week.longest.seconds, 2880)
   assert.equal(home.healed.count, 3)
-  assert.ok(!home.healed.names.includes('Bellman-Ford'))
+  assert.ok(!home.healed.names.includes('D-Day'))
   assert.ok(Array.isArray(home.suggestions))
 })
 
 test('the sky lists the subjects with their regions and every star', async () => {
   const { status, body } = await call('GET', '/api/sky')
   assert.equal(status, 200)
-  assert.deepEqual(body.subjects.map(s => s.sky.r), [280, 330, 280])
+  assert.deepEqual(body.subjects.map(s => s.sky.r), [280, 280, 330])
   assert.equal(body.stars.length, 28)
-  assert.equal(starNamed(body.stars, 'Requirements').star.stage, 'new')
+  assert.equal(starNamed(body.stars, 'Comets').star.stage, 'new')
 })
 
 test('a topic says how its star stands and how its life went', async () => {
-  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'Bellman-Ford')
+  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'D-Day')
   const { status, body } = await call('GET', `/api/topics/${bf.id}`)
   assert.equal(status, 200)
   assert.equal(body.star.stage, 'dying')
@@ -138,15 +138,15 @@ test('a topic says how its star stands and how its life went', async () => {
 })
 
 test('seeing a supernova clears it from the ones not yet seen', async () => {
-  const xss = starNamed((await call('GET', '/api/sky')).body.stars, 'Cross-site scripting')
+  const xss = starNamed((await call('GET', '/api/sky')).body.stars, 'Neural networks')
   const r = await call('POST', `/api/topics/${xss.id}/nova-seen`, {})
   assert.equal(r.status, 200)
   assert.deepEqual(r.body, { ok: true })
   assert.deepEqual((await call('GET', '/api/home')).body.novaUnseen, [])
 })
 
-test('a full sitting with every point got heals Bellman-Ford', async () => {
-  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'Bellman-Ford')
+test('a full sitting with every point got heals D-Day', async () => {
+  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'D-Day')
   const points = (await call('GET', `/api/topics/${bf.id}`)).body.topic.points
   const sitting = await call('POST', '/api/sittings', { topicId: bf.id })
   assert.equal(sitting.status, 201)
@@ -161,17 +161,17 @@ test('a full sitting with every point got heals Bellman-Ford', async () => {
   assert.equal(end.body.firstLight, false)
   assert.equal(end.body.seconds, 660)
   assert.deepEqual(end.body.rounds, [{ n: 1, kind: 'full', mode: 'typed', got: 4, total: 4 }])
-  assert.equal(end.body.next.name, 'Concurrency hazards')
+  assert.equal(end.body.next.name, 'Black holes')
   assert.equal(end.body.next.star.stage, 'dying')
   const home = (await call('GET', '/api/home')).body
-  assert.equal(starNamed(home.stars, 'Bellman-Ford').star.stage, 'shining')
+  assert.equal(starNamed(home.stars, 'D-Day').star.stage, 'shining')
   assert.equal(home.healed.count, 4)
-  assert.equal(home.healed.last.name, 'Bellman-Ford')
+  assert.equal(home.healed.last.name, 'D-Day')
   assert.equal(home.week.inTidal, null, 'nor once a sample has finished a sitting')
 })
 
 test('finishing a sitting again changes nothing, and a finished sitting takes no more rounds', async () => {
-  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'Bellman-Ford')
+  const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'D-Day')
   const stored = sqlite.prepare('select ended, seconds from sittings where id = ?').get(healedSitting)
   const again = await call('POST', `/api/sittings/${healedSitting}/end`, { seconds: 0 })
   assert.equal(again.status, 200)
@@ -195,7 +195,7 @@ test('finishing a sitting again changes nothing, and a finished sitting takes no
 })
 
 test('a first full sitting lights a new star; hint rounds alone change nothing', async () => {
-  const req = starNamed((await call('GET', '/api/sky')).body.stars, 'Requirements')
+  const req = starNamed((await call('GET', '/api/sky')).body.stars, 'Comets')
   const points = (await call('GET', `/api/topics/${req.id}`)).body.topic.points
   const half = Object.fromEntries(points.map((p, i) => [p.id, i % 2]))
   let sitting = await call('POST', '/api/sittings', { topicId: req.id })
@@ -328,7 +328,7 @@ test("a PDF source and a round's photo can name only the account's own uploads",
   }
   assert.equal((await source(uploaded)).status, 201)
 
-  const req = starNamed((await call('GET', '/api/sky')).body.stars, 'Requirements')
+  const req = starNamed((await call('GET', '/api/sky')).body.stars, 'Comets')
   const points = (await call('GET', `/api/topics/${req.id}`)).body.topic.points
   const results = Object.fromEntries(points.map(p => [p.id, 1]))
   const sitting = (await call('POST', '/api/sittings', { topicId: req.id })).body.id
@@ -370,8 +370,8 @@ test('another account can neither read nor change your stars, and its own empty 
   other = await signInAs(blank, tidal, tidal.addAccount({ username: 'other' }).id)
 
   const mine = (await call('GET', '/api/sky')).body.stars
-  const bf = starNamed(mine, 'Bellman-Ford')
-  const xss = starNamed(mine, 'Cross-site scripting')
+  const bf = starNamed(mine, 'D-Day')
+  const xss = starNamed(mine, 'Neural networks')
   const open = await call('POST', '/api/sittings', { topicId: bf.id })
   assert.equal(open.status, 201)
 
@@ -406,7 +406,7 @@ const otherId = () => sqlite.prepare(`select id from accounts where username = '
 test("another account can't reach your sources, key facts, cards, stars or sittings by their numbers", async () => {
   const subjectId = await subjectOf()
   const note = (await call('GET', '/api/sources')).body.sources.find(s => s.kind === 'note')
-  const star = starNamed((await call('GET', '/api/sky')).body.stars, 'Requirements')
+  const star = starNamed((await call('GET', '/api/sky')).body.stars, 'Comets')
   const sitting = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
   const points = [{ id: 'a', text: 'A point' }]
   const theirs = Number(sqlite.prepare(`insert into subjects (account_id, code, name, colour) values (?, 'CSC9999', 'Theirs', '#123456')`).run(otherId()).lastInsertRowid)
@@ -422,7 +422,7 @@ test("another account can't reach your sources, key facts, cards, stars or sitti
     assert.deepEqual([res.status, res.body], [404, { error: 'Not found.' }], `${method} ${path}`)
   }
   assert.equal((await call('GET', `/api/sources/${note.id}`)).body.title, note.title)
-  assert.equal((await call('GET', `/api/topics/${star.id}`)).body.topic.name, 'Requirements')
+  assert.equal((await call('GET', `/api/topics/${star.id}`)).body.topic.name, 'Comets')
   assert.equal(sqlite.prepare('select elapsed from sittings where id = ?').get(sitting).elapsed, 0)
   assert.equal(sqlite.prepare('select count(*) as n from cards where subject_id = ?').get(subjectId).n, 0)
   assert.equal((await call('POST', `/api/sittings/${sitting}/end`, { seconds: 1 })).status, 200)

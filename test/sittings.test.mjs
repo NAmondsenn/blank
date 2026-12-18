@@ -349,7 +349,7 @@ async function age(id, ms) {
 const stored = async id => (await blank.db()).prepare('select elapsed, target, active_at, ended from sittings where id = ?').get(id)
 
 test("activity stores the page's clock and target while the sitting is open; a finished sitting keeps what it had", async () => {
-  const star = await starNamed('Heaps')
+  const star = await starNamed('Battle of Britain')
   const start = await api(blank, cookie, 'POST', '/sittings', { topicId: star.id, target: 80 })
   assert.equal(start.status, 201)
   const id = start.json.id
@@ -381,7 +381,7 @@ test("activity stores the page's clock and target while the sitting is open; a f
 })
 
 test('activity takes whole seconds and a target from 1 to 100 (0 for none), each or neither: anything else is a 400 and changes nothing', async () => {
-  const star = await starNamed('Hashing')
+  const star = await starNamed('The Blitz')
   const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id, target: 80 })).json.id
   await age(id, MINUTE)
   const before = await stored(id)
@@ -409,7 +409,7 @@ test('activity takes whole seconds and a target from 1 to 100 (0 for none), each
 })
 
 test('every route that reads a body wants a JSON object: null, a list or a bare value is a 400, never a 500', async () => {
-  const star = await starNamed('Heaps')
+  const star = await starNamed('Battle of Britain')
   const source = (await api(blank, cookie, 'GET', '/sources')).json.sources[0]
   const sitting = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
   const routes = [
@@ -428,7 +428,7 @@ test('every route that reads a body wants a JSON object: null, a list or a bare 
 })
 
 test('a round saved carries the clock, kept as an activity keeps it; a bad clock saves nothing', async () => {
-  const star = await starNamed('Asymptotic analysis')
+  const star = await starNamed('Causes of the war')
   const points = (await topicOf(star.id)).topic.points
   const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id, target: 70 })).json.id
   await age(id, 30 * MINUTE)
@@ -455,7 +455,7 @@ test('a round saved carries the clock, kept as an activity keeps it; a bad clock
 })
 
 test('a sitting starts with go until as an activity takes it: 1 to 100, or 0 or none given for none; anything else is a 400 that starts nothing', async () => {
-  const star = await starNamed('Master theorem')
+  const star = await starNamed('Appeasement')
   const count = async () => (await blank.db()).prepare('select count(*) as n from sittings where topic_id = ?').get(star.id).n
   const start = body => api(blank, cookie, 'POST', '/sittings', { topicId: star.id, ...body })
   const before = await count()
@@ -474,7 +474,7 @@ test('a sitting starts with go until as an activity takes it: 1 to 100, or 0 or 
 })
 
 test('a finish takes the clock in whole seconds, as an activity does: a bad or missing one is a 400 that finishes nothing', async () => {
-  const star = await starNamed('Network flow')
+  const star = await starNamed('The home front')
   const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
   const end = body => api(blank, cookie, 'POST', `/sittings/${id}/end`, body)
   for (const body of [{}, { seconds: null }, { seconds: -1 }, { seconds: 2.5 }, { seconds: '60' }, { seconds: true }, { seconds: [] }, { seconds: {} }]) {
@@ -505,7 +505,7 @@ test('every error the server words is a sentence ending with a full stop, fit to
 })
 
 test('a topic opened again carries on its open sitting: its rounds so far with their marks, the clock and the target as last sent', async () => {
-  const star = await starNamed('Dijkstra\'s algorithm')
+  const star = await starNamed('Stalingrad')
   assert.equal((await topicOf(star.id)).open, null, 'nothing open yet')
   const points = (await topicOf(star.id)).topic.points
   const id = (await api(blank, cookie, 'POST', '/sittings', { topicId: star.id })).json.id
@@ -529,7 +529,7 @@ test('a topic opened again carries on its open sitting: its rounds so far with t
 
   // Tonight names it, the most recently active open sitting first.
   const home = (await api(blank, cookie, 'GET', '/home')).json
-  assert.deepEqual(home.open, { topicId: star.id, name: "Dijkstra's algorithm" })
+  assert.deepEqual(home.open, { topicId: star.id, name: 'Stalingrad' })
 
   await api(blank, cookie, 'POST', `/sittings/${id}/end`, { seconds: 800 })
   assert.equal((await topicOf(star.id)).open, null, 'finished, nothing to carry on')
@@ -537,15 +537,15 @@ test('a topic opened again carries on its open sitting: its rounds so far with t
 })
 
 test('Tonight names the open sitting active last; one with no activity for 12 hours is not carried on', async () => {
-  const older = await starNamed('Greedy algorithms')
-  const newer = await starNamed('Divide and conquer')
+  const older = await starNamed('Barbarossa')
+  const newer = await starNamed('The war begins')
   const first = (await api(blank, cookie, 'POST', '/sittings', { topicId: older.id })).json.id
   const second = (await api(blank, cookie, 'POST', '/sittings', { topicId: newer.id })).json.id
   await age(first, 2 * HOUR)
   await age(second, HOUR)
-  assert.deepEqual((await api(blank, cookie, 'GET', '/home')).json.open, { topicId: newer.id, name: 'Divide and conquer' })
+  assert.deepEqual((await api(blank, cookie, 'GET', '/home')).json.open, { topicId: newer.id, name: 'The war begins' })
   await ping(first, { seconds: 60 })
-  assert.deepEqual((await api(blank, cookie, 'GET', '/home')).json.open, { topicId: older.id, name: 'Greedy algorithms' }, 'a ping makes it the latest')
+  assert.deepEqual((await api(blank, cookie, 'GET', '/home')).json.open, { topicId: older.id, name: 'Barbarossa' }, 'a ping makes it the latest')
 
   // Twelve hours since anyone was at either: neither is carried on, though the sweep has not finished them yet.
   await age(first, IDLE_MS)

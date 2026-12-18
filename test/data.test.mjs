@@ -144,7 +144,7 @@ test("a topic's history is read for its own account only", () => {
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
   const other = Number(db.run(`insert into accounts (username, display_name, created) values ('b', 'B', 1)`).lastInsertRowid)
   seedSample(db, owner, Date.now())
-  const topic = db.get(`select id from topics where account_id = ? and name = 'Bellman-Ford'`, owner).id
+  const topic = db.get(`select id from topics where account_id = ? and name = 'D-Day'`, owner).id
   const mine = topicHistory(db, owner, topic)
   assert.equal(mine.sittings.length, 4)
   assert.equal(mine.rounds.length, 6)
@@ -157,7 +157,7 @@ test("a topic's history reads only what the pages use: never a round's attempt o
   const db = openDb(freshDir())
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
   seedSample(db, owner, Date.now())
-  const topic = db.get(`select id from topics where account_id = ? and name = 'Bellman-Ford'`, owner).id
+  const topic = db.get(`select id from topics where account_id = ? and name = 'D-Day'`, owner).id
   db.run(`update rounds set attempt = ?, photo = ? where sitting_id in (select id from sittings where topic_id = ?)`, 'x'.repeat(100_000), `${owner}-${'a'.repeat(24)}.jpg`, topic)
   const { sittings, rounds } = topicHistory(db, owner, topic)
   assert.deepEqual(Object.keys(rounds[0]).sort(), ['created', 'got', 'kind', 'mode', 'n', 'results', 'sitting_id', 'total'])
@@ -272,9 +272,9 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
 
     const subjects = db.all('select * from subjects where account_id = ? order by slot', accountId)
     assert.deepEqual(subjects.map(s => [s.code, s.name, s.colour, s.slot]), [
-      ['CSC2032', 'Algorithm Design and Analysis', '#45e6cf', 0],
-      ['CSC2031', 'Security Programming', '#56e896', 1],
-      ['CSC2035', 'Software Systems Design and Implementation', '#b592ff', 2],
+      ['World War II', '', '#45e6cf', 0],
+      ['Artificial Intelligence', '', '#56e896', 1],
+      ['The Solar System', '', '#b592ff', 2],
     ])
     for (const s of subjects) assert.equal(s.sky_r, subjectSlot(s.slot).r)
     const codeOf = new Map(subjects.map(s => [s.id, s.code]))
@@ -291,10 +291,10 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
       assert.ok(star.pointCount >= 4 && star.pointCount <= 8, `${want.name} has ${star.pointCount} points`)
     }
     const byName = name => sky.find(t => t.name === name)
-    assert.equal(byName('Bellman-Ford').star.daysLeft, 2, when)
-    assert.equal(byName('Concurrency hazards').star.daysLeft, 4, when)
-    assert.ok(Math.abs(byName('Cross-site scripting').star.novaAt - (now - 3 * HOUR)) < 60_000, when)
-    assert.deepEqual(novaUnseen(sky, now), [byName('Cross-site scripting').id], when)
+    assert.equal(byName('D-Day').star.daysLeft, 2, when)
+    assert.equal(byName('Black holes').star.daysLeft, 4, when)
+    assert.ok(Math.abs(byName('Neural networks').star.novaAt - (now - 3 * HOUR)) < 60_000, when)
+    assert.deepEqual(novaUnseen(sky, now), [byName('Neural networks').id], when)
 
     // Every round's marks add up to its score and cover what it should; every sitting ended before now.
     for (const r of db.all(`select r.kind, r.results, r.got, r.total, t.name, json_array_length(t.points) as points from rounds r
@@ -308,7 +308,7 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
 
     const bright = brightFigures(sky.map(skyStar))
     assert.deepEqual([bright.bright, bright.total, bright.trouble, bright.lost, bright.notLit], [12, 28, 6, 3, 7], when)
-    assert.equal(bright.first.name, 'Bellman-Ford')
+    assert.equal(bright.first.name, 'D-Day')
     assert.equal(bright.first.daysLeft, 2)
 
     const { week, healed } = weekFigures(sky, now)
@@ -317,21 +317,21 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
     assert.equal(week.subjects, 3, when)
     assert.equal(week.longest.seconds, 48 * 60, when)
     assert.equal(healed.count, 3, when)
-    assert.deepEqual(healed.names, ["Dijkstra's algorithm", 'SQL injection', 'Hashing'], when)
-    assert.equal(healed.last.name, "Dijkstra's algorithm")
+    assert.deepEqual(healed.names, ['Stalingrad', 'Machine learning', 'The Blitz'], when)
+    assert.equal(healed.last.name, 'Stalingrad')
     assert.equal(`${healed.last.got} of ${healed.last.total}`, '6 of 7')
-    assert.deepEqual(healed.biggest, { name: 'SQL injection', from: 'remnant', to: 'shining' }, when)
+    assert.deepEqual(healed.biggest, { name: 'Machine learning', from: 'remnant', to: 'shining' }, when)
 
     const exams = examsOf(db, accountId)
     assert.equal(exams.length, 3)
     const next = nextExam(exams, now)
     assert.equal(next.days, 30, when)
-    assert.equal(codeOf.get(next.subjectId), 'CSC2032')
+    assert.equal(codeOf.get(next.subjectId), 'World War II')
     assert.equal(new Date(next.at).getHours(), 9)
     assert.equal(new Date(next.at).getMinutes(), 30)
-    assert.equal(next.durationMin, 120)
+    assert.equal(next.durationMin, 90)
     assert.equal(next.location, 'Exam hall to be confirmed')
-    assert.equal(next.notes, 'Closed book. Section A short answers, section B two long questions.')
+    assert.equal(next.notes, 'Closed book. Section A short answers, section B two essay questions.')
   }
   db.raw.close()
 })
