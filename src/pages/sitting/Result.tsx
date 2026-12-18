@@ -50,7 +50,7 @@ export function ResultStep({ s, sent, onSent }: { s: Sitting; sent: string | nul
     <main className="sit-main sit-result">
       <h2 className="sit-round" ref={heading} tabIndex={-1}>{roundLabel(last.kind, last.n)}<span className="sr-only">: {said}</span></h2>
       <p className="sit-score" data-stage={last.kind === 'hints' ? undefined : scoreStage(score)} data-hints={last.kind === 'hints' || undefined} aria-hidden="true">
-        {last.kind === 'missed' ? <>{marksText(last.got)}<small> of {last.total}</small></> : <>{shown}<small className="sit-pct">%</small></>}
+        {last.kind === 'missed' ? <>{marksText(last.got)}<small> of {last.total}</small></> : <>{shown}<small className="sit-pct">percent</small></>}
       </p>
       <p className="sit-said">{resultLine(last, rounds, target, missed.length)}</p>
       {target != null && <Goal rounds={rounds} target={target} />}

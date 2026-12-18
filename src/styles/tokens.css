@@ -122,8 +122,6 @@ a { color: inherit; }
   font-weight: 600;
   font-size: 15px;
   text-decoration: none;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   transition: background 0.15s ease;
 }
 .pill-glass:hover { background: rgba(255, 255, 255, 0.13); }
