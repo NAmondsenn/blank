@@ -96,7 +96,7 @@ export function bestFull(rounds: readonly RoundSummary[]): number | null {
 
 /** The stage a full round at `score` (0 to 1) leaves a star in, as the star model has it: the score's colour. */
 export function scoreStage(score: number): Stage {
-  return score >= 0.75 ? 'shining' : score >= 0.5 ? 'cooling' : score >= 0.25 ? 'giant' : 'dying'
+  return score > 0.75 ? 'shining' : score > 0.5 ? 'cooling' : score > 0.25 ? 'giant' : 'dying' // an edge goes to the band below, as in server/stars.mjs
 }
 
 /** What a round's result says under its score. */

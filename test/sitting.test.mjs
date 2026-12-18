@@ -102,12 +102,14 @@ test('go until: reached by a full round at or over the target; hints and missed 
 })
 
 test("a score shows in the colour of the stage a full round at it leaves the star in, as the star model has it", () => {
+  // An edge belongs to the band below, as in the star model, so 1 of 4 shows the stage the star will stay in.
   assert.equal(scoreStage(1), 'shining')
-  assert.equal(scoreStage(0.75), 'shining')
-  assert.equal(scoreStage(0.74), 'cooling')
-  assert.equal(scoreStage(0.5), 'cooling')
-  assert.equal(scoreStage(0.49), 'giant')
-  assert.equal(scoreStage(0.25), 'giant')
+  assert.equal(scoreStage(0.76), 'shining')
+  assert.equal(scoreStage(0.75), 'cooling')
+  assert.equal(scoreStage(0.51), 'cooling')
+  assert.equal(scoreStage(0.5), 'giant')
+  assert.equal(scoreStage(0.26), 'giant')
+  assert.equal(scoreStage(0.25), 'dying')
   assert.equal(scoreStage(0.1), 'dying')
   assert.equal(scoreStage(0), 'dying')
 })

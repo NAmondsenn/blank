@@ -46,7 +46,9 @@ export function starState(sittings, now) {
   const life = last.best - (now - last.ended) / DAY / S
   const known = { lifeDays: S, lastTested: last.ended, lastScore: { got: last.got, total: last.total } }
   if (life > 0) {
-    const stage = life >= 0.75 ? 'shining' : life >= 0.5 ? 'cooling' : life >= 0.25 ? 'giant' : 'dying'
+    // A band's lower edge belongs to the band below: life only falls, so a score exactly on an edge (1 of 4 is 25%) would
+    // otherwise show one stage at Done and the next a moment later.
+    const stage = life > 0.75 ? 'shining' : life > 0.5 ? 'cooling' : life > 0.25 ? 'giant' : 'dying'
     return { stage, life, ...known, daysLeft: Math.round(life * S), novaAt: null, fade: 0, brightFor: Math.max(0, (life - 0.5) * S) }
   }
   const novaAt = Math.round(last.ended + last.best * S * DAY)

@@ -207,7 +207,7 @@ test('a first full sitting lights a new star; hint rounds alone change nothing',
   await call('POST', `/api/sittings/${sitting.body.id}/rounds`, { kind: 'full', mode: 'paper', results: half })
   end = await call('POST', `/api/sittings/${sitting.body.id}/end`, { seconds: 300 })
   assert.equal(end.body.before.stage, 'new')
-  assert.equal(end.body.after.stage, 'cooling')
+  assert.equal(end.body.after.stage, 'giant') // half exactly is on the 50% edge, which belongs to the band below
   assert.equal(end.body.firstLight, true)
   assert.equal(end.body.healed, false)
 })

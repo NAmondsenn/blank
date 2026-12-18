@@ -92,8 +92,9 @@ test('a sitting that ended after the moment asked about is ignored', () => {
 test('replay gives the state at any moment, ignoring later sittings', () => {
   const two = [sitting(T0), sitting(T0 + 7 * DAY)]
   const s = replay(two, T0 + 6 * DAY)
-  assert.equal(s.stage, 'giant')
+  assert.equal(s.stage, 'dying') // exactly on the 25% edge: the band below, so it can't flip a moment later
   near(s.life, 0.25)
+  assert.equal(replay(two, T0 + 5.9 * DAY).stage, 'giant')
   assert.equal(replay(two, T0 - DAY).stage, 'new')
   assert.equal(replay(two, T0 + 7 * DAY).stage, 'shining')
 })
