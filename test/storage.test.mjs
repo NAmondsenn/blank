@@ -369,7 +369,6 @@ function fill(db, n, sql, ...args) {
 const FILLER_TOPIC = `insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
   values (?, ?, 'keyfacts', 'Filler', 'null', '[]', 1, 1, 100, 100)`
 const FILLER_SOURCE = `insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'note', 'Filler', '{"blocks":[]}', 1, 1)`
-const FILLER_CARD = `insert into cards (account_id, subject_id, front, back, created) values (?, ?, 'Front', 'Back', 1)`
 // A finished sitting on a star, and a round on a sitting.
 const FILLER_SITTING = 'insert into sittings (account_id, topic_id, started, ended) values (?, ?, 1, 2)'
 const FILLER_ROUND = `insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 0, 'hints', 'typed', '{}', 0, 1, 1)`
@@ -469,7 +468,8 @@ test('only a sample has a cap on sittings and rounds: an account and the admin s
   }
 })
 
-test('everyone but the admin keeps to the caps: 1,000 stars, 500 PDFs, notes and templates, and 5,000 cards', async t => {
+// A Tidal account's cards go to GetFlashed through Tidal (test/notes-cards.test.mjs), so Blank keeps none and has no cap on them.
+test('everyone but the admin keeps to the caps: 1,000 stars and 500 PDFs, notes and templates', async t => {
   const tidal = await startFakeTidal()
   t.after(() => tidal.close())
   tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel' })
@@ -483,20 +483,16 @@ test('everyone but the admin keeps to the caps: 1,000 stars, 500 PDFs, notes and
     const me = db.prepare('select id from accounts where tidal_id = ?').get(tidalId).id
     fill(db, 999, FILLER_TOPIC, me, subjectId)
     fill(db, 499, FILLER_SOURCE, me, subjectId)
-    fill(db, 4999, FILLER_CARD, me, subjectId)
     const star = () => api(blank, cookie, 'POST', '/topics', { subjectId, name: 'Star', selection: null, points: [{ id: 'a', text: 'A point' }] })
     const note = () => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Notes', content: { blocks: [] } })
-    const card = () => api(blank, cookie, 'POST', '/cards', { subjectId, cards: cardsOf(1) })
     assert.equal((await star()).status, 201)
     assert.equal((await note()).status, 201)
-    assert.equal((await card()).status, 201)
-    const [s, n, c] = [await star(), await note(), await card()]
+    const [s, n] = [await star(), await note()]
     if (capped) {
       assert.deepEqual([s.status, s.json], [507, { error: 'You can have up to 1,000 topics. Delete one to make room.' }])
       assert.deepEqual([n.status, n.json], [507, { error: 'You can keep up to 500 PDFs and notes. Remove a PDF to make room.' }])
-      assert.deepEqual([c.status, c.json], [507, { error: 'Blank can keep up to 5,000 cards for you, and these would go past that.' }])
     } else {
-      assert.deepEqual([s.status, n.status, c.status], [201, 201, 201], 'the admin has no caps')
+      assert.deepEqual([s.status, n.status], [201, 201], 'the admin has no caps')
     }
   }
 })

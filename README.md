@@ -228,13 +228,18 @@ never call Tidal.
 - **Room for everything else** (ruling R30). Nobody but the admin saves any change (every POST, PUT or PATCH under
   `/api` but signing out and uploads, which have their own check) while the disk has less than `BLANK_MIN_FREE_BYTES`
   free: 507, "The server is short of space, so changes can't be saved right now.". Each account keeps at most 1,000
-  stars, 500 sources (PDFs, notes and templates) and 5,000 cards (a sample 100, 50 and 200), and a sitting has at most
+  stars and 500 sources (PDFs, notes and templates) (a sample 100 and 50, and 200 cards kept here), and a sitting has at most
   200 rounds; a sample also keeps at most 1,000 sittings and 5,000 rounds (ruling R35), and a start refused makes
   nothing; past one, 507 with a sentence saying what to remove. A star has at most 2,000 points and a send at most
   200 cards (400, each with its sentence); the page stops at both before it sends. A note (`POST /api/sources` with
-  `kind: 'note'`) holds at most 2,000 lines, each a heading, a paragraph or a point of up to 4,000 characters and
-  nothing else (no pictures; any other field is dropped): past either, 400 "A note can hold up to 2,000 lines." or "A
-  line in a note can be up to 4,000 characters.", and a line of any other shape "That note could not be read.". A star's point count and a source's
+  `kind: 'note'`) holds at most 2,000 lines, each a heading, a paragraph or a point of up to 4,000 characters, or a
+  picture (`{ type: 'image', src, caption? }`, `src` a `data:image/(png|jpeg|gif|webp);base64,` address, the caption up to
+  300 characters, at most 40 a note), and nothing else (any other field is dropped): past any, 400 "A note can hold up to
+  2,000 lines.", "A line in a note can be up to 4,000 characters.", "A picture's caption can be up to 300 characters." or
+  "A note can hold up to 40 pictures.", and a line of any other shape (a picture from anywhere else included) "That note
+  could not be read.". A picture's bytes count against a sample's room as the rest of the note does. A star's points
+  keep where a note's picture is (`note:<block>`, or `fact:<note>:<block>` for a key fact), not the picture, and get it
+  back as the star is read. A star's point count and a source's
   item count are kept in their rows (`point_count`, `item_count`, filled in for older rows at start), so lists never read
   whole contents.
 - **Uploads.** A PDF must start `%PDF-` and a photo with a JPEG's first bytes, or it is refused (415, "That file isn't a
@@ -256,5 +261,31 @@ with one point per line, a line starting with `#` a heading (not a point, but wh
 kept under the subject as a note source; or he picks one he wrote. Either is then used as any note is: the whole note or
 the sections he picks. Templates are no longer offered; stars already made from one keep working.
 
-Not built yet (see the design's order): reading notes from Notes, sending cards to GetFlashed. In the preview, the
-sample's notes are seeded and cards are kept in Blank's own database.
+A note written in Blank can be edited (New topic opens the note writer with its lines, saved with
+`PUT /api/sources/:id`) and removed (after asking, `DELETE /api/sources/:id`).
+
+**Notes and cards through Tidal** (the notes and cards design, 18 December). Blank never calls Notes or GetFlashed: it
+asks Tidal with the account's grant, and Tidal asks the app (`GET /internal/notes/list`, `GET /internal/notes/item?id=`,
+`POST /internal/cards`). A sample account never asks Tidal.
+
+- `GET /api/notes` lists the account's notes in Notes, newest first, each `{ id, title, notebook, updatedAt, headings,
+  subjectId }` (`subjectId` is Blank's number for the subject Tidal links the notebook to, or null). `GET /api/notes/:id`
+  gives one, `{ note: { id, title, updatedAt, blocks, subjectId } }`, its blocks as Blank keeps them (a picture Blank
+  can't show, or a block of another shape, is left out). A sample account: 404 "Sign in with Tidal to use your notes from
+  Notes.". A note not in Notes: 404 "That note isn't in Notes any more. It may have been deleted or moved to the bin.".
+  Tidal's own sentence is passed on for Notes not linked (503) or not answering (502); Tidal out of reach is 502 "Tidal
+  can't be reached right now. Try again in a minute.".
+- `POST /api/notes/:id/copy` `{ subjectId }` keeps a copy of the note in the subject as a note source, read from Notes by
+  the server (never sent by the page), with `content.origin = { app: 'notes', id, updatedAt }`; listed sources say
+  `origin: 'notes'`. The same note, unchanged, already copied into the subject is given back (200) rather than copied
+  again (201). New topic's "From Notes" makes its topic from this copy.
+- `POST /api/sources/:id/refresh` reads a copied note from Notes again: its title and blocks become what Notes holds now
+  and its origin takes the new `updatedAt`. A copy can't be edited here (`PUT` with `content`: 409 "A note from Notes
+  can't be edited in Blank. Refresh it from Notes instead."); it can be removed like any source.
+- `POST /api/cards` from a Tidal account sends the cards to the deck Tidal links to the subject, 50 a call, and answers
+  `{ sent, deck }`; nothing is kept in Blank. No deck: 409 "This subject has no GetFlashed deck yet. Open GetFlashed once
+  so Tidal can make one, then send again."; GetFlashed out of reach: 502 "GetFlashed could not be reached. Try again in a
+  minute."; a later call failing says how many went first. The sample keeps its cards in Blank's own database, up to 200.
+- The deep link `/new?notes=<id>&heading=<text>` (Notes' "Test me on this") opens New topic on "From Notes" with that
+  note chosen and, when the heading matches one, that section picked; the subject is the one Tidal links the note to,
+  else he picks one. Someone not signed in signs in first and comes back to the link.

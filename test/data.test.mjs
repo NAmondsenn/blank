@@ -42,6 +42,7 @@ test('an older database file opens, gains the new columns and the exams table, a
     for (const c of ['slot', 'sky_cx', 'sky_cy', 'sky_r', 'gone', 'tidal_id']) assert.ok(columns('subjects').includes(c), c)
     for (const c of ['sky_x', 'sky_y', 'nova_seen_at']) assert.ok(columns('topics').includes(c), c)
     for (const c of ['duration_min', 'tidal_id']) assert.ok(columns('exams').includes(c), c)
+    for (const c of ['item_count', 'notes_id']) assert.ok(columns('sources').includes(c), c)
     for (const c of ['tidal', 'tidal_started', 'tidal_activity_at', 'left_at']) assert.ok(columns('sittings').includes(c), c)
     const subject = db.get('select * from subjects where id = 1')
     assert.equal(subject.code, 'CSC2031')

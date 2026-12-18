@@ -13,6 +13,11 @@
 // pauses as of its last activity once nobody has done anything in any of the apps for the account's auto-pause time
 // (10 minutes unless a test sets another), answering paused and idle, and the next activity from any app carries it on.
 // The real server pauses every 20 seconds; the fake pauses whenever the account's data is next looked at, on its clock.
+//
+// The relay routes of the notes and cards design (18 December), for Blank only: GET /internal/notes/list and
+// /internal/notes/item?id= answer from the account's notes in Notes (notesOf, with Tidal's subject id for each), and POST
+// /internal/cards adds to the deck linked to the subject (linkDeck), 409 no_deck without one. `notesState` and
+// `flashcardsState` make Notes or GetFlashed 'unlinked' (503) or 'down' (502), as the real Tidal answers then.
 import http from 'node:http'
 import crypto from 'node:crypto'
 
@@ -87,6 +92,8 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
   const grants = new Map() // grant -> { accountId, revokedReason: string | null }; every grant is Blank's
   const studies = new Map() // account id -> { subjects, exams, timer, sessions, snoozedUntil, autoPauseMins }
   const keys = { ...otherKeys, blank: appKey }
+  const notes = new Map() // account id -> notes in Notes
+  const decks = new Map() // `${account id}/${subject id}` -> deck id
   let counter = 0
 
   /**
@@ -259,6 +266,28 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
       studyOf(accountId).autoPauseMins = mins
     },
 
+    // 'unlinked' (no internal address set in Tidal: 503) or 'down' (Tidal could not reach the app: 502), else null.
+    notesState: null,
+    flashcardsState: null,
+    // A number: that many more calls of POST /internal/cards reach GetFlashed, then it is 'down'.
+    flashcardsDownAfter: null,
+
+    /** The account's notes in Notes as Tidal relays them, newest first: { id, title, notebookId, notebook, updatedAt,
+     * blocks, subjectId } (subjectId: Tidal's subject id, or null). Tests add to it. */
+    notesOf(accountId) {
+      if (!notes.has(accountId)) notes.set(accountId, [])
+      return notes.get(accountId)
+    },
+
+    /** Links a GetFlashed deck to the subject (Tidal's links.flashcards). */
+    linkDeck(accountId, subjectId, deckId = crypto.randomUUID()) {
+      decks.set(`${accountId}/${subjectId}`, deckId)
+      return deckId
+    },
+
+    /** The cards that reached GetFlashed, in order: { accountId, deckId, front, back }. */
+    cards: [],
+
     /** The timer actions Blank sent, in order: the bodies of POST /internal/timer. */
     timerActions() {
       return fake.seen.filter(r => r.method === 'POST' && r.path === '/internal/timer').map(r => r.body)
@@ -376,6 +405,8 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     else if (route === '/timer' && req.method === 'POST') wanted = body?.app
     else if (route === '/study/blank' && req.method === 'GET') wanted = 'blank'
     else if (route === '/subjects/blank' && req.method === 'POST') wanted = 'blank'
+    else if (['/notes/list', '/notes/item'].includes(route) && req.method === 'GET') wanted = 'blank'
+    else if (route === '/cards' && req.method === 'POST') wanted = 'blank'
     else return send(res, 404, { error: 'Not found.' })
     if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
     if (wanted !== caller) return send(res, 403, { error: 'Not for this app.' })
@@ -383,6 +414,8 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     if (!checked.account) return send(res, checked.status, checked.body)
     record.accountId = checked.account.id
     if (route === '/study/blank') return send(res, 200, fake.study(checked.account.id))
+    if (route.startsWith('/notes/')) return relayNotes(res, route, new URL(req.url, 'http://tidal').searchParams.get('id'), checked.account.id)
+    if (route === '/cards') return relayCards(res, body, checked.account.id)
     try {
       if (route === '/subjects/blank') return send(res, 200, fake.subjectNamed(checked.account.id, body?.name))
       return send(res, 200, fake.timer(checked.account.id, 'blank', req.method === 'GET' ? null : body))
@@ -390,6 +423,45 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
       if (err instanceof Refusal) return send(res, err.status, err.body)
       throw err
     }
+  }
+
+  const STATES = {
+    unlinked: app => ({ status: 503, body: { error: `${app} is not linked to Tidal on this server.` } }),
+    down: app => ({ status: 502, body: { error: `${app} could not be reached.` } }),
+  }
+
+  // As Tidal's relay: the list with each note's headings from its blocks, or one note; a note not there is Notes' 404.
+  function relayNotes(res, route, id, accountId) {
+    if (fake.notesState) {
+      const { status, body } = STATES[fake.notesState]('Notes')
+      return send(res, status, body)
+    }
+    const all = fake.notesOf(accountId)
+    if (route === '/notes/list') {
+      return send(res, 200, {
+        notes: all.map(({ blocks, ...n }) => ({
+          ...n, headings: blocks.filter(b => b.type === 'heading').map(b => ({ level: b.level, text: b.text })),
+        })),
+      })
+    }
+    const note = all.find(n => n.id === id)
+    if (!note) return send(res, 404, { error: 'Not found.' })
+    const { notebook, ...rest } = note
+    return send(res, 200, { note: rest })
+  }
+
+  // As Tidal's POST /internal/cards: the subject's deck, or 409 no_deck; 1 to 50 cards; then GetFlashed's { added }.
+  function relayCards(res, body, accountId) {
+    if (!Array.isArray(body?.cards) || !body.cards.length || body.cards.length > 50) return send(res, 400, { error: 'Send 1 to 50 cards.' })
+    const deckId = decks.get(`${accountId}/${body.subjectId}`)
+    if (!deckId) return send(res, 409, { error: 'This subject has no GetFlashed deck yet.', code: 'no_deck' })
+    if (fake.flashcardsDownAfter !== null && fake.flashcardsDownAfter-- <= 0) fake.flashcardsState = 'down'
+    if (fake.flashcardsState) {
+      const { status, body: said } = STATES[fake.flashcardsState]('GetFlashed')
+      return send(res, status, said)
+    }
+    for (const c of body.cards) fake.cards.push({ accountId, deckId, front: c.front, back: c.back })
+    return send(res, 200, { added: body.cards.length })
   }
 
   const server = http.createServer(async (req, res) => {

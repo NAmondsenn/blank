@@ -124,6 +124,41 @@ test("study, the timer and a timer action send the key and the grant, and are al
   assert.deepEqual(mine, { app: 'notes', action: 'start', subjectId: 7, detail: 'Dijkstra' })
 })
 
+test("the notes list, a note and cards send the key and the grant on Blank's relay routes; a note's id is encoded", async () => {
+  const rig = await setup()
+  const grant = await grantFor(rig)
+  rig.fake.notesOf(rig.added.id).push({ id: 'a b&c', title: 'T', notebookId: 'nb', notebook: 'N', updatedAt: 1, subjectId: null, blocks: [{ type: 'heading', level: 1, text: 'H' }] })
+  const list = await rig.client.notesList(grant)
+  assert.equal(list.status, 200)
+  assert.deepEqual(list.body.notes[0].headings, [{ level: 1, text: 'H' }])
+  let sent = rig.fake.seen.at(-1)
+  assert.deepEqual([sent.method, sent.path, sent.headers.authorization, sent.headers['x-tidal-grant']], ['GET', '/internal/notes/list', `Bearer ${APP_KEY}`, grant])
+
+  const item = await rig.client.noteItem(grant, 'a b&c')
+  assert.equal(item.status, 200)
+  assert.equal(item.body.note.title, 'T')
+  sent = rig.fake.seen.at(-1)
+  assert.equal(sent.path, '/internal/notes/item?id=a%20b%26c')
+  assert.equal((await rig.client.noteItem(grant, 'other')).status, 404)
+
+  assert.deepEqual(await rig.client.sendCards(grant, 's1', [{ front: 'F', back: 'B' }]), { status: 409, body: { error: 'This subject has no GetFlashed deck yet.', code: 'no_deck' } })
+  rig.fake.linkDeck(rig.added.id, 's1')
+  assert.deepEqual(await rig.client.sendCards(grant, 's1', [{ front: 'F', back: 'B' }]), { status: 200, body: { added: 1 } })
+  sent = rig.fake.seen.at(-1)
+  assert.deepEqual([sent.method, sent.path, sent.headers['x-tidal-grant'], sent.body], ['POST', '/internal/cards', grant, { subjectId: 's1', cards: [{ front: 'F', back: 'B' }] }])
+})
+
+test('a note from Notes may be far larger than any other reply (its pictures), up to 24 MB', async () => {
+  const big = JSON.stringify({ note: { id: 'n', blocks: [{ type: 'image', src: `data:image/png;base64,${'A'.repeat(16_000_000)}` }] } })
+  const url = await stub((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(big)
+  })
+  const client = tidalClient({ url, appKey: APP_KEY })
+  assert.equal((await client.noteItem('g'.repeat(43), 'n')).body.note.blocks[0].src.length, 16_000_022)
+  assert.deepEqual(await client.notesList('g'.repeat(43)), { status: 200, body: null })
+})
+
 test("Tidal's refusals come back as they are: a waiting account, a made-up grant and an ended one", async () => {
   const waiting = await setup({ status: 'pending' })
   const pendingGrant = await grantFor(waiting)

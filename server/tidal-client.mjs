@@ -7,8 +7,10 @@
 import { trimSlashes } from './config.mjs'
 
 const REASONS = ['revoked', 'declined', 'deleted']
-// The largest reply read; anything bigger is not a reply Blank can use, and its body is left out.
+// The largest reply read; anything bigger is not a reply Blank can use, and its body is left out. A note from Notes may
+// carry up to 12 MB of pictures, written out in base64 (a third more), so its read may be larger.
 const MAX_REPLY = 2_000_000
+const MAX_NOTE_REPLY = 24_000_000
 
 /** The reply's text, or null once it passes `limit` bytes (the rest is not read). */
 async function textOf(res, limit) {
@@ -34,7 +36,7 @@ async function textOf(res, limit) {
 export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 2_000 }) {
   const base = trimSlashes(url)
 
-  async function call(method, path, { grant, body, key = true, timeout = timeoutMs } = {}) {
+  async function call(method, path, { grant, body, key = true, timeout = timeoutMs, limit = MAX_REPLY } = {}) {
     const headers = {}
     if (key) headers.Authorization = `Bearer ${appKey}`
     if (grant !== undefined) headers['X-Tidal-Grant'] = grant
@@ -48,7 +50,7 @@ export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 
       signal: AbortSignal.timeout(timeout),
     })
     // A reply that is not JSON (a proxy's error page) is still a reply: its status counts, its body is null.
-    const text = await textOf(res, MAX_REPLY)
+    const text = await textOf(res, limit)
     let parsed = null
     try { parsed = text === null ? null : JSON.parse(text) } catch { /* not JSON */ }
     return { status: res.status, body: parsed }
@@ -72,6 +74,13 @@ export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 
     timer: grant => call('GET', '/internal/timer?app=blank', { grant, timeout: shortTimeoutMs }),
     /** An action on the timer ({ action, subjectId?, detail? }). The app is always Blank: a body never names another. */
     timerAction: (grant, body) => call('POST', '/internal/timer', { grant, body: { ...body, app: 'blank' }, timeout: shortTimeoutMs }),
+    /** The account's notes in Notes, through Tidal: { notes: [{ id, title, notebookId, notebook, updatedAt, headings, subjectId }] }.
+     * Tidal asks Notes and gives up on it after 8 seconds, so the normal 10 s here. */
+    notesList: grant => call('GET', '/internal/notes/list', { grant }),
+    /** One note from Notes, through Tidal: { note: { id, title, notebookId, updatedAt, blocks, subjectId } }, or a 404. */
+    noteItem: (grant, id) => call('GET', `/internal/notes/item?id=${encodeURIComponent(id)}`, { grant, limit: MAX_NOTE_REPLY }),
+    /** Cards for the deck Tidal links to the subject (Tidal's subject id): { added }, or 409 no_deck. Up to 50 at once. */
+    sendCards: (grant, subjectId, cards) => call('POST', '/internal/cards', { grant, body: { subjectId, cards } }),
   }
 }
 

@@ -138,11 +138,13 @@ create index if not exists sessions_account on sessions(account_id);
 // page last said it was left inside the app (Back, a link, any other page; never as it is hidden or closed), until
 // someone is at it again: until then it is not in use for Tidal's timer (tidal-sync.mjs). See sittings.mjs.
 // point_count: a topic's number of points, and item_count: a source's number of slides, prompts or blocks, each written
-// with what it counts, so lists never parse whole contents to count them (ruling R30).
+// with what it counts, so lists never parse whole contents to count them (ruling R30). notes_id: a note copied from Notes
+// keeps that note's id there (its content's origin says the same), so a list can tell it apart and offer "Refresh from
+// Notes" without parsing it; null for every source made in Blank.
 const ADDED = {
   subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0'], ['tidal_id', 'text']],
   topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer'], ['point_count', 'integer']],
-  sources: [['item_count', 'integer']],
+  sources: [['item_count', 'integer'], ['notes_id', 'text']],
   exams: [['tidal_id', 'text']],
   sittings: [['tidal', 'text'], ['tidal_started', 'integer not null default 0'], ['tidal_activity_at', 'integer'], ['elapsed', 'integer not null default 0'],
     ['active_at', 'integer'], ['left_at', 'integer']],
