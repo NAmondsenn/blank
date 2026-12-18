@@ -63,6 +63,8 @@ export type HomeData = SkyData & {
   suggestions: Suggestion[]
   /** The sitting to carry on (ruling R23): the open one someone was at last, within 12 hours. */
   open: { topicId: number; name: string } | null
+  /** Cards a Tidal account kept in Blank before cards went through Tidal, not yet sent to GetFlashed; 0 for a sample. */
+  cardsWaiting: number
 }
 
 /** GET /api/me, never cached. A sample account's id is `sample-<number>`. */

@@ -144,12 +144,23 @@ export const offeredCards = (missed: readonly Point[]): OfferedCard[] =>
 /** Whether another card can be chosen, with `chosen` chosen already. */
 export const canChooseCard = (chosen: number) => chosen < CARDS_AT_ONCE
 
+/** Said when GetFlashed was out of reach: a call that timed out may still have added its cards. */
+export const MAY_HAVE_GONE = 'Look in your deck before sending again: some may have gone.'
+
 /** What a send that failed says: that the cards weren't sent, then the server's sentence, which says why (no GetFlashed
- * deck for the subject, GetFlashed out of reach). When some went before it failed, the server's sentence says how many,
- * and is said alone. */
-export function cardsFailedText(count: number, said: string): string {
-  if (/^\d+ of the \d+ cards reached GetFlashed/.test(said)) return said
-  return `${count === 1 ? "The card wasn't sent." : "The cards weren't sent."} ${said}`
+ * deck for the subject, GetFlashed out of reach). When some went before it failed (`sent`), the server's sentence says
+ * how many, and the page says those are unticked (afterPartSend). Out of reach, a send may have gone anyway. */
+export function cardsFailedText(count: number, said: string, sent = 0): string {
+  const maybe = /could not be reached/.test(said) ? ` ${MAY_HAVE_GONE}` : ''
+  if (sent > 0) return `${said} Those ${sent} are unticked, so sending again sends only the rest.${maybe}`
+  return `${count === 1 ? "The card wasn't sent." : "The cards weren't sent."} ${said}${maybe}`
+}
+
+/** The cards after a send that stopped part-way: the first `sent` of those sent (`sentIds`, in order) are unticked, so
+ * sending again doesn't add them twice. */
+export function afterPartSend(cards: readonly OfferedCard[], sentIds: readonly string[], sent: number): OfferedCard[] {
+  const went = new Set(sentIds.slice(0, sent))
+  return cards.map(c => (went.has(c.id) ? { ...c, on: false } : c))
 }
 
 /** What the end confirmation says is saved. */

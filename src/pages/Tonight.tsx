@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
-import { api, errorText } from '../lib/api'
+import { api, errorCount, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { useMedia, useScrollFade, useSize } from '../lib/hooks'
 import { NO_SUBJECTS, SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
-import { brightFigure, chipText, examFigure, healedFigure, leftText, momentStar, needLine, urgentSubject, weekFigure } from '../lib/tonight'
+import { brightFigure, chipText, examFigure, healedFigure, leftText, momentStar, needLine, urgentSubject, waitingSentText, waitingText, weekFigure } from '../lib/tonight'
 import type { HomeData, SkyStar, Subject } from '../lib/types'
 import { Figure } from '../components/stars/Figure'
 import { NightSky } from '../components/stars/NightSky'
@@ -119,6 +119,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
           <p className="tn-line">{SKY_INTRO}</p>
           {stars.length > 0 && <NeedList stars={stars} subjects={subjects} now={now} phone={false} />}
           <GoOn data={data} next={next} />
+          {data && <WaitingCards count={data.cardsWaiting} onSent={onRetry} />}
           {!data && error && <LoadError error={error} onRetry={onRetry} />}
         </div>
         <div className="tn-sky">
@@ -170,6 +171,7 @@ function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl 
       <div className="tn-sheet">
         {stars.length > 0 && <NeedList stars={stars} subjects={subjects} now={now} phone />}
         <GoOn data={data} next={next} />
+        {data && <WaitingCards count={data.cardsWaiting} onSent={onRetry} />}
         {!data && error && <LoadError error={error} onRetry={onRetry} />}
         {data && <Figures data={data} now={now} />}
       </div>
@@ -216,6 +218,36 @@ function PhoneHero({ stars, subjects, onPick }: { stars: SkyStar[]; subjects: Su
 function GoOn({ data, next }: { data: HomeData | null; next: SkyStar | null }) {
   if (data?.open) return <Link className="pill tn-go" to={`/sit/${data.open.topicId}`}>Carry on {data.open.name}</Link>
   return next ? <Link className="pill tn-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link> : null
+}
+
+/** Cards made in Blank before cards went through Tidal (fix round M6), still kept here: how many, and a button that
+ * sends them to GetFlashed. Each leaves Blank only once it is there, so a send that stops part-way loses none. What a
+ * send said stays after the page reloads its figures (when none are left the count goes, the line stays). */
+function WaitingCards({ count, onSent }: { count: number; onSent: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<{ text: string; failed?: boolean } | null>(null)
+  if (!count && !said) return null
+  const send = async () => {
+    setBusy(true)
+    setSaid(null)
+    try {
+      const r = await api.post<{ sent: number; left: number }>('/api/cards/waiting')
+      setSaid({ text: waitingSentText(r.sent, r.left) })
+    } catch (e) {
+      const sent = errorCount(e, 'sent')
+      setSaid({ text: sent ? `${errorText(e)} The rest are still waiting.` : errorText(e), failed: true })
+    } finally {
+      setBusy(false)
+      onSent()
+    }
+  }
+  return (
+    <section className="tn-waiting" aria-label="Cards waiting for GetFlashed">
+      {count > 0 && <p>{waitingText(count)}</p>}
+      {said && <p key={said.text} className={said.failed ? 'tn-waiting-error' : 'tn-waiting-said'} role={said.failed ? 'alert' : 'status'}>{said.text}</p>}
+      {count > 0 && <button type="button" className="pill-glass" disabled={busy} onClick={() => void send()}>{busy ? 'Sending…' : 'Send them'}</button>}
+    </section>
+  )
 }
 
 /** The stars that need him, most urgent first, the first few by name; each opens the sky on that star. */

@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { BookOpen, Check, NotebookPen, NotebookText, Pencil, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
-import { NOTE_TITLE, headingRanges, notePoints, writtenBlocks, writtenProblem, writtenText } from '../../lib/points'
+import { CANT_EDIT_NOTE, NOTE_TITLE, canEditWritten, headingRanges, notePoints, writtenBlocks, writtenProblem, writtenText } from '../../lib/points'
 import { noteName, pointsText, tooManyPoints } from '../../lib/topic'
 import type { Block, Point, SourceListItem, Subject } from '../../lib/types'
 import type { NoteSource, Pick } from './kinds'
@@ -19,11 +19,15 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
   // With no note in the subject yet, the page to write one is open at once.
   const [writing, setWriting] = useState(!notes.length)
   const [editing, setEditing] = useState<NoteSource | null>(null)
+  // A line said under one note's row: a refresh's outcome, or that its Edit found the writer can't keep it. Held here
+  // by the note's id, as a refresh of a note in use gives the note a new id (the old one stays for its topics).
+  const [said, setSaid] = useState<RowSaid | null>(null)
   const [chosen, setChosen] = useState<string[] | null>(null)
   const [error, setError] = useState('')
 
   const read = async (id: number, then: (n: NoteSource) => void) => {
     setError('')
+    setSaid(null)
     try {
       then(await api.get<NoteSource>(`/api/sources/${id}`))
     } catch (e) {
@@ -63,7 +67,8 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
             </button>
           </li>
           {notes.map(n => (
-            <NoteRow key={n.id} item={n} onOpen={() => void open(n.id)} onEdit={() => void read(n.id, setEditing)} onChanged={onChanged} />
+            <NoteRow key={n.id} item={n} onOpen={() => void open(n.id)} said={said?.id === n.id ? said : null} onSaid={setSaid} onChanged={onChanged}
+              onEdit={() => void read(n.id, got => (canEditWritten(got.content.blocks) ? setEditing(got) : setSaid({ id: got.id, text: CANT_EDIT_NOTE })))} />
           ))}
         </ul>
         {error && <p className="nt-error" role="alert">{error}</p>}
@@ -83,25 +88,31 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
   )
 }
 
+type RowSaid = { id: number; text: string; failed?: boolean }
+
 /** A note in the subject's list: open it, edit it (written here) or refresh it from Notes (copied from there), or
- * remove it after asking. A refresh says how it went under the row. */
-function NoteRow({ item, onOpen, onEdit, onChanged }: { item: SourceListItem; onOpen: () => void; onEdit: () => void; onChanged: () => Promise<void> | void }) {
+ * remove it after asking. A refresh says how it went under the row (`said`, kept by the list). */
+function NoteRow({ item, onOpen, onEdit, said, onSaid, onChanged }: {
+  item: SourceListItem; onOpen: () => void; onEdit: () => void; said: RowSaid | null; onSaid: (s: RowSaid | null) => void
+  onChanged: () => Promise<void> | void
+}) {
   const fromNotes = item.origin === 'notes'
-  const [refresh, setRefresh] = useState<{ busy?: boolean; said?: string; failed?: boolean }>({})
+  const [busy, setBusy] = useState(false)
   const refreshNow = async () => {
-    setRefresh({ busy: true })
+    setBusy(true)
+    onSaid(null)
     try {
-      await api.post(`/api/sources/${item.id}/refresh`)
+      const r = await api.post<{ id: number }>(`/api/sources/${item.id}/refresh`)
       await onChanged()
-      setRefresh({ said: 'Refreshed from Notes.' })
+      onSaid({ id: r.id, text: 'Refreshed from Notes.' })
     } catch (e) {
-      setRefresh({ said: errorText(e), failed: true })
-    }
+      onSaid({ id: item.id, text: errorText(e), failed: true })
+    } finally { setBusy(false) }
   }
   const actions = fromNotes ? (
     <button type="button" className="nt-action" aria-label={`Refresh ${item.title} from Notes`} title="Refresh from Notes"
-      disabled={refresh.busy} onClick={() => void refreshNow()}>
-      <RefreshCw size={17} aria-hidden="true" className={refresh.busy ? 'nt-spin' : undefined} />
+      disabled={busy} onClick={() => void refreshNow()}>
+      <RefreshCw size={17} aria-hidden="true" className={busy ? 'nt-spin' : undefined} />
     </button>
   ) : (
     <button type="button" className="nt-action" aria-label={`Edit ${item.title}`} title="Edit" onClick={onEdit}>
@@ -109,9 +120,9 @@ function NoteRow({ item, onOpen, onEdit, onChanged }: { item: SourceListItem; on
     </button>
   )
   // Keyed by what it says, so a second refresh's line is a new one and is read out again.
-  const after = refresh.busy
+  const after = busy
     ? <p className="nt-row-said" role="status">Refreshing from Notes…</p>
-    : refresh.said && <p key={refresh.said} className={refresh.failed ? 'nt-row-said nt-error' : 'nt-row-said'} role={refresh.failed ? 'alert' : 'status'}>{refresh.said}</p>
+    : said && <p key={said.text} className={said.failed ? 'nt-row-said nt-error' : 'nt-row-said'} role={said.failed ? 'alert' : 'status'}>{said.text}</p>
   return (
     <SourceRow item={item} detail={fromNotes ? 'From Notes' : 'Written here'} onOpen={onOpen} onRemoved={onChanged} actions={actions} after={after}
       icon={fromNotes ? <NotebookText size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
@@ -186,7 +197,7 @@ function NoteWriter({ subject, editing, onCancel, onSaved }: {
 
   return (
     <div className="nt-write">
-      {editing && <p className="nt-how">Topics already made from this note keep the points they have.</p>}
+      {editing && <p className="nt-how">Topics already made from this note keep it as it was.</p>}
       <label className="nt-label" htmlFor="nt-note-title">Title</label>
       <input id="nt-note-title" className="nt-field" maxLength={NOTE_TITLE} placeholder="For example: Cross-site scripting" value={title}
         onChange={e => setTitle(e.target.value)} />

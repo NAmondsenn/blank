@@ -9,7 +9,7 @@ import {
   presentOnStep, countdown, scoreStage, wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress, sittingKeys,
   roundKey, draftKey, blankKeys, offeredCards, canChooseCard, CARDS_AT_ONCE, TOO_MANY_CARDS, sittingArrival,
 } from '../src/lib/sitting.ts'
-import { api, ApiError, UNREACHABLE, WENT_WRONG, errorText } from '../src/lib/api.ts'
+import { api, ApiError, UNREACHABLE, WENT_WRONG, errorCount, errorText } from '../src/lib/api.ts'
 
 process.env.TZ = 'Europe/London'
 const DAY = 86_400_000
@@ -411,6 +411,21 @@ test("a call that never reaches Blank says so as sentences, never in the browser
   assert.equal(errorText(new TypeError('Failed to fetch')), WENT_WRONG)
   assert.equal(errorText('x'), WENT_WRONG)
   assert.equal(errorText(new ApiError(409, 'This sitting has already ended.')), 'This sitting has already ended.')
+})
+
+test("a refusal keeps the rest of its reply, so the page can read how many cards went before a send stopped", async t => {
+  const real = globalThis.fetch
+  t.after(() => { globalThis.fetch = real })
+  globalThis.fetch = async () => Response.json({ error: '50 of the 70 cards reached GetFlashed before it stopped. Sign in first.', sent: 50 }, { status: 401 })
+  const e = await api.post('/api/cards', {}).catch(x => x)
+  assert.equal(e.message, '50 of the 70 cards reached GetFlashed before it stopped. Sign in first.')
+  assert.equal(errorCount(e, 'sent'), 50)
+  assert.equal(errorCount(e, 'left'), 0)
+  assert.equal(errorCount(new ApiError(502, 'x', { sent: '5' }), 'sent'), 0)
+  assert.equal(errorCount(new ApiError(502, 'x', { sent: -1 }), 'sent'), 0)
+  assert.equal(errorCount(new TypeError('x'), 'sent'), 0)
+  globalThis.fetch = async () => new Response('<html>Bad gateway</html>', { status: 502 })
+  assert.equal((await api.get('/api/home').catch(x => x)).data, null)
 })
 
 // ---------- arriving (ruling R39) ----------

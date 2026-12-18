@@ -5,8 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { notesInOrder, notesFound, notesLink, headingIn, keepLink, takeLink, KEPT_LINK, KEPT_FOR_MS } from '../src/lib/notes.ts'
-import { writtenBlocks, writtenText } from '../src/lib/points.ts'
-import { cardsFailedText } from '../src/lib/sitting.ts'
+import { canEditWritten, writtenBlocks, writtenText } from '../src/lib/points.ts'
+import { afterPartSend, cardsFailedText, MAY_HAVE_GONE } from '../src/lib/sitting.ts'
 
 const note = (id, subjectId, title = id, notebook = 'Notebook') => ({ id, title, notebook, updatedAt: 1, headings: [], subjectId })
 
@@ -85,10 +85,34 @@ test("a written note's lines come back as he wrote them, and read back as the sa
   assert.equal(writtenText([{ type: 'heading', level: 5, text: 'H' }, { type: 'para', text: 'P' }, { type: 'image', src: 'data:image/png;base64,AA==' }]), '### H\nP')
 })
 
-test("a failed send says the cards weren't sent and why, unless some went, which the server's sentence says alone", () => {
+test('Edit is offered only on a note the writer keeps as it is: no key facts, nesting, paragraphs or pictures', () => {
+  assert.ok(canEditWritten(writtenBlocks('# Stored XSS\nThe script is saved.\n## Defences\nEscape output.')))
+  assert.ok(canEditWritten([]))
+  const fine = [{ type: 'heading', level: 1, text: 'H' }, { type: 'bullet', depth: 0, text: 'A point' }]
+  assert.ok(canEditWritten(fine))
+  for (const odd of [
+    { type: 'bullet', depth: 0, text: 'A point', keyFact: true },
+    { type: 'bullet', depth: 1, text: 'Nested' },
+    { type: 'para', text: 'One sentence. Then another.' },
+    { type: 'heading', level: 4, text: 'Deep' },
+    { type: 'heading', level: 2, text: 'Marked', keyFact: true },
+    { type: 'image', src: '/api/files/1-000000000000000000000000.png' },
+    { type: 'bullet', depth: 0, text: '# Looks like a heading' },
+    { type: 'bullet', depth: 0, text: '- Starts with a mark' },
+  ]) assert.equal(canEditWritten([...fine, odd]), false, JSON.stringify(odd))
+})
+
+test("a failed send says the cards weren't sent and why; out of reach, that some may have gone; part-way, that those that went are unticked", () => {
   const noDeck = 'This subject has no GetFlashed deck yet. Open GetFlashed once so Tidal can make one, then send again.'
   assert.equal(cardsFailedText(1, noDeck), `The card wasn't sent. ${noDeck}`)
-  assert.equal(cardsFailedText(3, 'GetFlashed could not be reached. Try again in a minute.'), "The cards weren't sent. GetFlashed could not be reached. Try again in a minute.")
-  const some = '50 of the 70 cards reached GetFlashed before it stopped. GetFlashed could not be reached. Try again in a minute.'
-  assert.equal(cardsFailedText(70, some), some)
+  assert.equal(cardsFailedText(3, 'GetFlashed could not be reached. Try again in a minute.'), `The cards weren't sent. GetFlashed could not be reached. Try again in a minute. ${MAY_HAVE_GONE}`)
+  const some = '50 of the 70 cards reached GetFlashed before it stopped. Sign in first.'
+  assert.equal(cardsFailedText(70, some, 50), `${some} Those 50 are unticked, so sending again sends only the rest.`)
+})
+
+test('after a send that stopped part-way, the first cards sent are unticked and the rest stay as they were', () => {
+  const cards = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, on: id !== 'b', front: id, back: id }))
+  const after = afterPartSend(cards, ['a', 'c', 'd', 'e'], 2)
+  assert.deepEqual(after.map(c => [c.id, c.on]), [['a', false], ['b', false], ['c', false], ['d', true], ['e', true]])
+  assert.deepEqual(afterPartSend(cards, ['a', 'c'], 0), cards)
 })

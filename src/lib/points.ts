@@ -121,6 +121,18 @@ export function writtenText(blocks: Block[]): string {
   }).join('\n')
 }
 
+/** Said under a note the writer can't keep as it is, in place of opening it to edit. */
+export const CANT_EDIT_NOTE = "This note can't be edited here: it has key facts, pictures or longer paragraphs the note writer can't keep."
+
+/** Whether the note writer keeps a note as it is: its lines, read back, are the same blocks (headings one to three,
+ * points that are bullets at the top level, no key-fact marks, no pictures). A note that wouldn't is not offered for
+ * editing, so saving a typo fix never drops its marks, nesting or pictures. */
+export function canEditWritten(blocks: Block[]): boolean {
+  const shape = (b: Block) =>
+    b.type === 'heading' ? ['h', b.level, b.text, !!b.keyFact] : b.type === 'bullet' ? ['b', b.depth, b.text, !!b.keyFact] : [b.type, JSON.stringify(b)]
+  return JSON.stringify(writtenBlocks(writtenText(blocks)).map(shape)) === JSON.stringify(blocks.map(shape))
+}
+
 /** Why a written note can't be saved yet, in a sentence, or null when it can. */
 export function writtenProblem(title: string, blocks: Block[]): string | null {
   const name = title.trim()

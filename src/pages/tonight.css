@@ -35,6 +35,12 @@
 .tn-more:hover { color: var(--text); }
 .tn-calm { margin-top: 44px; font-size: 15px; color: var(--dim); }
 .tn-go { display: flex; width: 100%; min-height: 58px; margin-top: 32px; font-size: 17px; }
+/* Cards still kept in Blank from before cards went through Tidal: a quiet line and a button under the way on. */
+.tn-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 22px; font-size: 14.5px; color: var(--dim); }
+.tn-waiting p { flex: 1 1 240px; margin: 0; }
+.tn-waiting .pill-glass { min-height: 44px; }
+.tn-waiting-said { color: var(--stage-shining); font-weight: 600; }
+.tn-waiting-error { color: #ff9a7a; }
 
 /* The window: the whole sky, 1.6 wide to 1 high, from just under the words to the page's edge. It starts below the
    header (the mockup tucks it up under it, but a constellation in the sky's top corner would then meet the avatar). */

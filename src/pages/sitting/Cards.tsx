@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check, Send } from 'lucide-react'
-import { api, errorText } from '../../lib/api'
-import { CARDS_AT_ONCE, TOO_MANY_CARDS, canChooseCard, cardsFailedText, offeredCards, stillMissed } from '../../lib/sitting'
+import { api, errorCount, errorText } from '../../lib/api'
+import { CARDS_AT_ONCE, TOO_MANY_CARDS, afterPartSend, canChooseCard, cardsFailedText, offeredCards, stillMissed } from '../../lib/sitting'
 import type { Sitting } from './useSitting'
 
 // The points still missed, offered as GetFlashed cards (as before): drafts with the heading and the opening words as the
@@ -27,7 +27,10 @@ export function CardsOffer({ s, sent, onSent }: { s: Sitting; sent: string | nul
       const r = await api.post<{ sent: number; deck: string }>('/api/cards', { subjectId: s.data.subject.id, cards: chosen.map(c => ({ front: c.front, back: c.back })) })
       onSent(`${r.sent} ${r.sent === 1 ? 'card' : 'cards'} sent to your ${r.deck} deck in GetFlashed.`)
     } catch (e) {
-      setError(cardsFailedText(chosen.length, errorText(e)))
+      // Cards go in order, so those that reached GetFlashed before it stopped are the first `sent` chosen: untick them.
+      const went = Math.min(errorCount(e, 'sent'), chosen.length)
+      if (went) setCards(afterPartSend(cards, chosen.map(c => c.id), went))
+      setError(cardsFailedText(chosen.length, errorText(e), went))
     } finally { setBusy(false) }
   }
   const edit = (i: number, change: Partial<(typeof cards)[number]>) => setCards(cards.map((c, j) => (j === i ? { ...c, ...change } : c)))

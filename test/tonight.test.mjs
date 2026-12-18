@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   durationText, minutesText, dayWord, examWhenText, examDaysText, listText, examFigure, brightFigure, weekFigure,
   healedFigure, listOrder, leftText, leftParts, needLine, novaText, urgentSubject, chipText, momentStar,
+  waitingText, waitingSentText,
 } from '../src/lib/tonight.ts'
 
 process.env.TZ = 'Europe/London'
@@ -284,4 +285,12 @@ test("the supernova moment plays only for a star still lost: one reignited befor
   assert.equal(momentStar(1, home), 1, 'one already open stays while it is still lost')
   assert.equal(momentStar(3, home), null, 'one reignited since closes')
   assert.equal(momentStar(null, { novaUnseen: [3], stars: [at(3, 'shining')] }), null)
+})
+
+test('cards kept in Blank from before say how many wait, and a send says how many went and how many are left', () => {
+  assert.equal(waitingText(1), "1 card you made in Blank hasn't reached GetFlashed yet.")
+  assert.equal(waitingText(60), "60 cards you made in Blank haven't reached GetFlashed yet.")
+  assert.equal(waitingSentText(60, 0), '60 cards sent to GetFlashed.')
+  assert.equal(waitingSentText(1, 3), '1 card sent to GetFlashed. 3 cards are still waiting.')
+  assert.equal(waitingSentText(0, 1), 'No cards were sent. 1 card is still waiting.')
 })

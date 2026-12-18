@@ -2,10 +2,19 @@
  * sentence ending with a full stop (the server words its own so). */
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** The rest of a refusal's reply beside its words (say how many cards went before a send stopped), or null. */
+  data: Record<string, unknown> | null
+  constructor(status: number, message: string, data: Record<string, unknown> | null = null) {
     super(message)
     this.status = status
+    this.data = data
   }
+}
+
+/** A number a refusal's reply carried (`sent`, `left`), or 0. */
+export const errorCount = (e: unknown, key: string) => {
+  const n = e instanceof ApiError ? e.data?.[key] : undefined
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0
 }
 
 /** A call that never reached Blank (offline, or the connection dropped), in place of the browser's own words. */
@@ -27,9 +36,12 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: { typ
   }
   let res: Response
   try { res = await fetch(path, init) } catch { throw new ApiError(0, UNREACHABLE) }
-  let data: { error?: unknown } | null = null
+  let data: Record<string, unknown> | null = null
   try { data = await res.json() } catch { /* not JSON */ }
-  if (!res.ok) throw new ApiError(res.status, typeof data?.error === 'string' && data.error ? data.error : WENT_WRONG)
+  if (!res.ok) {
+    const said = typeof data?.error === 'string' && data.error ? data.error : WENT_WRONG
+    throw new ApiError(res.status, said, data && typeof data === 'object' && !Array.isArray(data) ? data : null)
+  }
   // Blank answers every call with a JSON object: a reply that says all is well but isn't one (a page from a proxy, or an
   // address that reached the page) is no answer, and says what a 500 says.
   if (data === null || typeof data !== 'object') throw new ApiError(res.status, WENT_WRONG)
