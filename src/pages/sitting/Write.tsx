@@ -34,7 +34,17 @@ function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
   // Room below the page for the keyboard, so the last line can always be scrolled clear of it and the dock.
   return (
     <main className="sit-main sit-write" style={{ '--kb': `${keyboard}px` } as CSSProperties}>
-      <SkyStar s={s} />
+      {mode === 'typed'
+        ? (
+          <header className="sit-write-head">
+            <SkyStar s={s} />
+            <div>
+              <h2 className="sit-step">Write it down</h2>
+              <p className="sit-lead">Everything you remember about {data.topic.name}, in any order. You mark it next.</p>
+            </div>
+          </header>
+        )
+        : <SkyStar s={s} />}
       {(hints.length > 0 || kind === 'missed') && (
         <div className="sit-hints">
           <p className="sit-hints-say">{kind === 'missed' ? (hints.length ? `${missed}, from` : missed) : 'Hints'}</p>
@@ -78,7 +88,6 @@ function Sheet({ s }: { s: Sitting }) {
   }, [s.attempt])
   return (
     <>
-      <h2 className="sr-only">Write it down</h2>
       <textarea
         ref={area}
         className="sit-sheet"

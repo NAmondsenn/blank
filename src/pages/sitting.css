@@ -238,6 +238,18 @@
 
 .sit-write { max-width: 880px; margin: 0 auto; padding-top: 6px; padding-bottom: calc(140px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
 .sit-skystar { width: 132px; height: 132px; margin: 0 auto 10px; opacity: 0.4; }
+/* Typing: the heading where reading's is, the star beside it, then a sheet you can see that runs down to the dock. */
+.sit-write-head { display: flex; align-items: center; gap: 18px; width: 100%; max-width: 760px; margin: 0 auto 22px; }
+.sit-write-head .sit-skystar { flex: none; width: 64px; height: 64px; margin: 0; opacity: 0.55; }
+.sit-write-head .sit-lead { margin-top: 6px; }
+.sit-write .sit-sheet {
+  min-height: max(46vh, calc(100dvh - 400px));
+  padding: 22px 26px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.sit-write .sit-sheet:focus { box-shadow: inset 0 0 0 1px rgba(207, 224, 255, 0.32); }
 .sit-skystar svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .sit-hints, .sit-sheet { width: 100%; max-width: 760px; margin-inline: auto; }
 .sit-hints { margin-bottom: 22px; }
@@ -532,15 +544,17 @@
 .sit-trouble h1 { font-size: 30px; line-height: 1.15; font-weight: 400; letter-spacing: -0.03em; }
 .sit-trouble p { margin-bottom: 8px; color: var(--dim); }
 
-/* ---------- a wider screen: each step in the middle of the room under the bar (his look, 18 December) ----------
-   The material to read starts a little lower instead, since it is read from the top. A step longer than the screen
-   scrolls as before. */
+/* ---------- a wider screen (his looks, 18 December) ----------
+   Reading, writing and marking are worked from the top: they start a little below the bar, at one height. A round's
+   result and the end sit in the middle of the room under the bar. A step longer than the screen scrolls as before. */
 
 @media (min-width: 761px) {
   .sit:not(.sit-opening) { display: flex; flex-direction: column; }
   .sit-page > .sit-main { width: 100%; margin-block: auto; }
-  .sit-page > .sit-read { margin-block: 0; padding-top: clamp(22px, 6vh, 72px); }
+  .sit-page > :is(.sit-read, .sit-write, .sit-mark) { margin-block: 0; padding-top: clamp(22px, 6vh, 72px); }
   .sit-page > .sit-result, .sit-page > .sit-done { padding-bottom: 72px; }
+  /* Marking reads as your page beside the points: the attempt is a full sheet down to the dock, like the writing sheet. */
+  .sit-attempt { min-height: calc(100vh - 100px - 150px); min-height: calc(100dvh - 100px - 150px); background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
 }
 
 /* ---------- narrower screens ---------- */
@@ -616,4 +630,21 @@
   .sit-dock[data-leaving], .sit-switch i, .sit-switch i::after, .sit-point, .sit-star-ring, .sit-star-ember, .sit-lit-bar i { transition: none; }
   .sit-star-lit, .sit-goal[data-now] .sit-goal-track span { animation: none; }
   .sit-ring-left { transition: none; }
+}
+
+/* Big screens: the sitting grows with the screen so it doesn't sit small in the middle (his look, 18 December). */
+@media (min-width: 1700px) and (min-height: 1000px) {
+  .sit-mark { gap: 48px; }
+  .sit-points .sit-step { font-size: 38px; }
+  .sit-lead { font-size: 17.5px; }
+  .sit-point { font-size: 18px; min-height: 52px; }
+  .sit-group h3 { font-size: 15px; }
+  .sit-attempt-text { font-size: 18px; }
+  .sit-result { max-width: 760px; }
+  .sit-round { font-size: 19px; }
+  .sit-score { font-size: 168px; }
+  .sit-said { font-size: 20px; }
+  .sit-next { grid-template-columns: minmax(0, 360px); gap: 12px; margin-top: 38px; }
+  .sit-next-go { min-height: 62px; font-size: 18.5px; }
+  .sit-next .sit-switch, .sit-finish { min-height: 52px; font-size: 17px; }
 }
