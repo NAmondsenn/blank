@@ -188,12 +188,31 @@ export type Block =
 
 export type Slide = { title: string; lines: string[]; whole: boolean; picture: boolean }
 
+/** Where a note copied from Notes came from: its id there, and when Notes last changed it (as Notes says it). */
+export type NoteOrigin = { app: 'notes'; id: string; updatedAt: number | string | null }
+
+/** origin: 'notes' for a note copied from Notes (refreshed from Notes, never edited in Blank). */
 export type Source =
-  | { id: number; subjectId: number; kind: 'note'; title: string; updated: number; content: { blocks: Block[] } }
+  | { id: number; subjectId: number; kind: 'note'; title: string; updated: number; origin?: 'notes'; content: { blocks: Block[]; origin?: NoteOrigin } }
   | { id: number; subjectId: number; kind: 'template'; title: string; updated: number; content: { prompts: { prompt: string; answer: string }[] } }
   | { id: number; subjectId: number; kind: 'pdf'; title: string; updated: number; content: { file: string; slides: Slide[] } }
 
-export type SourceListItem = { id: number; subjectId: number; kind: 'note' | 'pdf' | 'template'; title: string; updated: number; meta: Record<string, number> }
+export type SourceListItem = {
+  id: number; subjectId: number; kind: 'note' | 'pdf' | 'template'; title: string; updated: number; meta: Record<string, number>; origin?: 'notes'
+}
+
+/** GET /api/notes: a note in Notes, newest first. subjectId: the subject Tidal links its notebook to, or null. */
+export type NotesListItem = {
+  id: string
+  title: string
+  notebook: string
+  updatedAt: number | string | null
+  headings: { level: number; text: string }[]
+  subjectId: number | null
+}
+
+/** GET /api/notes/:id: a note in Notes, its blocks as Blank keeps them. */
+export type NotesNote = { id: string; title: string; updatedAt: number | string | null; blocks: Block[]; subjectId: number | null }
 
 export type KeyFact = { key: string; text: string; image: string | null; note: string; heading: string }
 

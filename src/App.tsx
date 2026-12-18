@@ -1,6 +1,8 @@
 import { Component, useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, errorText } from './lib/api'
+import { isSample } from './lib/front'
+import { takeLink } from './lib/notes'
 import { Link, match, navigate, usePath } from './lib/router'
 import type { Me } from './lib/types'
 import { AccountMenu } from './components/stars/AccountMenu'
@@ -46,6 +48,16 @@ export function App() {
     api.get<Me>('/api/me').then(setMe).catch(e => setError(errorText(e)))
   }, [])
   useEffect(load, [load])
+
+  // A link to a note that someone opened before signing in (kept by the front page) is followed once they are in: the
+  // sign-in itself always comes back to Tonight.
+  const approved = me?.account?.status === 'approved'
+  useEffect(() => {
+    if (!approved) return
+    let kept: string | null = null
+    try { kept = takeLink(sessionStorage, Date.now()) } catch { /* storage off */ }
+    if (kept) navigate(kept, true)
+  }, [approved])
 
   return (
     <>
@@ -101,7 +113,7 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
   let page
   if (section === 'sky') page = <SkyPage path={path} tidalUrl={me.tidalUrl} />
   else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} />
-  else if (section === 'new') page = <NewTopic path={path} />
+  else if (section === 'new') page = <NewTopic key={path} path={path} sample={isSample(me.account)} />
   else if (section === 'topics') page = <TopicsPage tidalUrl={me.tidalUrl} />
   else page = <TonightPage tidalUrl={me.tidalUrl} />
 

@@ -3,6 +3,7 @@ import { api, errorText } from '../lib/api'
 import { useMedia } from '../lib/hooks'
 import { navigate } from '../lib/router'
 import { previewFigures, signinMessage, skySummary, waitingName, withoutSignin } from '../lib/front'
+import { keepLink } from '../lib/notes'
 import type { PreviewFigures } from '../lib/front'
 import { SKY_INTRO } from '../lib/sky'
 import type { Me, PreviewData } from '../lib/types'
@@ -30,6 +31,11 @@ export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
     const here = location.pathname + location.search
     const clean = withoutSignin(here)
     if (clean !== here) navigate(clean, true)
+  }, [])
+
+  // A link to a note in Notes ("Test me on this") is kept while he signs in, and followed once he is in (App).
+  useEffect(() => {
+    try { keepLink(sessionStorage, location.pathname + location.search, Date.now()) } catch { /* storage off */ }
   }, [])
 
   return (

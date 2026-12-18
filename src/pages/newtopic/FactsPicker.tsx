@@ -4,9 +4,9 @@ import { api, errorText } from '../../lib/api'
 import { factPoints } from '../../lib/points'
 import type { KeyFact, Subject } from '../../lib/types'
 import { Elsewhere } from './Elsewhere'
-import type { Kind, Pick } from './kinds'
+import type { KINDS, Kind, Pick } from './kinds'
 
-export function FactsPicker({ subject, onPick, onKind }: { subject: Subject; onPick: Pick; onKind: (k: Kind) => void }) {
+export function FactsPicker({ subject, kinds, onPick, onKind }: { subject: Subject; kinds: typeof KINDS; onPick: Pick; onKind: (k: Kind) => void }) {
   const [facts, setFacts] = useState<KeyFact[] | null>(null)
   const [error, setError] = useState('')
   const load = useCallback(() => {
@@ -20,7 +20,7 @@ export function FactsPicker({ subject, onPick, onKind }: { subject: Subject; onP
       ? <div className="nt-elsewhere"><p role="alert">{error}</p><div className="nt-go"><button type="button" className="pill-glass" onClick={load}>Try again</button></div></div>
       : <p className="nt-quiet">Finding the key facts…</p>
   }
-  if (!facts.length) return <Elsewhere line={`No key facts marked in ${subject.code} yet. Mark them in a note with the bookmark button.`} not="keyfacts" onKind={onKind} />
+  if (!facts.length) return <Elsewhere line={`No key facts marked in ${subject.code} yet. Mark them in a note with the bookmark button.`} not="keyfacts" kinds={kinds} onKind={onKind} />
   const name = `${subject.code} key facts`
   return (
     <div className="nt-facts">

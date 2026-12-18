@@ -86,6 +86,8 @@
 .nt-subject-name span { font-weight: 400; color: var(--dim); }
 
 .nt-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 10px; }
+/* Four ways in (a Tidal account's, with From Notes): two by two. */
+.nt-kinds[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .nt-kind {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
@@ -144,6 +146,33 @@
   color: var(--dim);
 }
 .nt-remove:hover { color: #ffa08a; background: rgba(255, 106, 69, 0.1); }
+/* A note's Edit or Refresh from Notes, beside Remove: the same tile, without Remove's warning colour. */
+.nt-action {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 54px;
+  min-height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  color: var(--dim);
+}
+.nt-action:hover { color: var(--text); background: rgba(255, 255, 255, 0.09); }
+.nt-action:disabled { cursor: default; }
+.nt-spin { animation: nt-spin 1s linear infinite; }
+@keyframes nt-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .nt-spin { animation: none; } }
+.nt-row-said { margin: 6px 0 0 4px; font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
+.nt-row-said.nt-error { margin-top: 6px; font-size: 14px; }
+/* Notes from Notes: the subject's, then the rest. */
+.nt-notes > .nt-list-title:first-child { margin-top: 0; }
+.nt-notes > .nt-field { width: 100%; margin-bottom: 4px; }
+.nt-notes .nt-list-title + .nt-sources { margin-top: 10px; }
+.nt-source-open:disabled { cursor: default; opacity: 0.7; }
+.nt-link-error { margin: 0 0 12px; }
 .nt-ask { margin-top: 8px; padding: 14px 16px; border-radius: 14px; background: rgba(255, 106, 69, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 106, 69, 0.25); }
 .nt-ask p { overflow-wrap: anywhere; }
 .nt-ask .nt-go { margin-top: 10px; }
@@ -341,7 +370,7 @@ textarea.nt-field { resize: vertical; }
   .nt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .nt-sticky { bottom: calc(64px + env(safe-area-inset-bottom) + 10px); padding-left: 16px; }
   .nt-note-text { min-height: 240px; }
-  .nt-remove { width: 48px; }
+  .nt-remove, .nt-action { width: 48px; }
   .nt-add-star .pill { width: 100%; min-width: 0; }
   .nt-go .pill { flex: 1 1 auto; }
 }

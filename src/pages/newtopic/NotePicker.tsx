@@ -1,12 +1,16 @@
 // A topic from his notes (his look, 17 December): a note he writes here, on a simple page (a title, and one point per
-// line, a line starting with "#" a heading), or one he wrote, picked; then the whole note or the sections he picks.
+// line, a line starting with "#" a heading), or one he wrote, picked; then the whole note or the sections he picks. A note
+// written here can be edited (the same page, with its lines) and removed after asking; a note copied from Notes can be
+// refreshed from Notes and removed, never edited here (the notes and cards design, 18 December).
 import { useMemo, useState } from 'react'
-import { BookOpen, Check, NotebookPen } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { BookOpen, Check, NotebookPen, NotebookText, Pencil, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
-import { NOTE_TITLE, headingRanges, notePoints, writtenBlocks, writtenProblem } from '../../lib/points'
+import { NOTE_TITLE, headingRanges, notePoints, writtenBlocks, writtenProblem, writtenText } from '../../lib/points'
 import { noteName, pointsText, tooManyPoints } from '../../lib/topic'
-import type { SourceListItem, Subject } from '../../lib/types'
+import type { Block, Point, SourceListItem, Subject } from '../../lib/types'
 import type { NoteSource, Pick } from './kinds'
+import { SourceRow } from './SourceRow'
 
 export function NotePicker({ subject, notes, onChanged, onPick }: {
   subject: Subject; notes: SourceListItem[]; onChanged: () => Promise<void> | void; onPick: Pick
@@ -14,19 +18,31 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
   const [note, setNote] = useState<NoteSource | null>(null)
   // With no note in the subject yet, the page to write one is open at once.
   const [writing, setWriting] = useState(!notes.length)
+  const [editing, setEditing] = useState<NoteSource | null>(null)
   const [chosen, setChosen] = useState<string[] | null>(null)
   const [error, setError] = useState('')
 
-  const open = async (id: number) => {
+  const read = async (id: number, then: (n: NoteSource) => void) => {
     setError('')
     try {
-      setNote(await api.get<NoteSource>(`/api/sources/${id}`))
-      setChosen(null)
+      then(await api.get<NoteSource>(`/api/sources/${id}`))
     } catch (e) {
       setError(errorText(e))
     }
   }
+  const open = (id: number) => read(id, n => {
+    setNote(n)
+    setChosen(null)
+  })
 
+  if (editing) {
+    return (
+      <NoteWriter key={editing.id} subject={subject} editing={editing} onCancel={() => setEditing(null)} onSaved={async () => {
+        await onChanged()
+        setEditing(null)
+      }} />
+    )
+  }
   if (writing) {
     return (
       <NoteWriter subject={subject} onCancel={notes.length ? () => setWriting(false) : undefined} onSaved={async saved => {
@@ -47,11 +63,7 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
             </button>
           </li>
           {notes.map(n => (
-            <li key={n.id} className="nt-source">
-              <button type="button" className="nt-source-open" onClick={() => void open(n.id)}>
-                <BookOpen size={18} aria-hidden="true" /><span>{n.title}</span>
-              </button>
-            </li>
+            <NoteRow key={n.id} item={n} onOpen={() => void open(n.id)} onEdit={() => void read(n.id, setEditing)} onChanged={onChanged} />
           ))}
         </ul>
         {error && <p className="nt-error" role="alert">{error}</p>}
@@ -59,43 +71,98 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
     )
   }
 
-  const sections = headingRanges(note.content.blocks).filter(r => r.level <= 2)
-  const points = notePoints(note.title, note.content.blocks, chosen)
+  return (
+    <SectionPicker title={note.title} blocks={note.content.blocks} chosen={chosen} onChosen={setChosen}
+      icon={note.origin === 'notes' ? <NotebookText size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
+      other="Other note" onOther={() => setNote(null)}
+      onContinue={points => onPick({
+        name: noteName(note.title, chosen),
+        from: chosen?.length ? `${note.title}: ${chosen.join(', ')}` : note.title,
+        sourceId: note.id, selection: { note: note.id, headings: chosen }, points,
+      })} />
+  )
+}
+
+/** A note in the subject's list: open it, edit it (written here) or refresh it from Notes (copied from there), or
+ * remove it after asking. A refresh says how it went under the row. */
+function NoteRow({ item, onOpen, onEdit, onChanged }: { item: SourceListItem; onOpen: () => void; onEdit: () => void; onChanged: () => Promise<void> | void }) {
+  const fromNotes = item.origin === 'notes'
+  const [refresh, setRefresh] = useState<{ busy?: boolean; said?: string; failed?: boolean }>({})
+  const refreshNow = async () => {
+    setRefresh({ busy: true })
+    try {
+      await api.post(`/api/sources/${item.id}/refresh`)
+      await onChanged()
+      setRefresh({ said: 'Refreshed from Notes.' })
+    } catch (e) {
+      setRefresh({ said: errorText(e), failed: true })
+    }
+  }
+  const actions = fromNotes ? (
+    <button type="button" className="nt-action" aria-label={`Refresh ${item.title} from Notes`} title="Refresh from Notes"
+      disabled={refresh.busy} onClick={() => void refreshNow()}>
+      <RefreshCw size={17} aria-hidden="true" className={refresh.busy ? 'nt-spin' : undefined} />
+    </button>
+  ) : (
+    <button type="button" className="nt-action" aria-label={`Edit ${item.title}`} title="Edit" onClick={onEdit}>
+      <Pencil size={17} aria-hidden="true" />
+    </button>
+  )
+  // Keyed by what it says, so a second refresh's line is a new one and is read out again.
+  const after = refresh.busy
+    ? <p className="nt-row-said" role="status">Refreshing from Notes…</p>
+    : refresh.said && <p key={refresh.said} className={refresh.failed ? 'nt-row-said nt-error' : 'nt-row-said'} role={refresh.failed ? 'alert' : 'status'}>{refresh.said}</p>
+  return (
+    <SourceRow item={item} detail={fromNotes ? 'From Notes' : 'Written here'} onOpen={onOpen} onRemoved={onChanged} actions={actions} after={after}
+      icon={fromNotes ? <NotebookText size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
+      goes={fromNotes ? 'It stays in Notes, so you can copy it again.' : "It can't be brought back."} />
+  )
+}
+
+/** A note's sections to pick from: the whole note, or the headings he ticks (the first two levels, and `alsoShow`, the
+ * heading a link named, whatever its level). `onContinue` gets the points of what is picked. */
+export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, onOther, alsoShow, busy, error, onContinue }: {
+  title: string; blocks: Block[]; chosen: string[] | null; onChosen: (c: string[] | null) => void; icon: ReactNode
+  other: string; onOther: () => void; alsoShow?: string | null; busy?: string; error?: string; onContinue: (points: Point[]) => void
+}) {
+  const sections = headingRanges(blocks).filter(r => r.level <= 2 || r.text === alsoShow)
+  const points = useMemo(() => notePoints(title, blocks, chosen), [title, blocks, chosen])
   const tooMany = tooManyPoints(points.length)
-  const toggle = (text: string) => setChosen(c => {
-    const now = c ?? []
+  const toggle = (text: string) => {
+    const now = chosen ?? []
     const next = now.includes(text) ? now.filter(x => x !== text) : [...now, text]
-    return next.length ? next : null
-  })
+    onChosen(next.length ? next : null)
+  }
   return (
     <div className="nt-sections">
       <div className="nt-picked">
-        <BookOpen size={18} aria-hidden="true" /><b>{note.title}</b>
-        <button type="button" className="nt-change" onClick={() => setNote(null)}>Other note</button>
+        {icon}<b>{title}</b>
+        <button type="button" className="nt-change" onClick={onOther}>{other}</button>
       </div>
-      <button type="button" className="nt-check" aria-pressed={chosen == null} onClick={() => setChosen(null)}><span className="nt-box" aria-hidden="true"><Check size={14} /></span>The whole note</button>
+      <button type="button" className="nt-check" aria-pressed={chosen == null} onClick={() => onChosen(null)}><span className="nt-box" aria-hidden="true"><Check size={14} /></span>The whole note</button>
       {sections.map(s => (
         <button key={s.index} type="button" className="nt-check" aria-pressed={!!chosen?.includes(s.text)} onClick={() => toggle(s.text)}>
           <span className="nt-box" aria-hidden="true"><Check size={14} /></span>{s.text}
         </button>
       ))}
       {tooMany && <p className="nt-quiet">{tooMany}</p>}
+      {error && <p className="nt-error" role="alert">{error}</p>}
       <div className="nt-go">
-        <button type="button" className="pill" disabled={!points.length || !!tooMany} onClick={() => onPick({
-          name: noteName(note.title, chosen),
-          from: chosen?.length ? `${note.title}: ${chosen.join(', ')}` : note.title,
-          sourceId: note.id, selection: { note: note.id, headings: chosen }, points,
-        })}>{points.length ? `Continue with ${pointsText(points.length)}` : 'No points here yet'}</button>
+        <button type="button" className="pill" disabled={!points.length || !!tooMany || !!busy} onClick={() => onContinue(points)}>
+          {busy ?? (points.length ? `Continue with ${pointsText(points.length)}` : 'No points here yet')}
+        </button>
       </div>
     </div>
   )
 }
 
 /** Writing a note: its title and a large page, one point per line. It is saved in Blank under the subject, then used like
- * any note. */
-function NoteWriter({ subject, onCancel, onSaved }: { subject: Subject; onCancel?: () => void; onSaved: (note: NoteSource) => Promise<void> }) {
-  const [title, setTitle] = useState('')
-  const [text, setText] = useState('')
+ * any note. Editing one opens the same page with its lines, and saves over it. */
+function NoteWriter({ subject, editing, onCancel, onSaved }: {
+  subject: Subject; editing?: NoteSource; onCancel?: () => void; onSaved: (note: NoteSource) => Promise<void>
+}) {
+  const [title, setTitle] = useState(editing?.title ?? '')
+  const [text, setText] = useState(() => (editing ? writtenText(editing.content.blocks) : ''))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const blocks = useMemo(() => writtenBlocks(text), [text])
@@ -107,7 +174,10 @@ function NoteWriter({ subject, onCancel, onSaved }: { subject: Subject; onCancel
     setBusy(true)
     setError('')
     try {
-      await onSaved(await api.post<NoteSource>('/api/sources', { subjectId: subject.id, kind: 'note', title: title.trim(), content: { blocks } }))
+      const body = { title: title.trim(), content: { blocks } }
+      await onSaved(editing
+        ? await api.put<NoteSource>(`/api/sources/${editing.id}`, body)
+        : await api.post<NoteSource>('/api/sources', { subjectId: subject.id, kind: 'note', ...body }))
     } catch (e) {
       setError(errorText(e))
       setBusy(false)
@@ -116,6 +186,7 @@ function NoteWriter({ subject, onCancel, onSaved }: { subject: Subject; onCancel
 
   return (
     <div className="nt-write">
+      {editing && <p className="nt-how">Topics already made from this note keep the points they have.</p>}
       <label className="nt-label" htmlFor="nt-note-title">Title</label>
       <input id="nt-note-title" className="nt-field" maxLength={NOTE_TITLE} placeholder="For example: Cross-site scripting" value={title}
         onChange={e => setTitle(e.target.value)} />
@@ -132,7 +203,9 @@ function NoteWriter({ subject, onCancel, onSaved }: { subject: Subject; onCancel
       </p>
       {error && <p className="nt-error" role="alert">{error}</p>}
       <div className="nt-go">
-        <button type="button" className="pill" disabled={busy || !!problem} onClick={() => void save()}>{busy ? 'Saving the note…' : 'Save the note'}</button>
+        <button type="button" className="pill" disabled={busy || !!problem} onClick={() => void save()}>
+          {busy ? 'Saving the note…' : editing ? 'Save the changes' : 'Save the note'}
+        </button>
         {onCancel && <button type="button" className="pill-glass" onClick={onCancel}>Cancel</button>}
       </div>
     </div>

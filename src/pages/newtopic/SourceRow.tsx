@@ -4,10 +4,12 @@ import { api } from '../../lib/api'
 import { useAskFirst } from '../../lib/hooks'
 import type { SourceListItem } from '../../lib/types'
 
-/** A PDF in the subject's list: open it, or remove it after asking. The server refuses one a topic is made
- * from, saying how many (ruling R16); its sentence takes the question's place and "Close" the keyboard's focus. */
-export function SourceRow({ item, icon, detail, goes, onOpen, onRemoved }: {
+/** A PDF or a note in the subject's list: open it, or remove it after asking. The server refuses one a topic is made
+ * from, saying how many (ruling R16); its sentence takes the question's place and "Close" the keyboard's focus.
+ * `actions` are more buttons beside Remove (a note's Edit or Refresh), `after` a line under the row (what one said). */
+export function SourceRow({ item, icon, detail, goes, onOpen, onRemoved, actions, after }: {
   item: SourceListItem; icon: ReactNode; detail: string; goes: string; onOpen: () => void; onRemoved: () => void
+  actions?: ReactNode; after?: ReactNode
 }) {
   const { asking, busy, error, ask, keep, run, askRef, keepRef } = useAskFirst()
   const remove = () => run(async () => {
@@ -21,10 +23,12 @@ export function SourceRow({ item, icon, detail, goes, onOpen, onRemoved }: {
         <button type="button" className="nt-source-open" onClick={onOpen}>
           {icon}<span>{item.title}</span><small>{detail}</small>
         </button>
+        {actions}
         <button ref={askRef} type="button" className="nt-remove" aria-label={`Remove ${item.title}`} title="Remove" onClick={ask}>
           <Trash2 size={17} aria-hidden="true" />
         </button>
       </div>
+      {after}
       {asking && (
         <div className="nt-ask" role="group" aria-label={`Remove ${item.title}`}>
           {/* Keyed, so the alert is a new element and is read out, not the question's paragraph changed. */}

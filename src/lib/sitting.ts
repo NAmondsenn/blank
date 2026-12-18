@@ -144,6 +144,14 @@ export const offeredCards = (missed: readonly Point[]): OfferedCard[] =>
 /** Whether another card can be chosen, with `chosen` chosen already. */
 export const canChooseCard = (chosen: number) => chosen < CARDS_AT_ONCE
 
+/** What a send that failed says: that the cards weren't sent, then the server's sentence, which says why (no GetFlashed
+ * deck for the subject, GetFlashed out of reach). When some went before it failed, the server's sentence says how many,
+ * and is said alone. */
+export function cardsFailedText(count: number, said: string): string {
+  if (/^\d+ of the \d+ cards reached GetFlashed/.test(said)) return said
+  return `${count === 1 ? "The card wasn't sent." : "The cards weren't sent."} ${said}`
+}
+
 /** What the end confirmation says is saved. */
 export function endText(rounds: number): string {
   if (!rounds) return 'Nothing has been marked yet, so nothing is saved.'

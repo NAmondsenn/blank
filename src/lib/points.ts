@@ -111,6 +111,16 @@ export function writtenBlocks(text: string): Block[] {
   return blocks
 }
 
+/** A note written in Blank as its lines again, for the note writer to edit: a heading starts with its "#" ("##" one level
+ * down, "###" for any deeper), every other line is a point. What writtenBlocks reads back is the same note. */
+export function writtenText(blocks: Block[]): string {
+  return blocks.flatMap(b => {
+    if (b.type === 'heading') return [`${'#'.repeat(Math.min(Math.max(b.level, 1), 3))} ${b.text}`]
+    if (b.type === 'image') return []
+    return [b.text]
+  }).join('\n')
+}
+
 /** Why a written note can't be saved yet, in a sentence, or null when it can. */
 export function writtenProblem(title: string, blocks: Block[]): string | null {
   const name = title.trim()
