@@ -14,8 +14,8 @@ import './front.css'
 
 // The front page, like Tidal's: what a visitor sees before signing in. A made-up sky, drawn as a signed-in one is (its
 // names show, since none of it is real; never any account's: GET /api/preview), with its numbers, and where the main
-// content starts the sign-in card: Sign in with Tidal, Google when Tidal offers it, a new Tidal account, and in the
-// preview the sample. An account waiting for approval sees the waiting card in its place, in Notes' words, and Blank
+// content starts the sign-in card, in Notes' format: a heading and what Blank does, Google when Tidal offers it, Sign in
+// with Tidal, a new account, and in the preview the sample. An account waiting for approval sees the waiting card in its place, in Notes' words, and Blank
 // opens by itself once Tidal approves it. A declined account is never named (ruling R10): it sees the plain front page.
 
 const CHECK_EVERY = 30_000
@@ -128,12 +128,20 @@ function SignInCard({ preview, message, onMe }: { preview: boolean; message: str
 
   return (
     <section className="fp-card" aria-labelledby="fp-card-title">
-      <h2 id="fp-card-title" className="sr-only">Sign in</h2>
+      <h2 id="fp-card-title">Keep your sky</h2>
+      <p className="fp-intro">
+        Read a topic, blank it and write down everything you remember. Each topic is a star that shines while you know it.
+        New sign-ups require approval.
+      </p>
       {message && <p className="fp-note" role="alert">{message}</p>}
+      {google && (
+        <>
+          <a className="fp-google" href="/auth/start?via=google"><GoogleMark />Continue with Google</a>
+          <div className="fp-or" aria-hidden="true"><span />or<span /></div>
+        </>
+      )}
       <a className="pill fp-btn" href="/auth/start?via=password">Sign in with Tidal</a>
-      {google && <a className="pill-glass fp-btn" href="/auth/start?via=google">Continue with Google</a>}
-      <a className="fp-quiet" href="/auth/start?via=signup">Create a Tidal account</a>
-      <p className="fp-fine">Blank uses your Tidal account.</p>
+      <p className="fp-switch">New here? <a href="/auth/start?via=signup">Create an account</a></p>
       {preview && (
         <div className="fp-sample">
           <button type="button" className="pill-glass fp-btn" disabled={busy} onClick={sample}>
@@ -143,6 +151,18 @@ function SignInCard({ preview, message, onMe }: { preview: boolean; message: str
         </div>
       )}
     </section>
+  )
+}
+
+/** Google's own mark, as on Tidal's and Notes' sign-in cards. */
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285f4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.5z" />
+      <path fill="#34a853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z" />
+      <path fill="#fbbc05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3z" />
+      <path fill="#ea4335" d="M12 4.6c1.7 0 3.2.6 4.4 1.7l3.3-3.3A11.5 11.5 0 0 0 1.8 6.8l3.8 3c.9-2.8 3.4-5.2 6.4-5.2z" />
+    </svg>
   )
 }
 

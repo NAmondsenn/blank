@@ -532,6 +532,17 @@
 .sit-trouble h1 { font-size: 30px; line-height: 1.15; font-weight: 400; letter-spacing: -0.03em; }
 .sit-trouble p { margin-bottom: 8px; color: var(--dim); }
 
+/* ---------- a wider screen: each step in the middle of the room under the bar (his look, 18 December) ----------
+   The material to read starts a little lower instead, since it is read from the top. A step longer than the screen
+   scrolls as before. */
+
+@media (min-width: 761px) {
+  .sit:not(.sit-opening) { display: flex; flex-direction: column; }
+  .sit-page > .sit-main { width: 100%; margin-block: auto; }
+  .sit-page > .sit-read { margin-block: 0; padding-top: clamp(22px, 6vh, 72px); }
+  .sit-page > .sit-result, .sit-page > .sit-done { padding-bottom: 72px; }
+}
+
 /* ---------- narrower screens ---------- */
 
 @media (max-width: 899px) {
