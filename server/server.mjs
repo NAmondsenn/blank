@@ -473,7 +473,9 @@ function filesIn(kind, content) {
  */
 function replaceSource(account, s, title, text, itemCount) {
   const used = db.get('select count(*) as n from topics where source_id = ? and account_id = ?', s.id, account.id).n
-  if (used) {
+  // What its topics were made from unchanged (a Save with nothing changed, or a refresh where only Notes' updatedAt
+  // moved): the row changes in place, so no new copy and no new id.
+  if (used && !sameBlocks(s.content, text)) {
     roomForRows(account, ROW_BYTES + bytesOf(title, text))
     let id
     db.tx(() => {
@@ -488,6 +490,15 @@ function replaceSource(account, s, title, text, itemCount) {
     title, text, itemCount, now(), s.id, account.id)
   storage.removeUnused(account.id, filesIn(s.kind, s.content))
   return db.get('select * from sources where id = ? and account_id = ?', s.id, account.id)
+}
+
+/** Whether two contents hold the same blocks (a note's), or are the same text (anything else). */
+function sameBlocks(before, after) {
+  if (before === after) return true
+  try {
+    const a = JSON.parse(before)?.blocks, b = JSON.parse(after)?.blocks
+    return Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b)
+  } catch { return false }
 }
 
 /** A source of the account that is listed (not an old copy kept for its topics), or a 404. */

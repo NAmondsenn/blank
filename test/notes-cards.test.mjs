@@ -289,6 +289,36 @@ test('a topic keeps showing what it was made from: a refresh or an edit makes a 
   await call('DELETE', `/sources/${edited.json.id}`)
 })
 
+test('a note in use saved or refreshed with the same blocks stays the same note: no new copy, no new id', async () => {
+  const retired = () => db.prepare('select count(*) as n from sources where retired = 1').get().n
+  const before = retired()
+  const blocks = [{ type: 'bullet', depth: 0, text: 'A' }, { type: 'bullet', depth: 0, text: 'B' }]
+  const written = (await call('POST', '/sources', { subjectId, kind: 'note', title: 'Tries', content: { blocks } })).json
+  const star = (await call('POST', '/topics', { subjectId, sourceId: written.id, name: 'Tries', selection: { note: written.id, headings: null }, points: [{ id: 'b1', text: 'A' }] })).json
+  for (let i = 0; i < 2; i++) {
+    const saved = await call('PUT', `/sources/${written.id}`, { title: 'Tries', content: { blocks } })
+    assert.deepEqual([saved.status, saved.json.id], [200, written.id])
+  }
+  assert.equal(retired(), before)
+
+  const copy = (await call('POST', '/notes/n-dijkstra/copy', { subjectId })).json
+  const topic = (await call('POST', '/topics', { subjectId, sourceId: copy.id, name: 'Frontier', selection: { note: copy.id, headings: null }, points: [{ id: 'b1', text: 'x' }] })).json
+  const note = tidal.notesOf(tidalId)[0]
+  const was = note.updatedAt
+  // Notes says it changed, but its blocks are the same: the copy takes the new updatedAt in place.
+  note.updatedAt = 4000
+  const fresh = await call('POST', `/sources/${copy.id}/refresh`, {})
+  assert.deepEqual([fresh.status, fresh.json.id], [200, copy.id])
+  assert.equal(fresh.json.content.origin.updatedAt, 4000)
+  assert.deepEqual(fresh.json.content.blocks, copy.content.blocks)
+  assert.equal(retired(), before)
+  note.updatedAt = was
+  for (const [t, s] of [[star, written], [topic, copy]]) {
+    await call('DELETE', `/topics/${t.id}`)
+    await call('DELETE', `/sources/${s.id}`)
+  }
+})
+
 test('a note in use says which topics use it; a key facts topic keeps its pictures whatever happens to the note', async () => {
   const copy = (await call('POST', '/notes/n-dijkstra/copy', { subjectId })).json
   const star = name => call('POST', '/topics', { subjectId, sourceId: copy.id, name, selection: { note: copy.id, headings: null }, points: [{ id: 'b1', text: 'x' }] })
@@ -330,6 +360,7 @@ test('copying a note again keeps one copy in the subject: unchanged it is given 
   // Used by a topic, the old copy stays for it and the subject still lists one.
   const star = (await call('POST', '/topics', { subjectId, sourceId: first.json.id, name: 'XSS', selection: null, points: [{ id: 'b0', text: 'x' }] })).json
   note.updatedAt = 960
+  note.blocks = [{ type: 'para', text: 'Escape output.' }]
   const third = await call('POST', '/notes/n-xss/copy', { subjectId })
   assert.equal(third.status, 200)
   assert.notEqual(third.json.id, first.json.id)
