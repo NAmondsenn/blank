@@ -22,8 +22,9 @@ export const ROW_BYTES = 100
 // A sample's room holds its rows and its files, so either of these makes room (a note can't be removed).
 const sampleFull = limit => `There isn't room for this in the sample's ${describeSize(limit)}. Remove a topic or a PDF to make room.`
 // An upload's name (accounts.mjs newFileName), with the account's number; and the same with .part while it arrives.
-const UPLOAD = /^(\d+)-[a-f0-9]{24}\.(pdf|jpg)$/
-const ARRIVING = /^\d+-[a-f0-9]{24}\.(pdf|jpg)\.part$/
+// A note's picture is kept the same way (accounts.mjs pictureFileName).
+const UPLOAD = /^(\d+)-[a-f0-9]{24}\.(pdf|jpg|png|gif|webp)$/
+const ARRIVING = /^\d+-[a-f0-9]{24}\.(pdf|jpg|png|gif|webp)\.part$/
 
 /** A size for a message to a person: 1073741824 is "1 GB", 25 MiB "25 MB", and anything under 1 KB is in bytes. */
 export function describeSize(bytes) {

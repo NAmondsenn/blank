@@ -354,7 +354,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
 
   // A note or a template says what it is.
   const note = (await api(blank, cookie, 'GET', '/sources')).json.sources.find(s => s.title === 'Lesson 5: Turning points')
-  assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 topics.' })
+  assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 topics: D-Day and Stalingrad. Delete those topics first to remove the note.' })
 })
 
 /* ---------- Room for rows (ruling R30) ---------- */

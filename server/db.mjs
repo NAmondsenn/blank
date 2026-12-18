@@ -141,10 +141,12 @@ create index if not exists sessions_account on sessions(account_id);
 // with what it counts, so lists never parse whole contents to count them (ruling R30). notes_id: a note copied from Notes
 // keeps that note's id there (its content's origin says the same), so a list can tell it apart and offer "Refresh from
 // Notes" without parsing it; null for every source made in Blank.
+// retired: 1 for a source's old content kept for the topics made from it once new content took its place (server.mjs
+// replaceSource): in no list, and gone with its last topic.
 const ADDED = {
   subjects: [['slot', 'integer'], ['sky_cx', 'real'], ['sky_cy', 'real'], ['sky_r', 'real'], ['gone', 'integer not null default 0'], ['tidal_id', 'text']],
   topics: [['sky_x', 'real'], ['sky_y', 'real'], ['nova_seen_at', 'integer'], ['point_count', 'integer']],
-  sources: [['item_count', 'integer'], ['notes_id', 'text']],
+  sources: [['item_count', 'integer'], ['notes_id', 'text'], ['retired', 'integer not null default 0']],
   exams: [['tidal_id', 'text']],
   sittings: [['tidal', 'text'], ['tidal_started', 'integer not null default 0'], ['tidal_activity_at', 'integer'], ['elapsed', 'integer not null default 0'],
     ['active_at', 'integer'], ['left_at', 'integer']],

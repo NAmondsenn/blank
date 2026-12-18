@@ -159,6 +159,18 @@ test('a note from Notes may be far larger than any other reply (its pictures), u
   assert.deepEqual(await client.notesList('g'.repeat(43)), { status: 200, body: null })
 })
 
+test('the notes list reads past the usual 2 MB (many notes with long outlines), up to 8 MB', async () => {
+  const notes = Array.from({ length: 3000 }, (_, i) => ({ id: `n${i}`, title: 'T'.repeat(200), headings: Array.from({ length: 5 }, () => ({ level: 2, text: 'H'.repeat(150) })) }))
+  const body = JSON.stringify({ notes })
+  assert.ok(body.length > 2_000_000 && body.length < 8_000_000)
+  const url = await stub((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(body)
+  })
+  const client = tidalClient({ url, appKey: APP_KEY })
+  assert.equal((await client.notesList('g'.repeat(43))).body.notes.length, 3000)
+})
+
 test("Tidal's refusals come back as they are: a waiting account, a made-up grant and an ended one", async () => {
   const waiting = await setup({ status: 'pending' })
   const pendingGrant = await grantFor(waiting)

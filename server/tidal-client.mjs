@@ -11,6 +11,8 @@ const REASONS = ['revoked', 'declined', 'deleted']
 // carry up to 12 MB of pictures, written out in base64 (a third more), so its read may be larger.
 const MAX_REPLY = 2_000_000
 const MAX_NOTE_REPLY = 24_000_000
+// The list of notes: up to 2,000 notes, each with its outline's headings.
+const MAX_NOTES_REPLY = 8_000_000
 
 /** The reply's text, or null once it passes `limit` bytes (the rest is not read). */
 async function textOf(res, limit) {
@@ -76,7 +78,7 @@ export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 
     timerAction: (grant, body) => call('POST', '/internal/timer', { grant, body: { ...body, app: 'blank' }, timeout: shortTimeoutMs }),
     /** The account's notes in Notes, through Tidal: { notes: [{ id, title, notebookId, notebook, updatedAt, headings, subjectId }] }.
      * Tidal asks Notes and gives up on it after 8 seconds, so the normal 10 s here. */
-    notesList: grant => call('GET', '/internal/notes/list', { grant }),
+    notesList: grant => call('GET', '/internal/notes/list', { grant, limit: MAX_NOTES_REPLY }),
     /** One note from Notes, through Tidal: { note: { id, title, notebookId, updatedAt, blocks, subjectId } }, or a 404. */
     noteItem: (grant, id) => call('GET', `/internal/notes/item?id=${encodeURIComponent(id)}`, { grant, limit: MAX_NOTE_REPLY }),
     /** Cards for the deck Tidal links to the subject (Tidal's subject id): { added }, or 409 no_deck. Up to 50 at once. */

@@ -2,7 +2,7 @@
 // The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs,
 // subjects, exams and the timer from Tidal tidal-sync.mjs, what visitors see preview.mjs, room for files storage.mjs.
 import { createServer } from 'node:http'
-import { createWriteStream, mkdirSync, renameSync, unlinkSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { join, extname, resolve, sep } from 'node:path'
 import { Transform } from 'node:stream'
@@ -11,7 +11,7 @@ import { readConfig } from './config.mjs'
 import { openDb } from './db.mjs'
 import { addressOf, isHttps, rateKey, rateLimit, sameOrigin, takeAll } from './http.mjs'
 import { tidalClient } from './tidal-client.mjs'
-import { openAccounts, isOwnFile, newFileName } from './accounts.mjs'
+import { openAccounts, isOwnFile, newFileName, pictureFileName } from './accounts.mjs'
 import { openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, clearSessionCookie, googleOffer, within } from './auth.mjs'
 import { startDeletedSweep, startSampleSweep } from './deleted.mjs'
 import { repeat } from './repeat.mjs'
@@ -77,8 +77,9 @@ const samplesAll = rateLimit({ windowMs: 60 * 60_000, max: 60 })
 const authContext = { config, flow, limit: startLimit, client, accounts }
 const googleOffered = googleOffer({ client, enabled: Boolean(config.tidalUrl) })
 
+/** A refusal: its status and its sentence, and `extra` fields sent beside the sentence ({ sent } for cards part-sent). */
 class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status }
+  constructor(status, message, extra = null) { super(message); this.status = status; this.extra = extra }
 }
 
 const now = () => Date.now()
@@ -190,7 +191,7 @@ function roomForRows(account, bytes) {
 }
 
 function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.id)) {
-  const points = withHistory ? withPictures(JSON.parse(t.points), t) : JSON.parse(t.points)
+  const points = JSON.parse(t.points)
   const base = {
     id: t.id, subjectId: t.subject_id, sourceId: t.source_id, sourceKind: t.source_kind, name: t.name,
     selection: JSON.parse(t.selection), pointCount: points.length, updated: t.updated,
@@ -211,10 +212,12 @@ function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.i
   }
 }
 
-// Key facts are marked inside notes; a subject's key facts are every marked block in its notes.
+// Key facts are marked inside notes; a subject's key facts are every marked block in its notes (not the old copy of a note
+// kept for its topics: retired). Only notes with a mark are read, and a picture is a file's address, not its bytes.
 function keyFacts(accountId, subjectId) {
   const facts = []
-  for (const s of db.all(`select * from sources where account_id = ? and subject_id = ? and kind = 'note' order by title`, accountId, subjectId)) {
+  for (const s of db.all(`select * from sources where account_id = ? and subject_id = ? and kind = 'note' and retired = 0
+    and instr(content, '"keyFact":true') > 0 order by title`, accountId, subjectId)) {
     const { blocks = [] } = JSON.parse(s.content)
     let heading = s.title
     blocks.forEach((b, i) => {
@@ -299,6 +302,7 @@ route('GET', '/api/home', async (req, res, { account }) => {
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
     week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics, at), open: latestOpenSitting(db, account.id, at),
+    cardsWaiting: waitingCards(account),
   })
 })
 
@@ -324,7 +328,7 @@ route('POST', '/api/subjects', async (req, res, { account }) => {
 
 route('GET', '/api/sources', async (req, res, { account }) => {
   await study.refresh(account.id)
-  const rows = db.all('select id, subject_id, kind, title, updated, item_count, notes_id from sources where account_id = ? order by updated desc', account.id)
+  const rows = db.all('select id, subject_id, kind, title, updated, item_count, notes_id from sources where account_id = ? and retired = 0 order by updated desc', account.id)
   send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(db, account.id, now()) })
 })
 
@@ -333,18 +337,32 @@ route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 20
 // A note's lines (ruling R30, his look of 17 December: he writes notes in Blank): at most NOTE_LINES, each a heading, a
 // paragraph or a point of at most NOTE_LINE characters, kept with only its words, level or depth and key fact mark. A note
 // copied from Notes may hold pictures too (the notes and cards design, 18 December): at most NOTE_PICTURES, each a PNG,
-// JPEG, GIF or WebP written into the note as a data: address (never an address elsewhere), with a caption of at most
-// PICTURE_CAPTION characters. Their bytes count against a sample's room as the rest of the note does.
+// JPEG, GIF or WebP sent as a data: address (never an address elsewhere), with a caption of at most PICTURE_CAPTION
+// characters. A picture is kept as one of the account's files, named by its bytes (keepPictures), and the note keeps the
+// file's address (/api/files/<name>), as do points made from it: so no picture's bytes travel with a note's or a topic's
+// rows, the same picture is kept once, and a point shows the picture it was made from whatever later happens to the note
+// (the file stays while any row names it, storage.mjs). Its bytes count against the account's room for files.
 const NOTE_LINES = 2000
 const NOTE_LINE = 4000
 const NOTE_PICTURES = 40
 const PICTURE_CAPTION = 300
 const NOTE_TYPES = new Set(['heading', 'para', 'bullet', 'image'])
 const PICTURE_SRC = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+// A picture kept already: one of the account's files of a picture's kind.
+const KEPT_PICTURE = /^\/api\/files\/(\d+-[a-f0-9]{24}\.(?:png|jpg|gif|webp))$/
+const KEPT_PICTURES = /\/api\/files\/(\d+-[a-f0-9]{24}\.(?:png|jpg|gif|webp))/g
+const isKeptPicture = (src, accountId) => KEPT_PICTURE.test(src) && isOwnFile(KEPT_PICTURE.exec(src)[1], accountId)
+// Each kind's file name ending and first bytes, so a picture is what it says it is.
+const PICTURE_KINDS = {
+  png: { ext: '.png', magic: [0x89, 0x50, 0x4e, 0x47] },
+  jpeg: { ext: '.jpg', magic: [0xff, 0xd8, 0xff] },
+  gif: { ext: '.gif', magic: [0x47, 0x49, 0x46, 0x38] },
+  webp: { ext: '.webp', magic: [0x52, 0x49, 0x46, 0x46] },
+}
 const inRange = (v, low, high, fallback) => (Number.isInteger(v) && v >= low && v <= high ? v : fallback)
-function noteBlock(b) {
+function noteBlock(b, accountId) {
   if (b.type === 'image') {
-    if (typeof b.src !== 'string' || !PICTURE_SRC.test(b.src)) throw new HttpError(400, 'That note could not be read.')
+    if (typeof b.src !== 'string' || !(PICTURE_SRC.test(b.src) || isKeptPicture(b.src, accountId))) throw new HttpError(400, 'That note could not be read.')
     if (b.caption != null && typeof b.caption !== 'string') throw new HttpError(400, 'That note could not be read.')
     if (b.caption?.length > PICTURE_CAPTION) throw new HttpError(400, `A picture's caption can be up to ${PICTURE_CAPTION} characters.`)
     const out = { type: 'image', src: b.src, ...(b.caption ? { caption: b.caption } : {}) }
@@ -359,10 +377,10 @@ function noteBlock(b) {
 }
 
 /** A note's blocks as they are kept: each checked (a 400 with a sentence for the first that isn't right). */
-function noteBlocks(blocks) {
+function noteBlocks(blocks, accountId) {
   if (!Array.isArray(blocks) || !blocks.every(isObject)) throw new HttpError(400, 'That note could not be read.')
   if (blocks.length > NOTE_LINES) throw new HttpError(400, `A note can hold up to ${fmt(NOTE_LINES)} lines.`)
-  const out = blocks.map(noteBlock)
+  const out = blocks.map(b => noteBlock(b, accountId))
   if (out.filter(b => b.type === 'image').length > NOTE_PICTURES) throw new HttpError(400, `A note can hold up to ${NOTE_PICTURES} pictures.`)
   return out
 }
@@ -373,21 +391,118 @@ function noteBlocks(blocks) {
  * PICTURE_CAPTION is cut, and pictures past NOTE_PICTURES and lines past NOTE_LINES are left out. Notes keeps to the
  * same caps, so this only matters if it ever doesn't.
  */
-function notesBlocks(blocks) {
+function notesBlocks(blocks, accountId) {
   const out = []
   let pictures = 0
   for (const b of Array.isArray(blocks) ? blocks : []) {
     if (out.length >= NOTE_LINES) break
     if (!isObject(b)) continue
+    // A picture from Notes is its bytes, never an address.
+    if (b.type === 'image' && !(typeof b.src === 'string' && b.src.startsWith('data:'))) continue
     const cut = b.type === 'image'
       ? { ...b, caption: typeof b.caption === 'string' ? b.caption.slice(0, PICTURE_CAPTION) : undefined }
       : { ...b, text: typeof b.text === 'string' ? b.text.slice(0, NOTE_LINE) : b.text }
     let block
-    try { block = noteBlock(cut) } catch { continue }
+    try { block = noteBlock(cut, accountId) } catch { continue }
     if (block.type === 'image' && ++pictures > NOTE_PICTURES) continue
     out.push(block)
   }
   return out
+}
+
+/** A data: address's picture, { bytes, ext }, or null when its bytes are not the kind it says. */
+function pictureOf(src) {
+  const kind = PICTURE_KINDS[PICTURE_SRC.exec(src)?.[1]]
+  if (!kind) return null
+  const bytes = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64')
+  if (bytes.length < 12 || !kind.magic.every((x, i) => bytes[i] === x)) return null
+  if (kind.ext === '.webp' && bytes.subarray(8, 12).toString('latin1') !== 'WEBP') return null
+  return { bytes, ext: kind.ext }
+}
+
+/**
+ * The note's blocks with each picture sent as a data: address kept as one of the account's files (named by its bytes, so
+ * one already kept is not written again) and named by its address. The new files' bytes must fit the account's room for
+ * files (a 507 with its sentence). A picture whose bytes are not its kind is a 400, or left out when `lenient` (a note
+ * from Notes). Written before the row that names them: a file no row names is swept a day later (storage.mjs).
+ */
+function keepPictures(accountId, blocks, lenient = false) {
+  const fresh = new Map()
+  const out = []
+  for (const b of blocks) {
+    if (b.type !== 'image' || !b.src.startsWith('data:')) { out.push(b); continue }
+    const picture = pictureOf(b.src)
+    if (!picture) {
+      if (lenient) continue
+      throw new HttpError(400, 'That note could not be read.')
+    }
+    const name = pictureFileName(accountId, picture.bytes, picture.ext)
+    if (!fresh.has(name) && !existsSync(join(FILES, name))) fresh.set(name, picture.bytes)
+    out.push({ ...b, src: `/api/files/${name}` })
+  }
+  if (fresh.size) {
+    const room = storage.reserve(accounts.get(accountId), [...fresh.values()].reduce((n, bytes) => n + bytes.length, 0))
+    if (room.refused) throw new HttpError(room.status, room.refused)
+    try {
+      for (const [name, bytes] of fresh) {
+        const path = join(FILES, name)
+        writeFileSync(`${path}.part`, bytes, { mode: 0o600 })
+        renameSync(`${path}.part`, path)
+      }
+    } finally {
+      room.release()
+    }
+  }
+  return out
+}
+
+/** The account's files a source's content names: a PDF's file, a note's pictures. */
+function filesIn(kind, content) {
+  if (kind === 'pdf') {
+    const file = JSON.parse(content).file
+    return typeof file === 'string' ? [file] : []
+  }
+  return [...content.matchAll(KEPT_PICTURES)].map(m => m[1])
+}
+
+/**
+ * Puts new content in a source (`text`, its JSON), for its title `title`. While topics are made from it, the source as it
+ * was stays for them (retired: in no list, gone with its last topic) and the new content is a new source in its place, so
+ * a topic always shows what it was made from. Otherwise it changes in place, and files only the old content named go.
+ * Returns the row now listed.
+ */
+function replaceSource(account, s, title, text, itemCount) {
+  const used = db.get('select count(*) as n from topics where source_id = ? and account_id = ?', s.id, account.id).n
+  if (used) {
+    roomForRows(account, ROW_BYTES + bytesOf(title, text))
+    let id
+    db.tx(() => {
+      db.run('update sources set retired = 1 where id = ? and account_id = ?', s.id, account.id)
+      id = db.run(`insert into sources (account_id, subject_id, kind, title, content, item_count, notes_id, created, updated)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, s.subject_id, s.kind, title, text, itemCount, s.notes_id, s.created, now()).lastInsertRowid
+    })
+    return db.get('select * from sources where id = ? and account_id = ?', id, account.id)
+  }
+  roomForRows(account, bytesOf(title, text) - bytesOf(s.title, s.content))
+  db.run('update sources set title = ?, content = ?, item_count = ?, updated = ? where id = ? and account_id = ?',
+    title, text, itemCount, now(), s.id, account.id)
+  storage.removeUnused(account.id, filesIn(s.kind, s.content))
+  return db.get('select * from sources where id = ? and account_id = ?', s.id, account.id)
+}
+
+/** A source of the account that is listed (not an old copy kept for its topics), or a 404. */
+function listedSource(id, accountId) {
+  const s = own('sources', id, accountId)
+  if (s.retired) throw new HttpError(404, 'Not found.')
+  return s
+}
+
+/** An old copy of a source kept for its topics goes once its last topic has, with the files only it named. */
+function dropRetired(accountId, id) {
+  const s = db.get('select * from sources where id = ? and account_id = ? and retired = 1', id, accountId)
+  if (!s || db.get('select 1 from topics where source_id = ? and account_id = ? limit 1', s.id, accountId)) return
+  db.run('delete from sources where id = ? and account_id = ?', s.id, accountId)
+  storage.removeUnused(accountId, filesIn(s.kind, s.content))
 }
 
 // A PDF source names one of the account's own uploads, so its pages can be served to the account that made it.
@@ -403,21 +518,25 @@ function checkSourceContent(kind, content, accountId) {
     if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Those slides could not be read.')
   } else if (kind === 'note') {
     // Only Blank itself marks a note as copied from Notes (the routes under /api/notes): an origin sent with it is not kept.
-    return { blocks: noteBlocks(content.blocks) }
+    // Its pictures are kept as files here, once the whole note has been checked.
+    return { blocks: keepPictures(accountId, noteBlocks(content.blocks, accountId)) }
   } else throw new HttpError(400, 'That kind of source is unknown.')
   return content
 }
+
+// How many sources the account has listed (old copies kept for topics are not).
+const listedCount = accountId => db.get('select count(*) as n from sources where account_id = ? and retired = 0', accountId).n
 
 route('POST', '/api/sources', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = openSubject(b.subjectId, account.id)
   const kind = String(b.kind)
-  const content = checkSourceContent(kind, b.content, account.id)
   const title = str(b.title)
   const cap = capFor(account, 500, 50)
-  if (db.get('select count(*) as n from sources where account_id = ?', account.id).n >= cap) {
+  if (listedCount(account.id) >= cap) {
     throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} keep up to ${fmt(cap)} PDFs and notes. Remove a PDF to make room.`)
   }
+  const content = checkSourceContent(kind, b.content, account.id)
   const text = JSON.stringify(content)
   roomForRows(account, ROW_BYTES + bytesOf(title, text))
   const r = db.run('insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -425,30 +544,38 @@ route('POST', '/api/sources', async (req, res, { account }) => {
   send(res, 201, sourceOut(db.get('select * from sources where id = ? and account_id = ?', r.lastInsertRowid, account.id)))
 })
 
-// The source is looked up again once the body has arrived: it may have been removed meanwhile (a 404 then).
+// The source is looked up again once the body has arrived: it may have been removed meanwhile (a 404 then). New content
+// for a source topics are made from leaves them the old one (replaceSource), so the answer may be a new source.
 route('PUT', '/api/sources/:id', async (req, res, { account, params }) => {
-  own('sources', params.id, account.id)
+  listedSource(params.id, account.id)
   const b = await readJson(req)
-  const s = own('sources', params.id, account.id)
+  const s = listedSource(params.id, account.id)
   if (s.notes_id && b.content != null) throw new HttpError(409, NOTES_ONLY)
   const title = b.title != null ? str(b.title) : s.title
-  const checked = b.content != null ? checkSourceContent(s.kind, b.content, account.id) : null
-  const content = checked ? JSON.stringify(checked) : s.content
-  roomForRows(account, bytesOf(title, content) - bytesOf(s.title, s.content))
-  db.run('update sources set title = ?, content = ?, item_count = ?, updated = ? where id = ? and account_id = ?',
-    title, content, checked ? itemsIn(s.kind, checked) : s.item_count, now(), s.id, account.id)
-  send(res, 200, sourceOut(db.get('select * from sources where id = ? and account_id = ?', s.id, account.id)))
+  if (b.content == null) {
+    roomForRows(account, bytesOf(title) - bytesOf(s.title))
+    db.run('update sources set title = ?, updated = ? where id = ? and account_id = ?', title, now(), s.id, account.id)
+    return send(res, 200, sourceOut(db.get('select * from sources where id = ? and account_id = ?', s.id, account.id)))
+  }
+  const checked = checkSourceContent(s.kind, b.content, account.id)
+  send(res, 200, sourceOut(replaceSource(account, s, title, JSON.stringify(checked), itemsIn(s.kind, checked))))
 })
 
-// A source goes once no star is made from it, and its PDF with it once nothing of the account names that file.
+// A source goes once no star is made from it, and its PDF or its pictures with it once nothing of the account names
+// those files. A note in use says which topics use it (the first three by name).
 const SOURCE_WORD = { pdf: 'PDF', note: 'note', template: 'template' }
 route('DELETE', '/api/sources/:id', (req, res, { account, params }) => {
-  const s = own('sources', params.id, account.id)
+  const s = listedSource(params.id, account.id)
   const stars = db.get('select count(*) as n from topics where source_id = ? and account_id = ?', s.id, account.id).n
+  if (stars && s.kind === 'note') {
+    const names = db.all('select name from topics where source_id = ? and account_id = ? order by name limit 3', s.id, account.id).map(t => t.name)
+    const more = stars - names.length
+    const listed = more ? `${names.join(', ')} and ${more} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
+    throw new HttpError(409, `This note is used by ${stars} ${stars === 1 ? 'topic' : 'topics'}: ${listed}. Delete ${stars === 1 ? 'that topic' : 'those topics'} first to remove the note.`)
+  }
   if (stars) throw new HttpError(409, `This ${SOURCE_WORD[s.kind] ?? 'source'} is used by ${stars} ${stars === 1 ? 'topic' : 'topics'}.`)
-  const file = s.kind === 'pdf' ? JSON.parse(s.content).file : null
   db.run('delete from sources where id = ? and account_id = ?', s.id, account.id)
-  if (typeof file === 'string') storage.removeUnused(account.id, [file])
+  storage.removeUnused(account.id, filesIn(s.kind, s.content))
   send(res, 200, { ok: true })
 })
 
@@ -464,6 +591,7 @@ const NOTES_ODD = "Notes sent something Blank couldn't read. Try again in a minu
 const NOTE_GONE = "That note isn't in Notes any more. It may have been deleted or moved to the bin."
 const NO_DECK = 'This subject has no GetFlashed deck yet. Open GetFlashed once so Tidal can make one, then send again.'
 const NO_DECK_FOUND = "GetFlashed couldn't find this subject's deck. Open GetFlashed once so Tidal can link one, then send again."
+const SUBJECT_GONE = 'That subject was removed in Tidal.'
 const FLASHCARDS_DOWN = 'GetFlashed could not be reached. Try again in a minute.'
 const FLASHCARDS_ODD = "GetFlashed couldn't take the cards just now. Try again in a minute."
 // What Tidal takes in one call (its relay route's own cap).
@@ -475,7 +603,7 @@ const NOTE_ID = /^[\w.:-]{1,200}$/
  * Asks Tidal for the account with its grant (`ask(grant)`), and gives back the reply when it is a 200. A grant Tidal has
  * ended signs the account out (401); Tidal out of reach is a 502. Any other answer becomes an HttpError: Tidal's own
  * sentence for a 404, 409, 502 or 503 (Notes or GetFlashed not linked or not answering), else `odd`. `words` replaces
- * Tidal's sentence for a status ({ 404: '...' }).
+ * Tidal's sentence for a status ({ 404: '...' }, or a function of Tidal's reply body).
  */
 async function askTidal(account, ask, { odd = NOTES_ODD, words = {} } = {}) {
   const grant = accounts.tidalGrant(accounts.get(account.id))
@@ -488,7 +616,8 @@ async function askTidal(account, ask, { odd = NOTES_ODD, words = {} } = {}) {
   }
   if (accounts.endIfRefused(account.id, grant, reply)) throw new HttpError(401, 'Sign in first.')
   if (reply.status === 200) return reply.body
-  if (words[reply.status]) throw new HttpError(reply.status, words[reply.status])
+  const word = typeof words[reply.status] === 'function' ? words[reply.status](reply.body) : words[reply.status]
+  if (word) throw new HttpError(reply.status, word)
   const said = reply.body?.error
   if ([404, 409, 502, 503].includes(reply.status) && typeof said === 'string' && said && said.length <= 300) {
     throw new HttpError(reply.status, /[.!?]$/.test(said) ? said : `${said}.`)
@@ -520,7 +649,7 @@ async function noteFromNotes(account, id) {
     id,
     title: shortText(n.title, 200) || 'Untitled note',
     updatedAt: updatedOf(n.updatedAt),
-    blocks: notesBlocks(n.blocks),
+    blocks: notesBlocks(n.blocks, account.id),
     subjectId: typeof n.subjectId === 'string' ? subjectsByTidalId(account.id).get(n.subjectId) ?? null : null,
   }
 }
@@ -534,6 +663,8 @@ function noteIdOf(params) {
 // notebook to (Blank's number for it, or null). For New topic's "From Notes".
 route('GET', '/api/notes', async (req, res, { account }) => {
   notesOnly(account)
+  // A subject just added in Tidal is known before notes are matched to subjects (at most about two seconds).
+  await study.refresh(account.id)
   const body = await askTidal(account, grant => client.notesList(grant))
   if (!isObject(body) || !Array.isArray(body.notes)) throw new HttpError(502, NOTES_ODD)
   const subjects = subjectsByTidalId(account.id)
@@ -557,51 +688,59 @@ route('GET', '/api/notes', async (req, res, { account }) => {
 // One note from Notes as Blank reads notes (its blocks, pictures as data: addresses), to pick its sections.
 route('GET', '/api/notes/:id', async (req, res, { account, params }) => {
   notesOnly(account)
+  await study.refresh(account.id)
   send(res, 200, { note: await noteFromNotes(account, noteIdOf(params)) })
 })
 
 // Keeps a copy of a note from Notes in the subject, as a note source whose content says where it came from
 // (origin: { app: 'notes', id, updatedAt }); a topic is then made from it as from any note. The note is read from Notes
-// here, never sent by the page, so the copy is what Notes holds. A copy of the same note, unchanged since, already in the
-// subject is given back instead of a second (200; a new one is 201).
+// here, never sent by the page, so the copy is what Notes holds, its pictures kept as files. The subject holds one copy
+// of each note: one already there is given back when Notes has not changed the note since (200), and otherwise brought
+// up to date as a refresh would (200, topics made from it keeping the old one); a first copy is 201.
 route('POST', '/api/notes/:id/copy', async (req, res, { account, params }) => {
   notesOnly(account)
   const id = noteIdOf(params)
   const b = await readJson(req)
   openSubject(b.subjectId, account.id)
+  await study.refresh(account.id)
   const note = await noteFromNotes(account, id)
   // The subject may have been removed while Notes answered.
   const subject = openSubject(b.subjectId, account.id)
-  const content = { blocks: note.blocks, origin: { app: 'notes', id, updatedAt: note.updatedAt } }
-  const same = db.all("select * from sources where account_id = ? and subject_id = ? and kind = 'note' and notes_id = ? order by id desc", account.id, subject.id, id)
-    .find(s => JSON.stringify(JSON.parse(s.content).origin?.updatedAt ?? null) === JSON.stringify(note.updatedAt) && s.title === note.title)
-  if (same) return send(res, 200, sourceOut(same))
+  const origin = { app: 'notes', id, updatedAt: note.updatedAt }
+  const had = db.get(`select * from sources where account_id = ? and subject_id = ? and kind = 'note' and notes_id = ? and retired = 0
+    order by id desc limit 1`, account.id, subject.id, id)
+  if (had) {
+    const unchanged = note.updatedAt != null && JSON.stringify(JSON.parse(had.content).origin?.updatedAt ?? null) === JSON.stringify(note.updatedAt) &&
+      had.title === note.title
+    if (unchanged) return send(res, 200, sourceOut(had))
+    const text = JSON.stringify({ blocks: keepPictures(account.id, note.blocks, true), origin })
+    return send(res, 200, sourceOut(replaceSource(account, had, note.title, text, JSON.parse(text).blocks.length)))
+  }
   const cap = capFor(account, 500, 50)
-  if (db.get('select count(*) as n from sources where account_id = ?', account.id).n >= cap) {
+  if (listedCount(account.id) >= cap) {
     throw new HttpError(507, `You can keep up to ${fmt(cap)} PDFs and notes. Remove a PDF to make room.`)
   }
-  const text = JSON.stringify(content)
+  const blocks = keepPictures(account.id, note.blocks, true)
+  const text = JSON.stringify({ blocks, origin })
   roomForRows(account, ROW_BYTES + bytesOf(note.title, text))
   const r = db.run('insert into sources (account_id, subject_id, kind, title, content, item_count, notes_id, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    account.id, subject.id, 'note', note.title, text, note.blocks.length, id, now(), now())
+    account.id, subject.id, 'note', note.title, text, blocks.length, id, now(), now())
   send(res, 201, sourceOut(db.get('select * from sources where id = ? and account_id = ?', r.lastInsertRowid, account.id)))
 })
 
 // A copy of a note from Notes read again from Notes: its title and blocks become what Notes holds now, and its origin
-// keeps the note's id with the new updatedAt. Topics made from it keep their points. The source is looked up again once
-// Notes has answered: it may have been removed meanwhile (a 404 then).
+// keeps the note's id with the new updatedAt. Topics made from it keep the copy as it was (replaceSource), so the answer
+// may be a new source. The source is looked up again once Notes has answered: it may have been removed meanwhile (404).
 route('POST', '/api/sources/:id/refresh', async (req, res, { account, params }) => {
-  const held = own('sources', params.id, account.id)
+  const held = listedSource(params.id, account.id)
   if (!held.notes_id) throw new HttpError(409, 'Only a note from Notes can be refreshed.')
   notesOnly(account)
   const note = await noteFromNotes(account, held.notes_id)
-  const s = own('sources', params.id, account.id)
+  const s = listedSource(params.id, account.id)
   if (s.notes_id !== held.notes_id) throw new HttpError(404, 'Not found.')
-  const content = JSON.stringify({ blocks: note.blocks, origin: { app: 'notes', id: s.notes_id, updatedAt: note.updatedAt } })
-  roomForRows(account, bytesOf(note.title, content) - bytesOf(s.title, s.content))
-  db.run('update sources set title = ?, content = ?, item_count = ?, updated = ? where id = ? and account_id = ?',
-    note.title, content, note.blocks.length, now(), s.id, account.id)
-  send(res, 200, sourceOut(db.get('select * from sources where id = ? and account_id = ?', s.id, account.id)))
+  const blocks = keepPictures(account.id, note.blocks, true)
+  const text = JSON.stringify({ blocks, origin: { app: 'notes', id: s.notes_id, updatedAt: note.updatedAt } })
+  send(res, 200, sourceOut(replaceSource(account, s, note.title, text, blocks.length)))
 })
 
 route('GET', '/api/keyfacts/:subjectId', (req, res, { account, params }) => {
@@ -718,60 +857,22 @@ async function sendFile(req, res, file, headers) {
 // How a reply ends when the reader has gone: nothing to log.
 const GONE_AWAY = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'EPIPE'])
 
-// A photo of his page is never kept by the browser, so another account on a shared device can't be shown it from the
-// cache (as Notes serves pictures). A PDF keeps its year: its name never names another file.
+// A photo of his page, or a note's picture, is never kept by the browser, so another account on a shared device can't be
+// shown it from the cache (as Notes serves pictures). A PDF keeps its year: its name never names another file.
+const FILE_TYPES = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' }
 route('GET', '/api/files/:name', async (req, res, { account, params }) => {
   const name = params.name
   if (!isOwnFile(name, account.id)) throw new HttpError(404, 'Not found.')
-  const photo = name.endsWith('.jpg')
+  const type = FILE_TYPES[extname(name)]
   await sendFile(req, res, join(FILES, name), {
-    'Content-Type': photo ? 'image/jpeg' : 'application/pdf',
-    'Cache-Control': photo ? 'no-store' : 'private, max-age=31536000, immutable',
+    'Content-Type': type,
+    'Cache-Control': type === 'application/pdf' ? 'private, max-age=31536000, immutable' : 'no-store',
   })
 })
 
-// A picture in a note is kept in the note as a data: address, too long to keep in each point made from it. A point keeps
-// where its picture is instead: 'note:<block>' in the topic's own note, or 'fact:<note>:<block>' for a key fact, and the
-// picture is put back as the topic is read (withPictures). Any other picture address is kept as it was sent, cut to 300.
-
-/** How a topic's points name their pictures: a function from what the page sent to what is kept (null: none). */
-function pictureRefs(accountId, source, subjectId) {
-  let known = null
-  const refs = () => {
-    if (known) return known
-    known = new Map()
-    if (source?.kind === 'note') {
-      JSON.parse(source.content).blocks?.forEach((b, i) => { if (b.type === 'image' && !known.has(b.src)) known.set(b.src, `note:${i}`) })
-    } else if (!source) {
-      for (const f of keyFacts(accountId, subjectId)) if (f.image && !known.has(f.image)) known.set(f.image, `fact:${f.key}`)
-    }
-    return known
-  }
-  return image => (image.startsWith('data:') ? refs().get(image) ?? null : image.slice(0, 300))
-}
-
-/** The topic's points with their pictures put back from the notes they name; a picture no longer there is left out. */
-function withPictures(points, t) {
-  if (!points.some(p => typeof p.image === 'string' && /^(note|fact):/.test(p.image))) return points
-  const blocks = new Map()
-  const blocksOf = id => {
-    if (!blocks.has(id)) {
-      const row = db.get(`select content from sources where id = ? and account_id = ? and kind = 'note'`, id, t.account_id)
-      blocks.set(id, row ? JSON.parse(row.content).blocks ?? [] : [])
-    }
-    return blocks.get(id)
-  }
-  return points.map(p => {
-    const ref = typeof p.image === 'string' ? /^(?:note:(\d+)|fact:(\d+):(\d+))$/.exec(p.image) : null
-    if (!ref) return p
-    const [sourceId, index] = ref[1] != null ? [t.source_id, Number(ref[1])] : [Number(ref[2]), Number(ref[3])]
-    const block = sourceId ? blocksOf(sourceId)[index] : null
-    const { image, ...rest } = p
-    return block?.type === 'image' ? { ...rest, image: block.src } : rest
-  })
-}
-
-function checkPoints(points, picture = image => image.slice(0, 300)) {
+// A point's picture is an address (a note's picture is one of the account's files, /api/files/<name>), kept up to 300
+// characters. A picture's bytes (a data: address) are never kept in a point: the page sends the note's address for it.
+function checkPoints(points) {
   if (!Array.isArray(points) || !points.length) throw new HttpError(400, 'A topic needs at least one point.')
   if (points.length > POINTS_MAX) throw new HttpError(400, `A topic can have up to ${fmt(POINTS_MAX)} points.`)
   const ids = new Set()
@@ -786,24 +887,20 @@ function checkPoints(points, picture = image => image.slice(0, 300)) {
       heading: String(p.heading || '').slice(0, 300),
       kind: p.kind === 'whole' ? 'whole' : 'text',
       ...(p.slide != null ? { slide: int(p.slide) } : {}),
-      ...pictureOf(p.image, picture),
+      ...(p.image && !String(p.image).startsWith('data:') ? { image: String(p.image).slice(0, 300) } : {}),
     }
   })
-}
-const pictureOf = (image, picture) => {
-  const kept = image ? picture(String(image)) : null
-  return kept ? { image: kept } : {}
 }
 
 // A new topic is a new star, placed in its subject's region as it is made.
 route('POST', '/api/topics', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = openSubject(b.subjectId, account.id)
-  const source = b.sourceId != null ? own('sources', b.sourceId, account.id) : null
+  const source = b.sourceId != null ? listedSource(b.sourceId, account.id) : null
   if (source && source.subject_id !== subject.id) throw new HttpError(409, 'That source belongs to another subject.')
   const sourceKind = source ? source.kind : 'keyfacts'
   const name = str(b.name, 120)
-  const points = checkPoints(b.points, pictureRefs(account.id, source, subject.id))
+  const points = checkPoints(b.points)
   const cap = capFor(account, 1000, 100)
   if (db.get('select count(*) as n from topics where account_id = ?', account.id).n >= cap) {
     throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} topics. Delete one to make room.`)
@@ -848,8 +945,7 @@ route('PUT', '/api/topics/:id', async (req, res, { account, params }) => {
   const b = await readJson(req)
   const t = own('topics', params.id, account.id)
   const name = b.name != null ? str(b.name, 120) : t.name
-  const source = t.source_id ? db.get('select * from sources where id = ? and account_id = ?', t.source_id, account.id) : null
-  const checked = b.points != null ? checkPoints(b.points, pictureRefs(account.id, source, t.subject_id)) : null
+  const checked = b.points != null ? checkPoints(b.points) : null
   const points = checked ? JSON.stringify(checked) : t.points
   roomForRows(account, bytesOf(name, points) - bytesOf(t.name, t.points))
   db.run('update topics set name = ?, points = ?, point_count = ?, updated = ? where id = ? and account_id = ?',
@@ -868,7 +964,10 @@ route('DELETE', '/api/topics/:id', async (req, res, { account, params }) => {
     const photos = db.all(`select distinct r.photo from rounds r join sittings s on s.id = r.sitting_id
       where s.topic_id = ? and s.account_id = ? and r.photo is not null`, t.id, account.id).map(r => r.photo)
     db.run('delete from topics where id = ? and account_id = ?', t.id, account.id)
-    storage.removeUnused(account.id, photos)
+    // Its points' pictures go with it once nothing else names them, and an old copy of its source kept only for it.
+    const pictures = [...t.points.matchAll(KEPT_PICTURES)].map(m => m[1])
+    if (t.source_id) dropRetired(account.id, t.source_id)
+    storage.removeUnused(account.id, [...photos, ...pictures])
   }
   send(res, 200, { ok: true })
 })
@@ -1025,29 +1124,96 @@ route('POST', '/api/cards', async (req, res, { account }) => {
   send(res, 201, { sent: cards.length, deck: subject.code })
 })
 
+// GetFlashed reads at most 1 MB a call: a call's cards are kept well under that as JSON, as well as to CARDS_A_CALL.
+const CARDS_CALL_BYTES = 900_000
+
+/** The cards in calls of at most CARDS_A_CALL and about CARDS_CALL_BYTES each, in order. */
+function cardCalls(cards) {
+  const calls = []
+  let call = []
+  let size = 0
+  for (const c of cards) {
+    const bytes = Buffer.byteLength(JSON.stringify(c)) + 1
+    if (call.length === CARDS_A_CALL || (call.length && size + bytes > CARDS_CALL_BYTES)) {
+      calls.push(call)
+      call = []
+      size = 0
+    }
+    call.push(c)
+    size += bytes
+  }
+  if (call.length) calls.push(call)
+  return calls
+}
+
 /**
- * Sends the cards to GetFlashed through Tidal, CARDS_A_CALL at a time, and resolves to how many GetFlashed added. A
- * refusal of the first call is the whole answer (no deck: a 409; GetFlashed or Tidal out of reach: a 502). One of a later
- * call says how many went before it, so sending again knows what is there already.
+ * Sends the cards to GetFlashed through Tidal, a call at a time (cardCalls), and resolves to how many went. Tidal's copy
+ * of the subjects is read first when due, so a subject removed in Tidal says so. A refusal of the first call is the whole
+ * answer (no deck: a 409; GetFlashed or Tidal out of reach: a 502). One of a later call says how many went before it, and
+ * carries that number as `sent`, so the page can leave those out of a second try.
  */
-async function cardsThroughTidal(account, subject, cards) {
-  if (subject.gone) throw new HttpError(409, 'That subject was removed in Tidal.')
+async function cardsThroughTidal(account, held, cards) {
+  await study.refresh(account.id)
+  const subject = db.get('select * from subjects where id = ? and account_id = ?', held.id, account.id)
+  if (!subject || subject.gone) throw new HttpError(409, SUBJECT_GONE)
   if (!subject.tidal_id) throw new HttpError(409, NO_DECK)
   let sent = 0
-  for (let at = 0; at < cards.length; at += CARDS_A_CALL) {
-    const chunk = cards.slice(at, at + CARDS_A_CALL)
+  for (const call of cardCalls(cards)) {
     try {
-      const body = await askTidal(account, grant => client.sendCards(grant, subject.tidal_id, chunk), {
-        odd: FLASHCARDS_ODD, words: { 404: NO_DECK_FOUND, 409: NO_DECK, 502: FLASHCARDS_DOWN },
+      await askTidal(account, grant => client.sendCards(grant, subject.tidal_id, call), {
+        // Tidal's own 404 is a subject it has deleted (not yet read here); any other is GetFlashed's, for the deck.
+        odd: FLASHCARDS_ODD, words: { 404: body => (body?.error === 'Subject not found.' ? SUBJECT_GONE : NO_DECK_FOUND), 409: NO_DECK, 502: FLASHCARDS_DOWN },
       })
-      sent += Number.isInteger(body?.added) && body.added >= 0 ? body.added : chunk.length
+      sent += call.length
     } catch (e) {
-      if (!sent || !(e instanceof HttpError) || e.status === 401) throw e
-      throw new HttpError(e.status, `${sent} of the ${cards.length} cards reached GetFlashed before it stopped. ${e.message}`)
+      if (!sent || !(e instanceof HttpError)) throw e
+      throw new HttpError(e.status, `${sent} of the ${cards.length} cards reached GetFlashed before it stopped. ${e.message}`, { sent })
     }
   }
   return sent
 }
+
+// Cards a Tidal account sent before they went to GetFlashed were kept in Blank (until 18 December). They wait here until
+// sent (Tonight offers it): each subject's go through Tidal as new cards do, and each that went leaves Blank. Those of a
+// subject removed in Tidal stay. One send at a time for an account, so none is sent twice.
+const sendingWaiting = new Set()
+route('POST', '/api/cards/waiting', async (req, res, { account }) => {
+  if (account.sample) throw new HttpError(409, 'The sample keeps its cards in Blank.')
+  if (sendingWaiting.has(account.id)) throw new HttpError(409, 'Those cards are being sent already.')
+  sendingWaiting.add(account.id)
+  let sent = 0
+  try {
+    const rows = db.all('select c.id, c.subject_id, c.front, c.back from cards c join subjects s on s.id = c.subject_id where c.account_id = ? and s.gone = 0 order by c.id', account.id)
+    const bySubject = Map.groupBy(rows, r => r.subject_id)
+    for (const [subjectId, cards] of bySubject) {
+      const subject = db.get('select * from subjects where id = ? and account_id = ?', subjectId, account.id)
+      let went
+      try {
+        went = await cardsThroughTidal(account, subject, cards.map(c => ({ front: c.front, back: c.back })))
+      } catch (e) {
+        const part = e instanceof HttpError ? e.extra?.sent ?? 0 : 0
+        removeWaiting(account.id, cards.slice(0, part))
+        sent += part
+        if (!(e instanceof HttpError)) throw e
+        throw new HttpError(e.status, sent ? `${sent} of the waiting cards reached GetFlashed before it stopped. ${e.message.replace(/^\d+ of the \d+ cards reached GetFlashed before it stopped\. /, '')}` : e.message,
+          { sent, left: waitingCards(account) })
+      }
+      removeWaiting(account.id, cards.slice(0, went))
+      sent += went
+    }
+  } finally {
+    sendingWaiting.delete(account.id)
+  }
+  send(res, 200, { sent, left: waitingCards(account) })
+})
+
+function removeWaiting(accountId, cards) {
+  db.tx(() => { for (const c of cards) db.run('delete from cards where id = ? and account_id = ?', c.id, accountId) })
+}
+
+/** How many cards wait to go to GetFlashed: a Tidal account's kept in Blank (none for a sample, whose cards stay here). */
+const waitingCards = account => (account.sample ? 0
+  : db.get('select count(*) as n from cards c join subjects s on s.id = c.subject_id where c.account_id = ? and s.gone = 0', account.id).n)
 
 // ---------- static page ----------
 
@@ -1153,7 +1319,7 @@ const server = createServer(async (req, res) => {
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500
     if (status === 500) console.error(e)
-    if (!res.headersSent) send(res, status, { error: status === 500 ? 'Something went wrong.' : e.message })
+    if (!res.headersSent) send(res, status, { error: status === 500 ? 'Something went wrong.' : e.message, ...(status === 500 ? {} : e.extra ?? {}) })
     else res.end()
   }
 })

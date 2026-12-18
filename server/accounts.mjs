@@ -30,11 +30,16 @@ const STATUSES = new Set(['pending', 'approved', 'declined'])
 const ROLES = new Set(['admin', 'user'])
 const NAME_MAX = 200
 // An uploaded file's name: the account's number, 24 random hex characters and the kind. Made by newFileName and checked by
-// isOwnFile, the one check for every place that takes a file name.
-const FILE_NAME = /^\d+-[a-f0-9]{24}\.(pdf|jpg)$/
+// isOwnFile, the one check for every place that takes a file name. A picture in a note is a file too, named the same way
+// from the start of its bytes' SHA-256 (pictureFileName), so the same picture is kept once and a name never changes what
+// it shows: .png, .jpg, .gif or .webp.
+const FILE_NAME = /^\d+-[a-f0-9]{24}\.(pdf|jpg|png|gif|webp)$/
 
 /** A name for a new upload of the account, of the kind `ext` ('.pdf' or '.jpg'). */
 export const newFileName = (accountId, ext) => `${accountId}-${crypto.randomBytes(12).toString('hex')}${ext}`
+
+/** The name of a note's picture of the account: its bytes' SHA-256, cut to 24 hex characters, and the kind ('.png'...). */
+export const pictureFileName = (accountId, bytes, ext) => `${accountId}-${crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 24)}${ext}`
 
 /**
  * Whether `name` is one of the account's uploaded files, and of the kind `ext` ('.pdf' or '.jpg') when one is given:

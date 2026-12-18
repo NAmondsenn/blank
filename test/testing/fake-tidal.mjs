@@ -271,6 +271,8 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     flashcardsState: null,
     // A number: that many more calls of POST /internal/cards reach GetFlashed, then it is 'down'.
     flashcardsDownAfter: null,
+    // Called before each POST /internal/cards is checked (a test may end a grant there).
+    beforeCards: null,
 
     /** The account's notes in Notes as Tidal relays them, newest first: { id, title, notebookId, notebook, updatedAt,
      * blocks, subjectId } (subjectId: Tidal's subject id, or null). Tests add to it. */
@@ -410,6 +412,7 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     else return send(res, 404, { error: 'Not found.' })
     if (!APPS.includes(wanted)) return send(res, 400, { error: 'Unknown app.' })
     if (wanted !== caller) return send(res, 403, { error: 'Not for this app.' })
+    if (route === '/cards' && fake.beforeCards) fake.beforeCards()
     const checked = checkGrant(grant)
     if (!checked.account) return send(res, checked.status, checked.body)
     record.accountId = checked.account.id
@@ -453,6 +456,8 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
   // As Tidal's POST /internal/cards: the subject's deck, or 409 no_deck; 1 to 50 cards; then GetFlashed's { added }.
   function relayCards(res, body, accountId) {
     if (!Array.isArray(body?.cards) || !body.cards.length || body.cards.length > 50) return send(res, 400, { error: 'Send 1 to 50 cards.' })
+    // A subject deleted in Tidal (study.mjs cardsForDeck).
+    if (studyOf(accountId).subjects.some(x => x.id === body.subjectId && x.deletedAt)) return send(res, 404, { error: 'Subject not found.' })
     const deckId = decks.get(`${accountId}/${body.subjectId}`)
     if (!deckId) return send(res, 409, { error: 'This subject has no GetFlashed deck yet.', code: 'no_deck' })
     if (fake.flashcardsDownAfter !== null && fake.flashcardsDownAfter-- <= 0) fake.flashcardsState = 'down'
