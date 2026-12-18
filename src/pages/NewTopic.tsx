@@ -159,12 +159,7 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
             done={!!draft} focus={moved} summary={draft?.from} onChange={() => step(() => setDraft(null))}>
             {kind === 'note' && <NotePicker subject={subject} notes={mine.filter(s => s.kind === 'note')} onChanged={reload} onPick={pick} />}
             {kind === 'pdf' && <PdfPicker subject={subject} pdfs={mine.filter(s => s.kind === 'pdf')} onChanged={reload} onPick={pick} />}
-            {kind === 'notes' && (
-              <>
-                {linkError && <p className="nt-error nt-link-error" role="alert">{linkError} Pick a note below instead.</p>}
-                <NotesPicker subject={subject} linked={linked} onChanged={reload} onPick={pick} />
-              </>
-            )}
+            {kind === 'notes' && <NotesPicker subject={subject} linked={linked} onChanged={reload} onPick={pick} />}
             {kind === 'keyfacts' && <FactsPicker subject={subject} kinds={kinds} onPick={pick} onKind={chooseKind} />}
           </Step>
         )}
@@ -184,6 +179,8 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
         <h1>New topic</h1>
         <p>Pick a subject and what to revise from. The topic then shows in your sky as a star, ready for its first test.</p>
         {link && sample && <p className="nt-quiet" role="status">Sign in with Tidal to use your notes from Notes.</p>}
+        {/* A link whose note can't be opened says why; he can still pick another note. */}
+        {linkError && <p className="nt-error" role="alert">{linkError} You can pick another note instead.</p>}
       </header>
       {body}
     </main>
