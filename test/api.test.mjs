@@ -271,7 +271,7 @@ test('a note written in Blank is kept under its subject, line for line, and beco
   assert.equal((await call('DELETE', `/api/sources/${note.body.id}`)).status, 200)
 })
 
-test('a note keeps to its caps, 2,000 lines of up to 4,000 characters and text only, each refusal a sentence', async () => {
+test('a note keeps to its caps, 2,000 lines of up to 4,000 characters and no picture from elsewhere, each refusal a sentence', async () => {
   const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
   const post = blocks => call('POST', '/api/sources', { subjectId, kind: 'note', title: 'Capped', content: { blocks } })
   const line = text => ({ type: 'bullet', depth: 0, text })
