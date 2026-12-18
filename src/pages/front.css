@@ -5,6 +5,8 @@
 .fp { position: relative; z-index: 1; display: flex; flex-direction: column; max-width: 1280px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 0 44px 56px; }
 /* The hero and its numbers sit together in the middle of the screen under the header (his look, 18 December). */
 .fp-numbers { margin-bottom: auto; }
+/* A little above the middle: more room under it than over it (his look, 18 December). */
+@media (min-width: 761px) and (min-height: 800px) { .fp { padding-bottom: max(56px, 16vh); } }
 .fp-night { position: fixed; inset: 0; z-index: -1; opacity: 0.6; pointer-events: none; }
 /* The app's header, without its own side padding: the page has it. */
 .fp > .fp-head { width: 100%; padding: 0; }
