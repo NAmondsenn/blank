@@ -119,7 +119,7 @@ const NOTES = {
     ['Lesson 6: The home front', [
       h('The home front'),
       p('The home front was everything that happened in Britain away from the fighting, as the whole country was organised for war.', true),
-      b('Rationing of food, petrol and clothes began in 1940 and gave everyone a fair share.'),
+      b('Food rationing began in January 1940, and petrol and clothes were rationed too, so everyone got a fair share.'),
       b('Ration books were used to buy food, and Dig for Victory encouraged people to grow their own.', true),
       b("Women took over jobs in factories and on farms, and many joined the Women's Land Army and the services."),
       b('Air raid wardens enforced the blackout so that no light could guide bombers.'),
