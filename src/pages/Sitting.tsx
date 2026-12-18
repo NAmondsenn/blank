@@ -171,7 +171,7 @@ function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; on
         {s.clock.asking != null && !confirming && <StillRevising onStopped={s.clock.stoppedEarlier} onStill={s.clock.stillHere} />}
         {confirming && <EndDialog rounds={s.rounds.length} onKeep={() => setConfirming(false)} onEnd={() => { setConfirming(false); s.finish() }} />}
         {phase === 'done' && s.end && moment && (
-          <HealMoment name={data.topic.name} end={s.end} skyHref={s.skyHref} now={endedAt} onClose={closeMoment} />
+          <HealMoment name={data.topic.name} end={s.end} backHref={s.backHref} now={endedAt} onClose={closeMoment} />
         )}
       </div>
       {s.ending && <Finishing s={s} />}
@@ -202,7 +202,7 @@ function Finishing({ s }: { s: Sitting }) {
       <div className="sit-finishing-go">
         {!e.final && <button type="button" className="pill" onClick={s.finish}>Try again</button>}
         {/* Signed out: a fresh page asks to sign in, and then carries the sitting on. */}
-        {e.status === 401 ? <a className="pill" href={`/sit/${s.data.topic.id}`}>Sign in again</a> : <Link className="pill-glass" to={s.skyHref} replace>Back to your sky</Link>}
+        {e.status === 401 ? <a className="pill" href={`/sit/${s.data.topic.id}`}>Sign in again</a> : <Link className="pill-glass" to={s.backHref} replace>Back home</Link>}
       </div>
     </div>
   )
@@ -225,7 +225,7 @@ function Trouble({ error, gone }: { error: string; gone: boolean }) {
       <div className="sit-trouble" role="alert">
         <h1>{gone ? 'This topic is not in your sky' : "The sitting didn't open"}</h1>
         <p>{gone ? 'It may have been deleted on another screen.' : error}</p>
-        <Link className="pill" to="/sky" replace>Back to your sky</Link>
+        <Link className="pill" to="/" replace>Back home</Link>
       </div>
     </div>
   )

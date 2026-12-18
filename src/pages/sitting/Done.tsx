@@ -30,7 +30,7 @@ export function Done({ s, now, headingRef, sent, onSent }: {
       {goal && <p className="sit-said sit-done-goal">{goal}</p>}
       <CardsOffer s={s} sent={sent} onSent={onSent} />
       <div className="sit-done-go">
-        <Onwards next={end.next} skyHref={s.skyHref} now={now} />
+        <Onwards next={end.next} backHref={s.backHref} now={now} />
         <Link className="hl-back" to={`/topic/${topic.id}`} replace>Open the topic</Link>
       </div>
     </main>

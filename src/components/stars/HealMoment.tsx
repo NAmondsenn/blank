@@ -19,8 +19,8 @@ import './heal.css'
 // sitting is behind it), and the page behind can't be reached until then. Each layer that moves is its own box, moved
 // and faded only, and nothing in it is filtered.
 
-export function HealMoment({ name, end, skyHref, now, onClose }: {
-  name: string; end: SittingEnd; skyHref: string; now: number; onClose: () => void
+export function HealMoment({ name, end, backHref, now, onClose }: {
+  name: string; end: SittingEnd; backHref: string; now: number; onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const closed = useRef(false)
@@ -66,7 +66,7 @@ export function HealMoment({ name, end, skyHref, now, onClose }: {
         <h2 id={titleId}><b>{name}</b> {words.rest}</h2>
         <p id={textId} className="hl-line"><HealLine words={words} /></p>
         <RoundChips rounds={end.rounds} seconds={end.seconds} counted={end.tidal === 'counted'} />
-        <Onwards next={end.next} skyHref={skyHref} now={now} />
+        <Onwards next={end.next} backHref={backHref} now={now} />
       </div>
     </dialog>
   )
@@ -104,7 +104,7 @@ export function RoundChips({ rounds, seconds, counted }: { rounds: RoundSummary[
 }
 
 /** The star to heal next, if any star needs him, and the way back to the sky (each in place of this sitting's page). */
-export function Onwards({ next, skyHref, now }: { next: SkyStar | null; skyHref: string; now: number }) {
+export function Onwards({ next, backHref, now }: { next: SkyStar | null; backHref: string; now: number }) {
   const line = next ? countdownText(next.star, now, { short: true }) : ''
   return (
     <>
@@ -118,7 +118,7 @@ export function Onwards({ next, skyHref, now }: { next: SkyStar | null; skyHref:
         </div>
       )}
       {next && <Link className="pill hl-go" to={`/sit/${next.id}`} replace>{verbFor(next.star.stage)} next</Link>}
-      <Link className={next ? 'hl-back' : 'pill hl-go'} to={skyHref} replace>Back to your sky</Link>
+      <Link className={next ? 'hl-back' : 'pill hl-go'} to={backHref} replace>Back home</Link>
     </>
   )
 }

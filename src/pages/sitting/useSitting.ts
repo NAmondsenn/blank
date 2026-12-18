@@ -87,13 +87,13 @@ function useDraft(key: string) {
 
 export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody, target: number | null) => Promise<void>) {
   const { data, id, account } = setup
-  const { topic, subject } = data
+  const { topic } = data
   const allIds = useMemo(() => topic.points.map(p => p.id), [topic.points])
   // The headings a round with hints shows: none that only repeat the topic's name, so there may be none at all, and then
   // a round with hints is not offered.
   const hints = useMemo(() => hintsFor(topic.points, topic.name), [topic.points, topic.name])
   const roundKey = roundKeyOf(account, id)
-  const skyHref = `/sky?subject=${subject.id}&star=${topic.id}`
+  const backHref = '/' // every way out of a sitting goes home (his ask, 18 December)
 
   const [rounds, setRounds] = useState<RoundDone[]>(() => setup.resumed?.rounds ?? [])
   const n = (rounds[rounds.length - 1]?.n ?? 0) + 1
@@ -287,7 +287,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
         store.remove(draft)
         finishing.current = false
         // Nothing marked: nothing to show; back to the star, and this sitting's address out of the history.
-        if (!r.rounds.length) return navigate(skyHref, true)
+        if (!r.rounds.length) return navigate(backHref, true)
         setEnd(r)
         setEnding(null)
         setPhase('done')
@@ -303,10 +303,10 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
         await sleep(tries * 1500)
       }
     }
-  }, [end, clock.stop, id, roundKey, draft, skyHref])
+  }, [end, clock.stop, id, roundKey, draft, backHref])
 
   return {
-    data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, saving, ending, end, clock, skyHref,
+    data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, saving, ending, end, clock, backHref,
     hasHints: hints.length > 0, setKind, setMode, setMarks, setTarget, setPhoto, write,
     blank: () => setPhase('blanking'),
     written: () => go('write'),
