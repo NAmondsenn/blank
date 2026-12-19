@@ -84,7 +84,9 @@
    button, which ends level with Expand the sky. */
 @media (min-width: 1100px) {
   .tn-lead { display: flex; flex-direction: column; }
-  .tn-need, .tn-calm { margin-top: auto; padding: 44px 0 32px; }
+  .tn-need { margin-top: auto; padding: 44px 0 32px; }
+  /* With nothing needing him, the one quiet line sits under the words, not floating halfway down (his look, 19 December). */
+  .tn-calm { margin-top: 28px; }
   .tn-go { margin-top: auto; }
 }
 
