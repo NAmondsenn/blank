@@ -374,3 +374,9 @@ textarea.nt-field { resize: vertical; }
   .nt-add-star .pill { width: 100%; min-width: 0; }
   .nt-go .pill { flex: 1 1 auto; }
 }
+
+/* A big screen: the same page a size larger and a little wider, so it doesn't sit small in the middle (his look,
+   19 December). zoom scales the type, the cards and the gaps together. */
+@media (min-width: 1700px) {
+  .nt { max-width: 1160px; zoom: 1.15; }
+}

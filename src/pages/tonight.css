@@ -193,7 +193,10 @@
   .tn-empty p { font-size: 14.5px; }
 }
 
-/* A big screen: as wide as the topics page and the front page (his look, 19 December). */
+/* A big screen: as wide as the topics page (his look, 19 December). The sky's window gives up its 1.6 shape and takes
+   the height the screen has, so the wider page still fits without scrolling (the map frames whatever box it gets). */
 @media (min-width: 1700px) {
   .tn { max-width: min(1960px, 90vw); }
+  .tn-hero { min-height: 560px; }
+  .tn-window { aspect-ratio: auto; min-height: 480px; }
 }
