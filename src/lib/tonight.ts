@@ -99,8 +99,10 @@ function goesText(daysLeft: number): string {
 }
 
 /** How the sky stands: bright of all, how many in trouble, dying and lost, and the star that goes first. `dying` is how
- * many are dying (the payload counts them in with the red giants as in trouble). Nothing bright is said in words. With
- * no subjects there is nothing to make a topic in yet (ruling R17), so an empty sky points to Tidal. */
+ * many are dying (the payload counts them in with the red giants as in trouble). Nothing bright is said in words. The
+ * worst news leads (in trouble, else lost) and nothing is said about what there is none of: one lost topic reads
+ * "None", "1 star lost", not "None of 1", "None in trouble", "None dying, 1 lost" (his note, 19 Dec). With no subjects
+ * there is nothing to make a topic in yet (ruling R17), so an empty sky points to Tidal. */
 export function brightFigure(bright: HomeData['bright'], dying: number, hasSubjects = true): FigureText {
   const label = 'Still bright'
   const { total, trouble, lost, notLit, first } = bright
@@ -109,16 +111,21 @@ export function brightFigure(bright: HomeData['bright'], dying: number, hasSubje
     return { label, value: 'Empty sky', title: 'No stars yet', time: '', detail, empty: true }
   }
   if (notLit === total) return { label, value: 'None lit yet', title: `${many(notLit, 'star', 'stars')} in your sky`, time: '', detail: 'Test one to light it.', empty: true }
-  let time = `${dying ? `${dying} dying` : 'none dying'}, ${lost ? `${lost} lost` : 'none lost'}`
-  if (!dying && !lost) time = 'none dying or lost'
-  let detail = 'Reignite one to bring it back.'
+  let title = 'None in trouble'
+  const time: string[] = []
+  if (trouble) {
+    title = `${many(trouble, 'star', 'stars')} in trouble`
+    if (dying) time.push(`${dying} dying`)
+    if (lost) time.push(`${lost} lost`)
+  } else if (lost) title = `${many(lost, 'star', 'stars')} lost`
+  let detail = lost === 1 ? 'Reignite it to bring it back.' : 'Reignite one to bring it back.'
   if (first) detail = `${first.name} goes first, ${goesText(first.daysLeft)}`
   else if (notLit) detail = `${many(notLit, 'star', 'stars')} not lit yet`
   return {
     label,
-    value: bright.bright ? `${bright.bright} of ${total}` : `None of ${total}`,
-    title: trouble ? `${many(trouble, 'star', 'stars')} in trouble` : 'None in trouble',
-    time: cap(time),
+    value: bright.bright ? `${bright.bright} of ${total}` : 'None',
+    title,
+    time: cap(time.join(', ')),
     detail,
     empty: false,
   }

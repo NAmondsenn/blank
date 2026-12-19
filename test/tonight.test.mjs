@@ -107,12 +107,16 @@ test('still bright: how many of all, how many in trouble, dying and lost, and th
   assert.equal(f.empty, false)
 })
 
-test('still bright counts: one in trouble, none, and none dying or lost', () => {
+test('still bright counts: the worst news leads, and nothing is said about what there is none of', () => {
   assert.equal(brightFigure({ ...BRIGHT, trouble: 1 }, 1).title, '1 star in trouble')
-  assert.equal(brightFigure({ ...BRIGHT, trouble: 0 }, 0).title, 'None in trouble')
-  assert.equal(brightFigure({ ...BRIGHT, lost: 0 }, 2).time, '2 dying, none lost')
-  assert.equal(brightFigure({ ...BRIGHT, lost: 1 }, 0).time, 'None dying, 1 lost')
-  assert.equal(brightFigure({ ...BRIGHT, lost: 0 }, 0).time, 'None dying or lost')
+  assert.equal(brightFigure({ ...BRIGHT, lost: 0 }, 2).time, '2 dying')
+  assert.equal(brightFigure({ ...BRIGHT, lost: 1 }, 0).time, '1 lost')
+  assert.equal(brightFigure({ ...BRIGHT, lost: 0 }, 0).time, '')
+  // Nothing in trouble: the lost ones lead, and with none lost either, all is well.
+  assert.equal(brightFigure({ ...BRIGHT, trouble: 0, lost: 1 }, 0).title, '1 star lost')
+  assert.equal(brightFigure({ ...BRIGHT, trouble: 0, lost: 3 }, 0).title, '3 stars lost')
+  assert.equal(brightFigure({ ...BRIGHT, trouble: 0, lost: 3 }, 0).time, '')
+  assert.equal(brightFigure({ ...BRIGHT, trouble: 0, lost: 0 }, 0).title, 'None in trouble')
 })
 
 test('the star that goes first: today, tomorrow, in days, and in weeks once it is far off', () => {
@@ -129,9 +133,13 @@ test('still bright with nothing bright: words, never a zero', () => {
   const unlit = brightFigure({ bright: 0, total: 3, trouble: 0, lost: 0, notLit: 3, first: null }, 0)
   assert.deepEqual(unlit, { label: 'Still bright', value: 'None lit yet', title: '3 stars in your sky', time: '', detail: 'Test one to light it.', empty: true })
   const lost = brightFigure({ bright: 0, total: 5, trouble: 0, lost: 4, notLit: 1, first: null }, 0)
-  assert.equal(lost.value, 'None of 5')
+  assert.equal(lost.value, 'None')
+  assert.equal(lost.title, '4 stars lost')
   assert.equal(lost.detail, '1 star not lit yet')
   assert.equal(brightFigure({ bright: 0, total: 2, trouble: 0, lost: 2, notLit: 0, first: null }, 0).detail, 'Reignite one to bring it back.')
+  // One topic, lost (the 19 Dec screenshot read "None of 1", "None in trouble", "None dying, 1 lost").
+  assert.deepEqual(brightFigure({ bright: 0, total: 1, trouble: 0, lost: 1, notLit: 0, first: null }, 0),
+    { label: 'Still bright', value: 'None', title: '1 star lost', time: '', detail: 'Reignite it to bring it back.', empty: false })
 })
 
 const WEEK = { seconds: 7800, sittings: 5, subjects: 3, longest: { seconds: 2880, at: NOW - 2 * DAY }, inTidal: 'all' }
