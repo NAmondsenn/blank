@@ -192,3 +192,8 @@
   .tn-empty h2 { font-size: 26px; }
   .tn-empty p { font-size: 14.5px; }
 }
+
+/* A big screen: as wide as the topics page and the front page (his look, 19 December). */
+@media (min-width: 1700px) {
+  .tn { max-width: min(1960px, 90vw); }
+}

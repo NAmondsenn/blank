@@ -40,3 +40,13 @@
   .con { margin-bottom: 30px; }
   .con .sky-row b { font-size: 16px; }
 }
+
+/* A big screen: as many across as fit (four on his screen), the columns sharing the width, a little larger, so the columns fill the wider page (his look, 19 December). */
+@media (min-width: 1700px) {
+  .cons { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); column-gap: 56px; }
+  .con-code { font-size: 20px; }
+  .con-name { font-size: 15px; }
+  .con-counts, .con-note { font-size: 14.5px; }
+  .con .sky-row b { font-size: 18.5px; }
+  .con-more { font-size: 16px; }
+}

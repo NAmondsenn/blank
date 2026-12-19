@@ -19,3 +19,10 @@
   .tp-head h1 { font-size: 36px; }
   .tp-head p { margin-top: 6px; font-size: 14.5px; }
 }
+
+/* A big screen: the page filling most of the screen, with the subjects as many across as fit (his look, 19 December). */
+@media (min-width: 1700px) {
+  .tp { max-width: min(1960px, 90vw); }
+  .tp-head h1 { font-size: 64px; }
+  .tp-head p { font-size: 18px; }
+}
