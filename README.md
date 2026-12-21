@@ -67,7 +67,7 @@ A sitting is one go at a topic: as many rounds as you like, each read, blanked, 
 
 ### The sky
 
-- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. Chips choose all constellations or one.
+- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. A constellation grows outwards from the middle of its region and keeps a clear gap from the others, easing its spacing as the sky fills. Chips choose all constellations or one.
 - **Cards.** A star's card has its stage, its subject, how long it stays bright or when it goes supernova, its last score, when it was last tested, its points and rounds so far, its button and *Open the topic*. A constellation's card has its next exam, how its stars stand, the ones that need you and a button for the one to do; with nothing picked, the sky's card says the same for every subject. *Key* shows what each stage means.
 - **Moving around.** Drag, pinch, the wheel, the zoom buttons, or + and -. With the keyboard, the arrows move to the nearest star that way, Page Up and Page Down to the previous and next, Home and End to the first and last, and Escape closes a card.
 

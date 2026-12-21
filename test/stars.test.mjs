@@ -175,18 +175,78 @@ test('placeStar keeps 90 apart while there is room and never stacks stars, even 
   }
 })
 
-test("a crowded subject's new star takes its best place near its region instead of scanning the whole plane", () => {
+test('with no room anywhere, a subject scans the plane, unless it already has SCAN_UNTIL stars', () => {
+  // Another subject's stars every 30 px over the whole plane: nowhere is 40 from them all.
+  const grid = []
+  for (let x = PLANE.margin; x <= PLANE.width - PLANE.margin; x += 30) {
+    for (let y = PLANE.margin; y <= PLANE.height - PLANE.margin; y += 30) grid.push({ x, y, subjectId: 2 })
+  }
   const region = subjectSlot(8)
   const centre = { x: region.cx, y: region.cy }
-  // Stars every 30 px over the region and well past its widest try: nowhere near it is 40 from them all.
-  const taken = []
-  for (let x = region.cx - 250; x <= region.cx + 250; x += 30) for (let y = region.cy - 250; y <= region.cy + 250; y += 30) taken.push({ x, y })
-  const scanned = placeStar(region, taken, 7)
-  assert.ok(dist(scanned, centre) > region.r * 1.75, 'with room on the plane, the scan finds it away from the region')
-  const crowded = placeStar(region, taken, 7, { inSubject: SCAN_UNTIL })
-  assert.ok(dist(crowded, centre) <= region.r * 1.15 ** 4 + 1, 'past the subject\'s cap, the best place in its widest region')
+  const scanned = placeStar(region, grid, 7, { subjectId: 1 })
+  assert.deepEqual(scanned, { x: 70, y: 70 }, 'the scan takes the first of the emptiest points')
+  const crowded = placeStar(region, grid, 7, { subjectId: 1, inSubject: SCAN_UNTIL })
+  assert.ok(dist(crowded, centre) <= 2 * 90, 'past the cap, the emptiest place in twice its growth disc')
   assert.ok(insidePlane(crowded))
-  assert.deepEqual(placeStar(region, taken, 7, { inSubject: SCAN_UNTIL - 1 }), scanned, 'under the cap, the scan as before')
+  assert.deepEqual(placeStar(region, grid, 7, { subjectId: 1, inSubject: SCAN_UNTIL - 1 }), scanned, 'under the cap, the scan')
+})
+
+// His four subjects in their slots, taking turns as lectures are added, the way the sky is meant to fill.
+const fill = (subjects, batches) => {
+  const regions = subjects.map(i => ({ subjectId: i + 1, ...subjectSlot(i) }))
+  const taken = []
+  let seed = 1000
+  for (const [subjectId, n] of batches) {
+    for (let k = 0; k < n; k++) {
+      const inSubject = taken.filter(p => p.subjectId === subjectId).length
+      taken.push({ ...placeStar(regions[subjectId - 1], taken, ++seed, { subjectId, regions, inSubject }), subjectId })
+    }
+  }
+  return taken
+}
+const spacing = taken => {
+  let inside = Infinity
+  let between = Infinity
+  let stray = 0
+  for (const a of taken) {
+    let own = Infinity
+    for (const b of taken) {
+      if (a === b) continue
+      if (a.subjectId === b.subjectId) own = Math.min(own, dist(a, b))
+      else between = Math.min(between, dist(a, b))
+    }
+    inside = Math.min(inside, own)
+    if (own < Infinity) stray = Math.max(stray, own)
+  }
+  return { inside, between, stray }
+}
+const TURNS = [[2, 10], [1, 12], [3, 12], [4, 4], [2, 8], [1, 10], [3, 10], [4, 4], [2, 12], [1, 8], [3, 8], [4, 2]]
+
+test('a hundred stars over four subjects make four constellations, each evenly spaced and well apart', () => {
+  const taken = fill([0, 1, 2, 3], TURNS)
+  assert.equal(taken.length, 100)
+  const { inside, between, stray } = spacing(taken)
+  assert.ok(between >= 130, `two subjects' stars ${between.toFixed(1)} apart`)
+  assert.ok(inside >= 60, `two stars of one subject ${inside.toFixed(1)} apart`)
+  assert.ok(stray <= 150, `a star ${stray.toFixed(1)} from the rest of its constellation`)
+  for (const p of taken) assert.ok(insidePlane(p))
+})
+
+test('at 150 stars the constellations stay apart and whole, the spacing eased instead', () => {
+  const taken = fill([0, 1, 2, 3], TURNS.map(([s, n]) => [s, Math.round(n * 1.5)]))
+  assert.equal(taken.length, 150)
+  const { inside, between, stray } = spacing(taken)
+  assert.ok(between >= 100, `two subjects' stars ${between.toFixed(1)} apart`)
+  assert.ok(inside >= 44, `two stars of one subject ${inside.toFixed(1)} apart`)
+  assert.ok(stray <= 150, `a star ${stray.toFixed(1)} from the rest of its constellation`)
+})
+
+test('a subject with no stars yet keeps the middle of its region while its neighbours fill up', () => {
+  const turns = []
+  for (let round = 0; round < 6; round++) for (const s of [1, 2, 3]) turns.push([s, 5])
+  const taken = fill([0, 1, 2, 3], turns)
+  const empty = subjectSlot(3)
+  for (const p of taken) assert.ok(dist(p, { x: empty.cx, y: empty.cy }) >= 0.75 * empty.r, `a neighbour's star at ${p.x}, ${p.y}`)
 })
 
 test('placeStar gives the same answer for the same seed and whole-number positions', () => {

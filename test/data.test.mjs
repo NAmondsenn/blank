@@ -234,7 +234,7 @@ test('stops owed on the sitting rows of an older file become stops owed on their
   }
 })
 
-test('a subject crowded with stars places its next one near its region, never by scanning the whole plane', () => {
+test('a subject crowded with stars places its next one beside its constellation, never by scanning the whole plane', () => {
   const db = openDb(freshDir())
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
   const region = subjectSlot(8)
@@ -250,7 +250,34 @@ test('a subject crowded with stars places its next one near its region, never by
   const fresh = topic(null, null)
   ensureSky(db, owner)
   const at = db.get('select sky_x as x, sky_y as y from topics where id = ?', fresh)
-  assert.ok(Math.hypot(at.x - region.cx, at.y - region.cy) <= region.r * 1.15 ** 4 + 1, `placed at ${at.x}, ${at.y}`)
+  const nearestOwn = Math.min(...grid.slice(0, SCAN_UNTIL).map(p => Math.hypot(at.x - p.x, at.y - p.y)))
+  assert.ok(nearestOwn >= 44 && nearestOwn <= 150, `placed at ${at.x}, ${at.y}, ${nearestOwn.toFixed(1)} from its nearest star`)
+  db.raw.close()
+})
+
+test("new stars keep out of another subject's constellation even where their regions overlap", () => {
+  const db = openDb(freshDir())
+  const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
+  // Slots 1 and 2 overlap by 120 px, top right and bottom right.
+  const subjects = [1, 2].map(slot => {
+    const { cx, cy, r } = subjectSlot(slot)
+    return Number(db.run(`insert into subjects (account_id, code, name, colour, slot, sky_cx, sky_cy, sky_r) values (?, ?, 'S', '#7c9cff', ?, ?, ?, ?)`,
+      owner, `CSC${slot}`, slot, cx, cy, r).lastInsertRowid)
+  })
+  for (let k = 0; k < 25; k++) {
+    for (const subject of subjects) {
+      db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated)
+        values (?, ?, 'keyfacts', 'Star', 'null', '[]', 1, 1)`, owner, subject)
+    }
+  }
+  ensureSky(db, owner)
+  const stars = db.all('select subject_id as subjectId, sky_x as x, sky_y as y from topics where account_id = ?', owner)
+  assert.equal(stars.length, 50)
+  for (const a of stars) {
+    for (const b of stars) {
+      if (a.subjectId !== b.subjectId) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 130, `${a.x}, ${a.y} and ${b.x}, ${b.y}`)
+    }
+  }
   db.raw.close()
 })
 

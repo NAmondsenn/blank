@@ -536,9 +536,10 @@ test("every star is reachable from the map's one Tab stop, on skies placed as th
   for (const [subjects, per] of [[3, 10], [3, 20], [9, 10], [1, 60]]) {
     for (let seed = 1; seed <= 8; seed++) {
       const stars = []
+      const regions = Array.from({ length: subjects }, (_, i) => ({ subjectId: i, ...subjectSlot(i) }))
       for (let i = 0; i < subjects; i++) {
         for (let k = 0; k < per; k++) {
-          const p = placeStar(subjectSlot(i), stars, seed * 7919 + stars.length + 1)
+          const p = placeStar(subjectSlot(i), stars, seed * 7919 + stars.length + 1, { subjectId: i, regions, inSubject: k })
           stars.push({ id: stars.length + 1, subjectId: i, x: p.x, y: p.y })
         }
       }
