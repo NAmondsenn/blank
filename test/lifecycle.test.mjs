@@ -395,7 +395,7 @@ test('a millisecond short of seven days keeps the data; an ISO time counts the s
   assert.equal(row(b.id), undefined)
 })
 
-test("the admin's data is never removed, nor his sessions ended", async t => {
+test("the admin's data is never removed, nor the admin's sessions ended", async t => {
   const rig = await unit(t)
   const { tidal, client, db, filesDir, accounts, signIn, row } = rig
   tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel', role: 'admin' })

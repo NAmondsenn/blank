@@ -415,7 +415,7 @@ test('where the camera goes: fit-all frames every star whatever the focus, fixed
   near(plane.ty, 178.125, 1e-9)
 })
 
-test('fit-focus frames the focused stars, no closer than its cap times the whole sky (ruling R20)', () => {
+test('fit-focus frames the focused stars, no closer than its cap times the whole sky', () => {
   const all = [{ x: 200, y: 300 }, { x: 1400, y: 800 }]
   const focus = [{ x: 200, y: 300 }, { x: 400, y: 420 }]
   const view = { w: 390, h: 600 }
@@ -657,7 +657,7 @@ test('a constellation counted as bright, in trouble, lost and not lit, in words 
   assert.equal(countsText(skyCounts([skyStar(1, 'giant'), skyStar(2, 'new')])), '1 in trouble, 1 not lit')
 })
 
-test('the stars that need him: dying soonest gone first, then supernovas newest first, then red giants soonest first', () => {
+test('the stars that need attention: dying soonest gone first, then supernovas newest first, then red giants soonest first', () => {
   const stars = [
     skyStar(1, 'dying', { life: 0.2, lifeDays: 20 }), // 4 days left
     skyStar(2, 'dying', { life: 0.1, lifeDays: 20 }), // 2 days left
@@ -672,7 +672,7 @@ test('the stars that need him: dying soonest gone first, then supernovas newest 
   assert.deepEqual(needYou(stars).map(s => s.id), [2, 1, 4, 3, 6, 5])
 })
 
-test('the star to do next: one that needs him, else a lost one, else the bright one that fades first, else one not lit', () => {
+test('the star to do next: one that needs attention, else a lost one, else the bright one that fades first, else one not lit', () => {
   const living = [skyStar(1, 'shining', { life: 0.95 }), skyStar(2, 'cooling', { life: 0.55 }), skyStar(3, 'shining', { life: 0.8 })]
   assert.equal(nextStar([...living, skyStar(4, 'new'), skyStar(5, 'giant', { life: 0.4 })]).id, 5)
   assert.equal(nextStar([...living, skyStar(4, 'new'), skyStar(6, 'remnant', { novaAt: NOW - 9 * DAY })]).id, 6)
@@ -758,7 +758,7 @@ test('with larger labels and codes alone, across random skies no two labels over
   }
 })
 
-test('how many stars need him, as the sky card and Tonight say it', () => {
+test('how many stars need attention, as the sky card and Tonight say it', () => {
   assert.equal(needYouText(1), '1 star needs you')
   assert.equal(needYouText(7), '7 stars need you')
 })
@@ -778,7 +778,7 @@ test("the key goes through a star's life in order, every stage once, as the star
   assert.deepEqual([...LIFE_ORDER].sort(), [...STAGES].sort())
 })
 
-test('each stage says in plain words what it means and what to do about it (his look, 17 December)', () => {
+test('each stage says in plain words what it means and what to do about it', () => {
   assert.deepEqual(LIFE_ORDER.map(s => [stageLabel(s), stageMeans(s), stageToDo(s)]), [
     ['Not lit yet', 'Never tested', 'Test it to light it'],
     ['Shining', 'Remembered', 'Nothing to do yet'],

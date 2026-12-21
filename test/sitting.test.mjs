@@ -175,7 +175,7 @@ test('activity goes at most once a minute, and only when someone was there in th
   assert.equal(shouldPing({ ...typing, now: NOW, lastInput: NOW - 90_000 }), false, 'nobody since the last one')
 })
 
-test('reading and paper writing count as someone there, input or not, for 3 hours after the step began or the last touch (ruling R26)', () => {
+test('reading and paper writing count as someone there, input or not, for 3 hours after the step began or the last touch', () => {
   assert.equal(PRESENT_MS, 3 * 60 * 60_000)
   const began = NOW - 2 * 60 * 60_000
   const quiet = { now: NOW, lastPing: NOW - 61_000, lastInput: began - 60_000, steadySince: began }
@@ -194,7 +194,7 @@ test('reading and paper writing count as someone there, input or not, for 3 hour
   assert.equal(shouldPing({ ...quiet, steadySince: null }), false)
 })
 
-test('as the page is hidden it owes the ping this minute would send, however soon after the last (ruling R25)', () => {
+test('as the page is hidden it owes the ping this minute would send, however soon after the last', () => {
   const at = { now: NOW, lastPing: NOW - 10_000 }
   assert.equal(owesPing({ ...at, lastInput: NOW - 5_000, steadySince: null }), true, 'typed something since the last')
   assert.equal(owesPing({ ...at, lastInput: NOW - 20_000, steadySince: null }), false, 'nothing since the last')

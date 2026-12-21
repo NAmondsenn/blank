@@ -144,7 +144,7 @@ test('every kind of reply carries the security headers, frames are refused, and 
   assert.equal(viaCloudflare.headers.get('strict-transport-security'), 'max-age=31536000')
 })
 
-test("signing out tells the browser to clear what it cached, and photos of his pages are never kept (PDFs are)", async () => {
+test("signing out tells the browser to clear what it cached, and photos of the user's pages are never kept (PDFs are)", async () => {
   const photo = own('.jpg', '0')
   const pdf = own('.pdf', '1')
   fs.writeFileSync(path.join(blank.filesDir, photo), Buffer.from([0xff, 0xd8, 0xff, 0xe0]))

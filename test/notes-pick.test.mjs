@@ -76,7 +76,7 @@ test('a link to a note is kept while signing in, followed once, and not after it
   assert.equal(takeLink(off, 1), null)
 })
 
-test("a written note's lines come back as he wrote them, and read back as the same note", () => {
+test("a written note's lines come back as they were written, and read back as the same note", () => {
   const text = '# Stored XSS\nThe script is saved on the server.\n## Defences\nEscape output.\n### Deep\nA point'
   const blocks = writtenBlocks(text)
   assert.equal(writtenText(blocks), text)

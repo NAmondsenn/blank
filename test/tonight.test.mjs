@@ -72,7 +72,7 @@ const EXAM = {
 
 test('next exam: how far off, then its name, its time and where it is with its notes', () => {
   const f = examFigure(EXAM)
-  assert.equal(f.label, 'Next exam:', 'with the colon, as his note 4 has it (pages M8)')
+  assert.equal(f.label, 'Next exam:', 'with the colon, as the figure label is written')
   assert.equal(f.value, '30 days')
   assert.equal(f.title, 'CSC2032 written exam')
   assert.equal(f.time, 'Thursday 14 January, 9:30 to 11:30')
@@ -164,7 +164,7 @@ test('revising this week, one subject, one sitting, and none', () => {
   })
 })
 
-test("revising this week says whether Tidal counted the time: all of it, some of it or none (ruling R22)", () => {
+test("revising this week says whether Tidal counted the time: all of it, some of it or none", () => {
   assert.equal(weekFigure({ ...WEEK, inTidal: 'all' }, NOW).title, 'Counted in Tidal')
   assert.equal(weekFigure({ ...WEEK, inTidal: 'some' }, NOW).title, 'Partly counted in Tidal')
   assert.equal(weekFigure({ ...WEEK, inTidal: 'none' }, NOW).title, 'Not counted in Tidal')
@@ -278,7 +278,7 @@ test("the phone's hero frames the constellation of the star to do next", () => {
   assert.equal(urgentSubject([]), null)
 })
 
-test("a constellation chip says how many of its stars need him, without a zero", () => {
+test("a constellation chip says how many of its stars need attention, without a zero", () => {
   assert.equal(chipText([star(1, 'dying'), star(2, 'giant'), star(3, 'shining')]), '2 need you')
   assert.equal(chipText([star(1, 'nova'), star(2, 'shining')]), '1 needs you')
   assert.equal(chipText([star(1, 'shining'), star(2, 'remnant')]), 'Nothing needs you')

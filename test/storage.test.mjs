@@ -121,7 +121,7 @@ test('what is still arriving counts against the disk, from any account (the admi
   assert.equal(b.refused, undefined, 'exactly the minimum left is enough')
   const admin = storage.reserve(ADMIN, 500)
   assert.equal(admin.refused, undefined, 'the admin is never refused')
-  assert.equal(storage.reserve(SAMPLE, 1).refused, SHORT, "but what he is sending counts for everyone else")
+  assert.equal(storage.reserve(SAMPLE, 1).refused, SHORT, "but what is being sent counts for everyone else")
   for (const held of [a, b, admin]) held.release()
   assert.equal(storage.reserve(SAMPLE, 1).refused, undefined)
   disk.free = 1050

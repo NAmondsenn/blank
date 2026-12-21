@@ -27,7 +27,7 @@ test('a sign-in that came back says what happened in a sentence', () => {
   assert.equal(signinMessage('?signin=failed&reason=anything'), "Signing in didn't finish. Try again.")
 })
 
-test('nothing to say without one, and never "not approved" (ruling R10)', () => {
+test('nothing to say without one, and never "not approved"', () => {
   assert.equal(signinMessage(''), null)
   assert.equal(signinMessage('?subject=3'), null)
   assert.equal(signinMessage('?signin=declined'), null)
@@ -82,7 +82,7 @@ test('a sample account is told apart by its id', () => {
   assert.equal(isSample(null), false)
 })
 
-test("the waiting card thanks him by his display name, trimmed, or by his username when it is blank (as Tidal's does)", () => {
+test("the waiting card thanks the user by display name, trimmed, or by username when it is blank (as Tidal's does)", () => {
   // Tidal trims the display name before falling back to the username.
   assert.equal(waitingName({ displayName: '  Nathaniel ', username: 'nat' }), 'Nathaniel')
   assert.equal(waitingName({ displayName: '   ', username: 'nat' }), 'nat')

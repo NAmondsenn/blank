@@ -67,7 +67,7 @@ test('most missed counts partly as half a miss', () => {
   assert.deepEqual(out.map(m => [m.point.id, m.missed, m.seen]), [['a', 2, 2], ['b', 0.5, 2]])
 })
 
-test("the week's time says whether Tidal counted it: all of this week's sittings, some or none (ruling R22)", () => {
+test("the week's time says whether Tidal counted it: all of this week's sittings, some or none", () => {
   process.env.TZ = 'Europe/London'
   const now = new Date(2026, 11, 16, 12, 0).getTime() // Wednesday 16 December, noon
   const HOUR = 3_600_000

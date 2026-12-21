@@ -162,7 +162,7 @@ test('the preview is the same signed in or not, and never renews or sets a cooki
     assert.equal(res.headers.getSetCookie().length, 0)
     assert.equal(res.headers.get('cache-control'), 'public, max-age=60')
   }
-  assert.ok(cookiesSet(await api(blank, adminCookie, 'GET', '/sky')).blank_session, 'his own routes do renew it')
+  assert.ok(cookiesSet(await api(blank, adminCookie, 'GET', '/sky')).blank_session, "the admin's own routes do renew it")
 })
 
 test("before the admin has ever signed in, and with no account at all, a visitor still gets the made-up sky", async t => {

@@ -21,7 +21,7 @@ test('a part that cannot be decoded matches nothing, and never throws', () => {
   assert.equal(query('/sky?subject=%E0&star=3').get('star'), '3')
 })
 
-test("the app's own way to a sitting leaves a one-time mark in its history entry, and no other address does (ruling R39)", () => {
+test("the app's own way to a sitting leaves a one-time mark in its history entry, and no other address does", () => {
   assert.deepEqual(arrivalState('/sit/7'), { 'blank:arrived': true })
   assert.deepEqual(arrivalState('/sit/7?target=80'), { 'blank:arrived': true })
   for (const to of ['/topic/7', '/sky?subject=1&star=7', '/', '/sit/7/more', '/sit/%']) assert.equal(arrivalState(to), null, to)

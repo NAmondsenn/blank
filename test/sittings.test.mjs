@@ -165,7 +165,7 @@ test("the sweep reads Tidal's timer before it stops it: one replaced in Tidal wi
   assert.deepEqual(await sweepIdleSittings({ db, timer, now: clock.at }), [left])
   assert.deepEqual([row(left).ended, row(left).tidal, row(left).tidal_started], [T0, 'counted', 0])
   const now = tidal.studyOf(mine.user.id).timer
-  assert.deepEqual([now.active, now.source, now.detail], [true, null, 'Paper'], 'his timer runs on')
+  assert.deepEqual([now.active, now.source, now.detail], [true, null, 'Paper'], 'the timer runs on')
   assert.deepEqual(tidal.timerActions().filter(body => body.action !== 'activity').map(body => body.action), ['start'])
 })
 
