@@ -32,7 +32,7 @@ const CANDIDATES = 40
 const WIDENINGS = 4
 // Stars in a subject past which its region, widened, is where its next star goes, as close as it must be: the scan of
 // the whole plane costs its 13,261 points times every star there is, too much to run for each new star of a crowded
-// subject (ruling R30).
+// subject.
 export const SCAN_UNTIL = 150
 
 // A small seeded generator (mulberry32), so the same seed always gives the same star.

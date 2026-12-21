@@ -7,7 +7,7 @@ import { Health, StarRow } from './SkyCard'
 import './constellations.css'
 
 // The constellations as columns (stars-home): each subject's code and name, its health, and its stars, the ones that
-// need him first, every one (the topics page; Tonight no longer lists them, his look of 17 December). His note 3: a star
+// need attention first, every one (the topics page; Tonight no longer lists them). A star
 // opens the sky toggled to its constellation with that star picked, the others still there, quieter; the header opens
 // the sky on the constellation. Each column's parts share rows with its neighbours' (constellations.css), so a name
 // that wraps doesn't push its bar out of line.

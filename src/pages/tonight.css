@@ -1,6 +1,6 @@
 /* Tonight (Tonight.tsx). Wide, as stars-home: the words on the left over a soft dark, the sky's window bleeding off to the
    right, then the figures in a row. On a phone, as stars-phone: the date and title, the most urgent constellation framed,
-   its chips, and a sheet holding the rest. Each block has room round it (his look, 17 December: the page felt cramped).
+   its chips, and a sheet holding the rest. Each block has room round it (the page felt cramped).
    The night itself (the faint stars) stays put while the page scrolls over it, like the glows behind every page. */
 
 .tn { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 44px 96px; }
@@ -70,7 +70,7 @@
 
 .tn-figures { position: relative; padding-top: 72px; }
 
-/* ---------- a tall screen: the page reaches the bottom (his look, 17 December) ---------- */
+/* ---------- a tall screen: the page reaches the bottom ---------- */
 
 /* Tonight fills the screen under the header: the hero takes the spare height, the sky's window grows into it (the map
    frames whatever box it gets), and the figures sit at the foot. A screen too short for all of it scrolls as before. */
@@ -80,12 +80,12 @@
   .tn-sky { flex: 1 0 auto; }
   .tn-window { flex: 1 0 auto; }
 }
-/* Side by side, the words keep to the top and the spare height splits above the stars that need him and above the
+/* Side by side, the words keep to the top and the spare height splits above the stars that need attention and above the
    button, which ends level with Expand the sky. */
 @media (min-width: 1100px) {
   .tn-lead { display: flex; flex-direction: column; }
   .tn-need { margin-top: auto; padding: 44px 0 32px; }
-  /* With nothing needing him, the one quiet line sits under the words, not floating halfway down (his look, 19 December). */
+  /* With nothing needing attention, the one quiet line sits under the words, not floating halfway down. */
   .tn-calm { margin-top: 28px; }
   .tn-go { margin-top: auto; }
 }
@@ -195,7 +195,7 @@
   .tn-empty p { font-size: 14.5px; }
 }
 
-/* A big screen: as wide as the topics page (his look, 19 December). The sky's window gives up its 1.6 shape and takes
+/* A big screen: as wide as the topics page. The sky's window gives up its 1.6 shape and takes
    the height the screen has, so the wider page still fits without scrolling (the map frames whatever box it gets). */
 @media (min-width: 1700px) {
   .tn { max-width: min(1960px, 90vw); }

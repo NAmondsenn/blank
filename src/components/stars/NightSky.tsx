@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useSize } from '../../lib/hooks'
 import './stars.css'
 
-// The page's own night behind a map: a deep sky of faint fixed stars, and nothing else (his look, 17 December: the Milky
+// The page's own night behind a map: a deep sky of faint fixed stars, and nothing else (the Milky
 // Way band went, everywhere). It fills whatever holds it, full width, under the page's panels too, and never moves: maps
 // pan and zoom over it.
 

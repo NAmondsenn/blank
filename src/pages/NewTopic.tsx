@@ -17,15 +17,15 @@ import { PdfPicker } from './newtopic/PdfPicker'
 import { Step } from './newtopic/Step'
 import './newtopic.css'
 
-// A new topic (/new): its subject, what it recalls (his notes: one he writes here or one he wrote, whole or the sections
-// he picks; lecture slides from a PDF; or the subject's key facts), its points, and its name. "Add the topic" places its
-// star and opens the sky on it, the new dust cloud picked with "Light it" ready. Plain words wherever he chooses or fills
-// something in (his look, 17 December): a subject, a topic. A subject Tidal removed takes no new topics (ruling R17), so
-// it is never offered. PDFs can be removed here when no topic is made from them (ruling R16). A subject can be added in
-// the first step (his look, 17 December): once added it is picked, as if he had picked its card. A Tidal account may also
-// make one from a note in Notes (the notes and cards design, 18 December); Notes' "Test me on this" links here as
+// A new topic (/new): its subject, what it recalls (the user's notes: one the user writes here or one the user wrote, whole or the sections
+// the user picks; lecture slides from a PDF; or the subject's key facts), its points, and its name. "Add the topic" places its
+// star and opens the sky on it, the new dust cloud picked with "Light it" ready. Plain words wherever the user chooses or fills
+// something in: a subject, a topic. A subject Tidal removed takes no new topics, so
+// it is never offered. PDFs can be removed here when no topic is made from them. A subject can be added in
+// the first step: once added it is picked, as if the user had picked its card. A Tidal account may also
+// make one from a note in Notes; Notes' "Test me on this" links here as
 // /new?notes=<id>&heading=<text>, which opens on that note with that heading's section picked, in the subject Tidal
-// links the note to (or the one he picks when it has none).
+// links the note to (or the one the user picks when it has none).
 
 /** Subjects in the order the server lists them (by code). */
 const byCode = (a: Subject, b: Subject) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
@@ -43,7 +43,7 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
   const [kind, setKind] = useState<Kind | null>(link && !sample ? 'notes' : null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [moved, setMoved] = useState(false)
-  // Choosing again after "Change", so a lone subject isn't picked for him; adding: the add form is open.
+  // Choosing again after "Change", so a lone subject isn't picked for the user; adding: the add form is open.
   const [choosing, setChoosing] = useState(false)
   const [adding, setAdding] = useState(false)
   const addCardRef = useRef<HTMLButtonElement>(null)
@@ -79,7 +79,7 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
   }, [link, sample])
   const linkWaits = !!link && !sample && !linked && !linkError
 
-  // Only a subject still in Tidal takes a new topic; with just one, it is picked already (until he asks to change it).
+  // Only a subject still in Tidal takes a new topic; with just one, it is picked already (until the user asks to change it).
   const open = useMemo(() => (subjects ?? []).filter(s => !s.gone), [subjects])
   const subject = open.find(s => s.id === subjectId) ?? (open.length === 1 && subjectId == null && !choosing ? open[0] : null)
   const mine = subject ? sources.filter(s => s.subjectId === subject.id) : []
@@ -88,7 +88,7 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
     setMoved(true)
     fn()
   }
-  // A note a link named stays chosen whatever subject he picks for it.
+  // A note a link named stays chosen whatever subject the user picks for it.
   const chooseSubject = (id: number | null) => step(() => {
     setSubjectId(id); setChoosing(id == null); setAdding(false); setKind(linked ? 'notes' : null); setDraft(null)
   })
@@ -179,7 +179,7 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
         <h1>New topic</h1>
         <p>Pick a subject and what to revise from. The topic then shows in your sky as a star, ready for its first test.</p>
         {link && sample && <p className="nt-quiet" role="status">Sign in with Tidal to use your notes from Notes.</p>}
-        {/* A link whose note can't be opened says why; he can still pick another note. */}
+        {/* A link whose note can't be opened says why; the user can still pick another note. */}
         {linkError && <p className="nt-error" role="alert">{linkError} You can pick another note instead.</p>}
       </header>
       {body}

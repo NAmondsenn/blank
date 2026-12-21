@@ -321,7 +321,7 @@ const TEMPLATES = [
 // minutes], each round f (full), m (on the points just missed) or h (with hints) with the number of points got, and
 // says where the last sitting falls: `ago` days before now, so the star has `left` days of life, so it went supernova
 // `nova` hours ago, or as this week's sitting number `week` (0 the oldest of five). Sittings before this week end more
-// than seven days ago, whatever day it is. `seen`: he has been shown its supernova.
+// than seven days ago, whatever day it is. `seen`: the user has been shown its supernova.
 const STARS = [
   ['D-Day', 'World War II', 'Lesson 5: Turning points', ['D-Day'], 560, 520,
     { at: { left: 2.2 }, s: [[0, 'f2 f3'], [6, 'f4'], [12, 'f4'], [20, 'f2 m1']] }],

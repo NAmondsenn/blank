@@ -1,5 +1,5 @@
 // How a source becomes points and hints (src/lib/points.ts): the headings a hint round shows, never one that only
-// repeats the topic's name, and a note he writes in Blank, one point per line (his look, 17 December). They run here
+// repeats the topic's name, and a note the user writes in Blank, one point per line. They run here
 // with Node's type stripping, like test/sky.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

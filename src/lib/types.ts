@@ -61,7 +61,7 @@ export type HomeData = SkyData & {
   }
   novaUnseen: number[]
   suggestions: Suggestion[]
-  /** The sitting to carry on (ruling R23): the open one someone was at last, within 12 hours. */
+  /** The sitting to carry on: the open one someone was at last, within 12 hours. */
   open: { topicId: number; name: string } | null
   /** Cards a Tidal account kept in Blank before cards went through Tidal, not yet sent to GetFlashed; 0 for a sample. */
   cardsWaiting: number
@@ -141,7 +141,7 @@ export type TopicData = {
   keyFacts: KeyFact[] | null
   star: StarState
   life: { at: number; life: number }[]
-  /** The topic's sitting still open, to carry on (ruling R23), or null. */
+  /** The topic's sitting still open, to carry on, or null. */
   open: OpenSitting | null
 }
 
@@ -163,7 +163,7 @@ export type SittingActivity = { ok: true; tidal: TidalTimer }
 /** A round as the page keeps it: its marks by point (which say which points it was on). */
 export type RoundDone = RoundSummary & { results: Record<string, Mark> }
 
-/** A sitting still open on a topic (ruling R23): someone was at it within the last 12 hours. Its rounds so far, and the
+/** A sitting still open on a topic: someone was at it within the last 12 hours. Its rounds so far, and the
  * page's clock (elapsed, in seconds) and go until target as its last activity said. */
 export type OpenSitting = { id: number; started: number; target: number | null; elapsed: number; tidal: TidalTimer; rounds: RoundDone[] }
 

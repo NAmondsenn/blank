@@ -49,7 +49,7 @@ test("the numbers: every stage in the star's order with its count, then this wee
   const f = previewFigures(preview)
   assert.equal(f.total, 5)
   assert.deepEqual(f.stages.map(s => s.label), ['Not lit yet', 'Shining', 'Cooling', 'Red giant', 'Dying', 'Supernova', 'Remnant'])
-  // Each stage says what it means, in plain words (his look: the names alone said nothing).
+  // Each stage says what it means, in plain words (the names alone said nothing).
   assert.deepEqual(f.stages.map(s => s.means), ['Never tested', 'Remembered', 'Starting to fade', 'Fading fast', 'Nearly forgotten', 'Forgotten', 'Forgotten a while ago'])
   assert.deepEqual(f.stages.map(s => s.count), [1, 1, 0, 1, 1, 0, 1])
   assert.deepEqual(f.week, [
@@ -83,7 +83,7 @@ test('a sample account is told apart by its id', () => {
 })
 
 test("the waiting card thanks him by his display name, trimmed, or by his username when it is blank (as Tidal's does)", () => {
-  // Pages M6: Tidal trims the display name before falling back to the username.
+  // Tidal trims the display name before falling back to the username.
   assert.equal(waitingName({ displayName: '  Nathaniel ', username: 'nat' }), 'Nathaniel')
   assert.equal(waitingName({ displayName: '   ', username: 'nat' }), 'nat')
   assert.equal(waitingName({ displayName: null, username: 'nat' }), 'nat')

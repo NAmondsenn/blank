@@ -74,7 +74,7 @@ export function examsOf(db, accountId) {
 }
 
 // One topic's sittings (oldest first) and rounds, grouped by sitting, and each sitting as the star model reads it: only
-// the columns the pages use, never a round's attempt (up to 100,000 characters) or photo (ruling R30). Only the
+// the columns the pages use, never a round's attempt (up to 100,000 characters) or photo. Only the
 // account's own: another account's topic id reads as a topic with no sittings.
 export function topicHistory(db, accountId, topicId) {
   const sittings = db.all('select id, started, ended, seconds, target from sittings where topic_id = ? and account_id = ? order by started',

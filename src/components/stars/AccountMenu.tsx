@@ -52,7 +52,7 @@ export function AccountMenu({ account, tidalUrl, onSignedOut }: { account: Accou
     try {
       await api.post('/api/logout')
       // What this browser kept for Blank (rounds under way and their drafts, any account's) goes too, so the next person
-      // on a shared device finds nothing of his.
+      // on a shared device finds nothing of the user's.
       try {
         for (const key of blankKeys(Object.keys(localStorage))) localStorage.removeItem(key)
       } catch { /* storage off */ }

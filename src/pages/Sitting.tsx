@@ -22,8 +22,8 @@ import './sitting.css'
 
 // A sitting, in the Stars world: read the material, blank it (it drifts away as specks of light), write down everything
 // remembered, typed or on paper, light the points got, and go again until done or until a go until target; then the heal
-// moment. A topic with a sitting still open from the last 12 hours carries it on (ruling R23). Only the app's own links
-// and buttons here start a sitting, or say they opened one (R39): a reload, a restored tab, a typed or bookmarked
+// moment. A topic with a sitting still open from the last 12 hours carries it on. Only the app's own links
+// and buttons here start a sitting, or say they opened one: a reload, a restored tab, a typed or bookmarked
 // address, Back or Forward, or the full load of "Sign in again" carries an open one on unmarked, and with none open puts
 // the topic page in this one's place. The steps are in ./sitting, their state in useSitting.
 
@@ -31,11 +31,11 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
   // What the address asked for. Its go until target is for arriving only: the sitting takes it as it opens, and then it
   // leaves the address and this page's memory of it (dropTarget).
   const [asked, setAsked] = useState<Asked>(() => askedIn(path))
-  // Whether he came by one of the app's own links or buttons: read as the page opens, then the mark is taken out of the
-  // history entry, so a reload, a restored tab, Back or Forward to it later finds none (ruling R39).
+  // Whether the user came by one of the app's own links or buttons: read as the page opens, then the mark is taken out of the
+  // history entry, so a reload, a restored tab, Back or Forward to it later finds none.
   const [inApp] = useState(() => cameInApp(history.state))
   useEffect(takeArrival, [])
-  // Whether this page is still on screen, so a late answer never puts the topic page in the place of one he has gone on to.
+  // Whether this page is still on screen, so a late answer never puts the topic page in the place of one the user has gone on to.
   const here = useRef(false)
   useEffect(() => {
     here.current = true
@@ -53,10 +53,10 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
   useEffect(() => {
     if (opened.current === generation) return
     opened.current = generation
-    // Opened again after a round found its sitting finished (onGone): that round, his own, started the new one.
+    // Opened again after a round found its sitting finished (onGone): that round, the user's own, started the new one.
     open(topicId, asked.target, account, inApp || generation > 0)
       .then(s => {
-        // No sitting open, and he didn't come by the app's own way: the topic page, in this one's place, so Back never
+        // No sitting open, and the user didn't come by the app's own way: the topic page, in this one's place, so Back never
         // lands here again. Its button starts a sitting.
         if (!s) {
           if (here.current) navigate(`/topic/${topicId}`, true)
@@ -106,7 +106,7 @@ function askedIn(path: string): Asked {
 
 /** Takes the go until target out of the address once the sitting has it, keeping the rest, so only arriving applies it:
  * a reload, or the new sitting after a 409, carries on with the target set in the page. Not a navigation: the page
- * stays as it is, and so does the entry's state (its arrival mark was taken as the page opened, R39). */
+ * stays as it is, and so does the entry's state (its arrival mark was taken as the page opened). */
 function dropTarget() {
   const url = new URL(location.href)
   if (!url.searchParams.has('target')) return
@@ -115,8 +115,8 @@ function dropTarget() {
 }
 
 /** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number), or
- * null for the topic page: only a page he came to by the app's own links or buttons (`inApp`) starts one, or says it
- * opened one (sittingArrival, ruling R39). A go until target asked for stands over the one an open sitting had. */
+ * null for the topic page: only a page the user came to by the app's own links or buttons (`inApp`) starts one, or says it
+ * opened one (sittingArrival). A go until target asked for stands over the one an open sitting had. */
 async function open(topicId: number, target: number | null, account: string, inApp: boolean): Promise<Setup | null> {
   const data = await api.get<TopicData>(`/api/topics/${topicId}`)
   const { go, opened } = sittingArrival(data.open != null, inApp)

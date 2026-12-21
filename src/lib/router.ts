@@ -3,7 +3,7 @@ import type { AnchorHTMLAttributes, MouseEvent } from 'react'
 
 // A tiny history router: paths are the whole of the app's navigation.
 //
-// A sitting starts, or says it opened one, only when he came by one of the app's own links or buttons (ruling R39). So
+// A sitting starts, or says it opened one, only when the user came by one of the app's own links or buttons. So
 // the app's own way to a sitting's address (navigate, adding a page or taking this one's place) leaves a one-time mark
 // in the history entry's state, and the sitting page takes it out as it opens. Browsers keep an entry's state through a
 // reload, a restored tab and Back or Forward, so taking it is what makes each of those a plain load, as a typed or

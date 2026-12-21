@@ -138,7 +138,7 @@ create index if not exists sessions_account on sessions(account_id);
 // page last said it was left inside the app (Back, a link, any other page; never as it is hidden or closed), until
 // someone is at it again: until then it is not in use for Tidal's timer (tidal-sync.mjs). See sittings.mjs.
 // point_count: a topic's number of points, and item_count: a source's number of slides, prompts or blocks, each written
-// with what it counts, so lists never parse whole contents to count them (ruling R30). notes_id: a note copied from Notes
+// with what it counts, so lists never parse whole contents to count them. notes_id: a note copied from Notes
 // keeps that note's id there (its content's origin says the same), so a list can tell it apart and offer "Refresh from
 // Notes" without parsing it; null for every source made in Blank.
 // retired: 1 for a source's old content kept for the topics made from it once new content took its place (server.mjs

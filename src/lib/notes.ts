@@ -1,4 +1,4 @@
-// Notes from Notes, as New topic reads them (the notes and cards design, 18 December): the list in the order it is shown,
+// Notes from Notes, as New topic reads them: the list in the order it is shown,
 // the deep link Notes' "Test me on this" opens (/new?notes=<id>&heading=<text>), the heading it names found in the note,
 // and the link kept while someone signs in first. Pure, so test/notes-pick.test.mjs runs this file in Node with type
 // stripping (only erasable syntax here).

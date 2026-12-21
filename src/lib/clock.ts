@@ -5,7 +5,7 @@ const IDLE_ASK_MS = 25 * 60_000
 /**
  * The study clock for a sitting: it runs from start to stop, nothing else ends it. If nobody has touched the page for a
  * long while (and the read step or paper writing isn't on screen), it asks "Still revising?"; answering "I'd stopped"
- * takes the idle stretch back off. Live, this mirrors the account's Tidal timer. A sitting carried on (ruling R23) starts
+ * takes the idle stretch back off. Live, this mirrors the account's Tidal timer. A sitting carried on starts
  * the clock at `fromSeconds`, what it said when someone was last there.
  *
  * Nothing here draws the page as the seconds go: `seconds()` reads the clock when asked, and `useTicking` draws it where

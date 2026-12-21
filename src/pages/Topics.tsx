@@ -7,8 +7,8 @@ import { Constellations } from '../components/stars/Constellations'
 import './topics.css'
 
 // Every topic, as Tonight's constellation columns in full: three across on a wide screen, one on a phone. A
-// constellation's header opens the sky on it, a star's row the sky on that star, the others shadowed (his note 3).
-// With no stars it invites the first; with no subject yet, it points to Tidal, where subjects come from (ruling R17).
+// constellation's header opens the sky on it, a star's row the sky on that star, the others shadowed.
+// With no stars it invites the first; with no subject yet, it points to Tidal, where subjects come from.
 
 export function TopicsPage({ tidalUrl }: { tidalUrl: string }) {
   const [data, setData] = useState<SkyData | null>(null)

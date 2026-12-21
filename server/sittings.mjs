@@ -1,4 +1,4 @@
-// Sittings left open (ruling R23). The page's clock counts from start to stop and never stops itself (the design's
+// Sittings left open. The page's clock counts from start to stop and never stops itself (a plain
 // "Time"), so a sitting goes on until it is finished. Every activity the page sends keeps its clock (elapsed, in seconds)
 // and when someone was last at the sitting (active_at; its start and each round saved count too). A topic opened again
 // within 12 hours of that carries on with its rounds so far and that clock (openSitting), and Tonight names the sitting

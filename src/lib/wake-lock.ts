@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
 /**
- * Keeps the screen on while `on`, where the browser offers a screen wake lock (ruling R27): a phone laid down beside the
+ * Keeps the screen on while `on`, where the browser offers a screen wake lock: a phone laid down beside the
  * paper would otherwise sleep, and with it the page's activity. A hidden page loses its lock, so it is asked for again
  * each time the page is in view; it is let go when `on` ends. A browser that refuses, or has none, is left be.
  */

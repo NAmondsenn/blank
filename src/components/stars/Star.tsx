@@ -1,7 +1,7 @@
 import type { Stage } from '../../lib/types'
 import './stars.css'
 
-// A star in look A's flat shapes (his pick, 17 December), one mark per stage, for use inside an SVG in the sky's plane
+// A star in look A's flat shapes, one mark per stage, for use inside an SVG in the sky's plane
 // (StarMark), and the small icon for lists and the key (StarIcon). The shapes and gradients live in SkyDefs. Nothing is
 // blurred or filtered; only groups animate, by transform or opacity. How far labels keep from each mark is in lib/sky.ts.
 

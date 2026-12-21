@@ -103,7 +103,7 @@ export function RoundChips({ rounds, seconds, counted }: { rounds: RoundSummary[
   )
 }
 
-/** The star to heal next, if any star needs him, and the way back to the sky (each in place of this sitting's page). */
+/** The star to heal next, if any star needs attention, and the way back to the sky (each in place of this sitting's page). */
 export function Onwards({ next, backHref, now }: { next: SkyStar | null; backHref: string; now: number }) {
   const line = next ? countdownText(next.star, now, { short: true }) : ''
   return (

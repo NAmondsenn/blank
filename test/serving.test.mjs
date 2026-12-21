@@ -164,7 +164,7 @@ test("signing out tells the browser to clear what it cached, and photos of his p
 })
 
 test('the PDF reader the page ships builds no code from strings, so the policy refusing eval costs it nothing', () => {
-  // Security M8. PDF.js 6 dropped isEvalSupported along with the font path it guarded, so the option can't be set; this
+  // PDF.js 6 dropped isEvalSupported along with the font path it guarded, so the option can't be set; this
   // pins the reason it isn't needed, for the two files src/lib/pdf.ts loads, should a later PDF.js bring one back.
   for (const file of ['pdf.mjs', 'pdf.worker.min.mjs']) {
     const code = fs.readFileSync(path.join(import.meta.dirname, '..', 'node_modules', 'pdfjs-dist', 'legacy', 'build', file), 'utf8')

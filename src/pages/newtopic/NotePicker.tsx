@@ -1,7 +1,7 @@
-// A topic from his notes (his look, 17 December): a note he writes here, on a simple page (a title, and one point per
-// line, a line starting with "#" a heading), or one he wrote, picked; then the whole note or the sections he picks. A note
+// A topic from the user's notes: a note the user writes here, on a simple page (a title, and one point per
+// line, a line starting with "#" a heading), or one the user wrote, picked; then the whole note or the sections the user picks. A note
 // written here can be edited (the same page, with its lines) and removed after asking; a note copied from Notes can be
-// refreshed from Notes and removed, never edited here (the notes and cards design, 18 December).
+// refreshed from Notes and removed, never edited here.
 import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { BookOpen, Check, NotebookPen, NotebookText, Pencil, RefreshCw } from 'lucide-react'
@@ -130,7 +130,7 @@ function NoteRow({ item, onOpen, onEdit, said, onSaid, onChanged }: {
   )
 }
 
-/** A note's sections to pick from: the whole note, or the headings he ticks (the first two levels, and `alsoShow`, the
+/** A note's sections to pick from: the whole note, or the headings the user ticks (the first two levels, and `alsoShow`, the
  * heading a link named, whatever its level). `onContinue` gets the points of what is picked. */
 export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, onOther, alsoShow, busy, error, onContinue }: {
   title: string; blocks: Block[]; chosen: string[] | null; onChosen: (c: string[] | null) => void; icon: ReactNode

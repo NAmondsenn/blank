@@ -194,7 +194,7 @@ export function weekFigures(topics, now) {
   }
 }
 
-// Supernovas he hasn't been shown: gone in the last 14 days, later than he last saw one go on that star. Newest first.
+// Supernovas the user hasn't been shown: gone in the last 14 days, later than the user last saw one go on that star. Newest first.
 // topics: [{ id, star, novaSeenAt }]
 export function novaUnseen(topics, now) {
   return topics

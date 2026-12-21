@@ -9,25 +9,25 @@ import { useWakeLock } from '../../lib/wake-lock'
 import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
 
 // A sitting's state: read, blank, write, mark, the round's result, and done once finished. The rounds so far (a sitting
-// carried on starts with its own, ruling R23), the round under way, the clock, what Tidal says, and every call to the
+// carried on starts with its own), the round under way, the clock, what Tidal says, and every call to the
 // server. The round under way is kept in the browser as it goes, with its draft, so a reload carries on where it was
 // and never shows the material again in the middle of a blank.
 //
 // The server hears that someone is at the sitting at most once a minute, with the clock and the go until target: after
 // any input, and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after
-// the step began or the last touch (ruling R26), with the screen kept on meanwhile (R27). As the page is hidden, the
-// one this minute owes goes at once (R25). As it is left inside the app (Back, a link, any other page), it says so with
-// the clock unless its finish has gone through or is under way (R37); never as it is hidden or closed, as a phone
-// locked for paper writing is still in use. A page he opened by the app's own links or buttons says so on its pings
-// until one is answered, so that only such a return after a leave settles it again with Tidal (R38); a reload, a
-// restored tab, a typed address, Back or Forward never does (R39). Each round saved carries the clock as well.
+// the step began or the last touch, with the screen kept on meanwhile. As the page is hidden, the
+// one this minute owes goes at once. As it is left inside the app (Back, a link, any other page), it says so with
+// the clock unless its finish has gone through or is under way; never as it is hidden or closed, as a phone
+// locked for paper writing is still in use. A page the user opened by the app's own links or buttons says so on its pings
+// until one is answered, so that only such a return after a leave settles it again with Tidal; a reload, a
+// restored tab, a typed address, Back or Forward never does. Each round saved carries the clock as well.
 
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
 /** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, the open sitting it carries
  * on, if it does, the go until target it starts the page with (the address's on arriving, else the sitting's), the
- * signed-in account, whose id keys what the browser keeps for the sitting, and whether he opened it by the app's own
- * links or buttons (`opened`, ruling R39). */
+ * signed-in account, whose id keys what the browser keeps for the sitting, and whether the user opened it by the app's own
+ * links or buttons (`opened`). */
 export type Setup = {
   data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string; opened: boolean
 }
@@ -45,7 +45,7 @@ const store = {
   remove(key: string) { try { localStorage.removeItem(key) } catch { /* private mode */ } },
 }
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-/** Why a round or a finish can't go through, in his words, where trying again won't help. */
+/** Why a round or a finish can't go through, in the user's words, where trying again won't help. */
 const FINAL: Record<number, string> = {
   401: "You've been signed out.",
   403: 'Your account is waiting for approval.',
@@ -70,7 +70,7 @@ export function forgetSitting(account: string, id: number) {
   sittingKeys(account, id, keys).forEach(store.remove)
 }
 
-/** The attempt for round `key`, saved as he types; a new round starts empty. */
+/** The attempt for round `key`, saved as the user types; a new round starts empty. */
 function useDraft(key: string) {
   const [text, setText] = useState(() => store.get(key) ?? '')
   const [forKey, setForKey] = useState(key)
@@ -93,7 +93,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // a round with hints is not offered.
   const hints = useMemo(() => hintsFor(topic.points, topic.name), [topic.points, topic.name])
   const roundKey = roundKeyOf(account, id)
-  const backHref = '/' // every way out of a sitting goes home (his ask, 18 December)
+  const backHref = '/' // every way out of a sitting goes home
 
   const [rounds, setRounds] = useState<RoundDone[]>(() => setup.resumed?.rounds ?? [])
   const n = (rounds[rounds.length - 1]?.n ?? 0) + 1
@@ -136,14 +136,14 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   }, [roundKey, n, kind, ids, mode, phase, marks, photo])
 
   // ---------- activity ----------
-  // The read step and paper writing count as someone there (ruling R26): `present` while they do, for the wake lock.
+  // The read step and paper writing count as someone there: `present` while they do, for the wake lock.
   const steady = !ended && (phase === 'read' || (phase === 'write' && mode === 'paper'))
   // `failed`: a finish that failed, which leaves the sitting open on the server (so leaving it still says so).
   const live = useRef({ target, ended, failed: ending?.failed ?? false })
   live.current = { target, ended, failed: ending?.failed ?? false }
-  // He has just opened the sitting by the app's own links or buttons: its pings say so until one is answered, so that
+  // The user has just opened the sitting by the app's own links or buttons: its pings say so until one is answered, so that
   // after a leave the server settles it again for this page ("Carry on") and never for another page still open on it
-  // (ruling R38), nor for a reload, a restored tab, a typed address, Back or Forward (R39).
+  //, nor for a reload, a restored tab, a typed address, Back or Forward.
   const opening = useRef(setup.opened)
   const lastPing = useRef(0)
   const lastInput = useRef(Date.now())
@@ -216,7 +216,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     window.addEventListener('pagehide', hide)
     return () => {
       // Left inside the app (the browser's Back, the back gesture, a link), no pagehide comes: the leave goes instead,
-      // with the clock the owed ping would have carried (pages M4). A page closed or hidden never runs this.
+      // with the clock the owed ping would have carried. A page closed or hidden never runs this.
       leave()
       events.forEach(e => window.removeEventListener(e, touch, { capture: true }))
       clearInterval(every)

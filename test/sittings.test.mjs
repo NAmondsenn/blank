@@ -1,4 +1,4 @@
-// Sittings left open (ruling R23). The page's clock counts from start to stop and never stops itself, so a sitting goes
+// Sittings left open. The page's clock counts from start to stop and never stops itself, so a sitting goes
 // on until it is finished. Each activity the page sends stores its clock and when someone was last at the sitting. A
 // topic opened again within 12 hours of that carries on with its rounds so far, and Tonight names it. After 12 hours with
 // no activity at all, the hourly sweep finishes it at its last activity, with the clock stored then (as "I'd stopped"
@@ -158,7 +158,7 @@ test("the sweep reads Tidal's timer before it stops it: one replaced in Tidal wi
   timer.start(left, mine.id)
   assert.equal(await timer.activity(left, mine.id), 'counting')
   assert.equal(row(left).tidal_started, 1)
-  // Left by Back at nine in the morning. At half past nine at night he studies on paper on Tidal's own timer, on the same
+  // Left by Back at nine in the morning. At half past nine at night the user studies on paper on Tidal's own timer, on the same
   // subject, and Blank hears nothing of it: no page is open to ping.
   clock.at += 12 * HOUR + 30 * MINUTE
   tidal.startTimer(mine.user.id, mine.subject.id, { detail: 'Paper' })

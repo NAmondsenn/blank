@@ -1,5 +1,5 @@
 // What a visitor who has not signed in sees of Blank (GET /api/preview, type PreviewData): a made-up sky and made-up
-// numbers for this week, never any account's (his look, 17 December). It is the sample's sky (seed.mjs), seeded afresh
+// numbers for this week, never any account's. It is the sample's sky (seed.mjs), seeded afresh
 // into a database in memory as it stands at that moment, so it always reads as a sky in use: about 28 topics in three
 // subjects across every stage. Since none of it is real, its names show. Nothing here is handed the server's database,
 // so no account's rows can reach a visitor.

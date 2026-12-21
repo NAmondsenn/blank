@@ -377,7 +377,7 @@ test('a round in progress comes back after a reload only if it is this round, on
   }
   const plain = roundInProgress(JSON.stringify({ n: 1, kind: 'full', ids: ['a', 'b', 'c'], mode: 'typed', phase: 'mark', marks: { a: 0.5, b: 7 } }), 1, ids)
   assert.deepEqual(plain, { kind: 'full', ids: ['a', 'b', 'c'], mode: 'typed', phase: 'mark', marks: { a: 0.5 }, photo: null })
-  // The photo of his page, uploaded already, comes back with it: a name of the server's own making, nothing else.
+  // The photo of the user's page, uploaded already, comes back with it: a name of the server's own making, nothing else.
   const paper = { n: 1, kind: 'full', ids: ['a'], mode: 'paper', phase: 'mark', marks: {} }
   assert.equal(roundInProgress(JSON.stringify({ ...paper, photo: '12-0123456789abcdef01234567.jpg' }), 1, ids).photo, '12-0123456789abcdef01234567.jpg')
   for (const photo of ['../../etc/passwd', 'x.pdf', 'https://evil.test/a.jpg', 42]) {
@@ -428,7 +428,7 @@ test("a refusal keeps the rest of its reply, so the page can read how many cards
   assert.equal((await api.get('/api/home').catch(x => x)).data, null)
 })
 
-// ---------- arriving (ruling R39) ----------
+// ---------- arriving ----------
 
 test("only the app's own way to a sitting starts one or says it opened one; any other carries an open one on unmarked, or goes to the topic page", () => {
   assert.deepEqual(sittingArrival(true, true), { go: 'carry on', opened: true })

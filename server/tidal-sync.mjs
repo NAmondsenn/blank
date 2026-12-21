@@ -32,7 +32,7 @@
 // sitting's subject. At most once a minute Blank passes activity on while it counts, and only looks while it is off.
 //
 // Adding a subject (openStudySync's add, New topic's "Add a subject"). Tidal makes it, or gives back the one of that name
-// (its ruling T8), and Notes and GetFlashed get it at their next reconcile; Blank keeps it in its copy at once, split as a
+//, and Notes and GetFlashed get it at their next reconcile; Blank keeps it in its copy at once, split as a
 // read splits it. Reads and adds of one account take turns, so a read's answer from before the add can't mark it gone.
 //
 // What Tidal sends is checked like anything a browser sends: a row that is not right is dropped with a log line (reasons
@@ -632,7 +632,7 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
   /**
    * At a sitting's finish; `first` is whether this finish is the one that ended it (the route has saved the end). The
    * first decides the word from what Tidal said last ('counted' when the timer counted the sitting; 'off' while Tidal
-   * had not answered). The word never waits for Tidal (ruling R19): behind it, the guarded stop for a sitting that owns
+   * had not answered). The word never waits for Tidal: behind it, the guarded stop for a sitting that owns
    * the timer (or hands it on), or that takes it over (takeOver). The finish never waits for a settle still out either
    * (that settle stops what it starts itself). A finish again changes nothing but tries a stop owed on its subject
    * again. Returns { word, stopped }: `stopped` resolves once the stop behind it is over.
@@ -670,7 +670,7 @@ export function openSittingTimer({ db, accounts, client, enabled = true, now = D
      * given to a new sitting, which this leaves alone (the sitting is gone, so off). `leaving`: its page says it is left
      * (kept as left_at by the route), so Tidal is asked nothing. `back`: a page opens it again after a leave ("Carry
      * on"; keepActivity), so it settles again at once, as a new start would: the timer may have been stopped or moved
-     * meanwhile. Another page's ping is not `back`, so it never starts a timer he has stopped or moved meanwhile.
+     * meanwhile. Another page's ping is not `back`, so it never starts a timer the user has stopped or moved meanwhile.
      */
     async activity(sittingId, accountId, { leaving = false, back = false } = {}) {
       const started = sittingOf(sittingId, accountId)?.started ?? null

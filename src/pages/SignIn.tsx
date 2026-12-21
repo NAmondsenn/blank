@@ -17,7 +17,7 @@ import './front.css'
 // names show, since none of it is real; never any account's: GET /api/preview), with its numbers, and where the main
 // content starts the sign-in card, in Notes' format: a heading and what Blank does, Google when Tidal offers it, Sign in
 // with Tidal, a new account, and in the preview the sample. An account waiting for approval sees the waiting card in its place, in Notes' words, and Blank
-// opens by itself once Tidal approves it. A declined account is never named (ruling R10): it sees the plain front page.
+// opens by itself once Tidal approves it. A declined account is never named: it sees the plain front page.
 
 const CHECK_EVERY = 30_000
 
@@ -33,7 +33,7 @@ export function FrontPage({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
     if (clean !== here) navigate(clean, true)
   }, [])
 
-  // A link to a note in Notes ("Test me on this") is kept while he signs in, and followed once he is in (App).
+  // A link to a note in Notes ("Test me on this") is kept while the user signs in, and followed once the user is in (App).
   useEffect(() => {
     try { keepLink(sessionStorage, location.pathname + location.search, Date.now()) } catch { /* storage off */ }
   }, [])
@@ -82,7 +82,7 @@ function usePreview() {
 /** The sky's window: the made-up sky with its dying stars and supernovas named, a quiet clear sky while there are no
  * stars, or a line while it loads or can't. */
 function SkyWindow({ data, failed }: { data: PreviewData | null; failed: boolean }) {
-  // On a phone the window is too small for names across its lines: there it shows the stars alone (review M2).
+  // On a phone the window is too small for names across its lines: there it shows the stars alone.
   const phone = useMedia('(max-width: 760px)')
   if (!data) {
     return (
@@ -174,7 +174,7 @@ function GoogleMark() {
 
 /** Waiting for approval, in Notes' words; Blank asks again every 30 seconds while the page is visible, and at once when it
  * comes back, and opens once the answer is anything but still waiting (approved opens Blank; signed out or declined shows
- * the plain front page). As Tidal's card does (pages M6). */
+ * the plain front page). As Tidal's card does. */
 function WaitingCard({ name, onMe }: { name: string; onMe: (me: Me) => void }) {
   // The words go in after mount, so the live region announces them.
   const [shown, setShown] = useState(false)

@@ -78,7 +78,7 @@ function repeatsName(heading: string, name: string) {
 }
 
 /** The headings in the order they first appear, each once: the hints for a round. A heading that repeats the topic's
- * name tells him nothing, so it is left out (his look, 17 December), and there may be none left. */
+ * name tells the user nothing, so it is left out, and there may be none left. */
 export function hintsFor(points: Point[], name: string) {
   const seen: string[] = []
   for (const p of points) if (!seen.includes(p.heading) && !repeatsName(p.heading, name)) seen.push(p.heading)
@@ -87,12 +87,12 @@ export function hintsFor(points: Point[], name: string) {
 
 // ---------- a note written in Blank ----------
 
-/** A written note's caps, as the server keeps them (ruling R30): its lines, each line's characters, and its title's. */
+/** A written note's caps, as the server keeps them: its lines, each line's characters, and its title's. */
 export const NOTE_LINES = 2000
 export const NOTE_LINE = 4000
 export const NOTE_TITLE = 120
 
-/** A note he writes in Blank (his look, 17 December), as blocks: one point per line; a line starting with "#" is a
+/** A note the user writes in Blank, as blocks: one point per line; a line starting with "#" is a
  * heading ("##" one level down, "###" or more a third), not a point but a hint. Blank lines go, as do a point's own mark
  * ("-", "*" or "•") and a heading with no words. Each point is a bullet, so it stays one point whatever its sentences. */
 export function writtenBlocks(text: string): Block[] {

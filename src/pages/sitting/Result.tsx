@@ -8,7 +8,7 @@ import type { Sitting } from './useSitting'
 
 // Step 5, the round's result: the score (in the colour of the stage a full round at it leaves the star in), what it
 // means, how far to the go until target, the rounds so far, and the next steps: go again, with hints (when there are
-// any), on the missed points, through the material first if he likes, or finish. Once the target is reached, finishing comes first. The
+// any), on the missed points, through the material first if the user likes, or finish. Once the target is reached, finishing comes first. The
 // points still missed can go to GetFlashed.
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches

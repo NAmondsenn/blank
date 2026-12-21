@@ -14,14 +14,14 @@ import { SkyMap } from '../components/stars/SkyMap'
 import './tonight.css'
 
 // Tonight, the home page: stars-home on a wide screen, stars-phone on a phone. The sky in a window (the dying stars and
-// supernovas named), the stars that need him and the one to do (or a sitting left open to carry on, ruling R23), and the
-// four figures (his note 4), each with room round it. The topics by constellation are on the topics page and the sky,
-// not here (his look, 17 December: the page felt cramped, too much at once).
-// Every star, constellation and figure here opens the sky shadowed down to what was tapped (notes 3 and 5). A star he
+// supernovas named), the stars that need attention and the one to do (or a sitting left open to carry on), and the
+// four figures, each with room round it. The topics by constellation are on the topics page and the sky,
+// not here (the page felt cramped, too much at once).
+// Every star, constellation and figure here opens the sky shadowed down to what was tapped. A star the user
 // hasn't seen go supernova takes the whole screen first. With nothing yet, each part says what to do; with no subject
-// in Tidal yet, the way on is Tidal (a topic needs a subject, ruling R17).
+// in Tidal yet, the way on is Tidal (a topic needs a subject).
 
-/** How many of the stars that need him are named; the rest are a link away. */
+/** How many of the stars that need attention are named; the rest are a link away. */
 const NAMED = 3
 /** The window's labels, as large as stars-home draws them. */
 const WINDOW_LABELS = 1.3
@@ -49,7 +49,7 @@ export function TonightPage({ tidalUrl }: { tidalUrl: string }) {
         lastLoad.current = Date.now()
         setError('')
         setLoaded({ home, at: lastLoad.current })
-        // The newest supernova he hasn't been shown, once, on load; never a star reignited since.
+        // The newest supernova the user hasn't been shown, once, on load; never a star reignited since.
         setNova(open => momentStar(open, home))
       })
       .catch(e => setError(errorText(e)))
@@ -103,7 +103,7 @@ type PageProps = {
   tidalUrl: string
 }
 
-/** stars-home: the words and the stars that need him on the left, the sky's window on the right, then the figures.
+/** stars-home: the words and the stars that need attention on the left, the sky's window on the right, then the figures.
  * Below a wide screen the window goes under the words. */
 function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }: PageProps) {
   const stars = data?.stars ?? []
@@ -150,7 +150,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
 }
 
 /** stars-phone: the most urgent constellation framed at the top, the constellations as chips along its lower edge
- * (note 5), then on a sheet the stars that need him and the figures two by two. */
+ * then on a sheet the stars that need attention and the figures two by two. */
 function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
@@ -214,13 +214,13 @@ function PhoneHero({ stars, subjects, onPick }: { stars: SkyStar[]; subjects: Su
   )
 }
 
-/** The one thing to do: carry on a sitting left open (ruling R23), else the star to do next. */
+/** The one thing to do: carry on a sitting left open, else the star to do next. */
 function GoOn({ data, next }: { data: HomeData | null; next: SkyStar | null }) {
   if (data?.open) return <Link className="pill tn-go" to={`/sit/${data.open.topicId}`}>Carry on {data.open.name}</Link>
   return next ? <Link className="pill tn-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link> : null
 }
 
-/** Cards made in Blank before cards went through Tidal (fix round M6), still kept here: how many, and a button that
+/** Cards made in Blank before cards went through Tidal, still kept here: how many, and a button that
  * sends them to GetFlashed. Each leaves Blank only once it is there, so a send that stops part-way loses none. What a
  * send said stays after the page reloads its figures (when none are left the count goes, the line stays). */
 function WaitingCards({ count, onSent }: { count: number; onSent: () => void }) {
@@ -250,13 +250,13 @@ function WaitingCards({ count, onSent }: { count: number; onSent: () => void }) 
   )
 }
 
-/** The stars that need him, most urgent first, the first few by name; each opens the sky on that star. */
+/** The stars that need attention, most urgent first, the first few by name; each opens the sky on that star. */
 function NeedList({ stars, subjects, now, phone }: { stars: SkyStar[]; subjects: Subject[]; now: number; phone: boolean }) {
   const needs = needYou(stars)
   if (!needs.length) return <p className="tn-calm">Nothing needs you tonight.</p>
   const code = (s: SkyStar) => subjects.find(x => x.id === s.subjectId)?.code ?? ''
   // How long each has left, always on one line and to the right ("2 days left", "Gone"), so the column reads evenly
-  // (his look, 17 December: "2 days" over "left" beside a one-line "Gone" looked uneven).
+  // ("2 days" over "left" beside a one-line "Gone" looked uneven).
   const left = (s: SkyStar) => (phone && s.star.stage === 'nova' ? 'Supernova' : leftText(s.star))
   return (
     <section className="tn-need" aria-labelledby="tn-need-title">
@@ -268,13 +268,13 @@ function NeedList({ stars, subjects, now, phone }: { stars: SkyStar[]; subjects:
           </li>
         ))}
       </ul>
-      {/* On a phone the chips say how many need him in each constellation. */}
+      {/* On a phone the chips say how many need attention in each constellation. */}
       {needs.length > NAMED && !phone && <Link className="tn-more" to="/sky">{needs.length - NAMED} more in your sky</Link>}
     </section>
   )
 }
 
-/** The four figures, his note 4. Next exam opens the sky on its subject, Still bright the whole sky. */
+/** The four figures. Next exam opens the sky on its subject, Still bright the whole sky. */
 function Figures({ data, now }: { data: HomeData; now: number }) {
   const exam = data.nextExam
   const subject = exam?.subjectId != null ? data.subjects.find(s => s.id === exam.subjectId) : undefined
@@ -292,7 +292,7 @@ function Figures({ data, now }: { data: HomeData; now: number }) {
   )
 }
 
-/** The constellations as chips on a phone's hero: each opens the sky toggled to it, the others shadowed (note 5). The
+/** The constellations as chips on a phone's hero: each opens the sky toggled to it, the others shadowed. The
  * hero's own constellation is marked current, and brought into view when the row scrolls. */
 function Chips({ subjects, stars, current, navRef }: { subjects: Subject[]; stars: SkyStar[]; current: number | null; navRef: Ref<HTMLElement> }) {
   const rowRef = useRef<HTMLUListElement>(null)

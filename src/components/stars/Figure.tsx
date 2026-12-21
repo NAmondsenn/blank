@@ -3,7 +3,7 @@ import { Link } from '../../lib/router'
 import type { FigureText } from '../../lib/tonight'
 import './figure.css'
 
-// One of Tonight's figures, as his note 4 has them: the label ("Next exam"), the big text ("30 days"), a hairline, then
+// One of Tonight's figures, as laid out here: the label ("Next exam"), the big text ("30 days"), a hairline, then
 // a title, a time and the details. Each part sits in a row it shares with the figures beside it (a subgrid of .figs),
 // so all four line up whatever their words; with no time, the details move up into its row. A figure with somewhere to
 // go is a link. With nothing to count yet it says what to do, its big text quiet.

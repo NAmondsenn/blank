@@ -1,4 +1,4 @@
-// Adding a subject in the first step (his look, 17 December): a card the size of the subject cards, which opens a small
+// Adding a subject in the first step: a card the size of the subject cards, which opens a small
 // form in its place. A Tidal account's subject is made in Tidal, so Notes and GetFlashed get it too; a sample's stays in
 // Blank. A name the same as a subject's gives that subject back.
 import { useEffect, useRef, useState } from 'react'

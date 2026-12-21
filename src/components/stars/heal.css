@@ -196,7 +196,7 @@
   .hl-back { width: max-content; margin: 8px auto 0; padding: 0 20px; }
 }
 
-/* A wider screen tall enough for both: the star and the words as one group in the middle (his look, 18 December). */
+/* A wider screen tall enough for both: the star and the words as one group in the middle. */
 @media (min-width: 761px) and (min-height: 601px) {
   .hl[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .hl-art { position: relative; left: auto; top: auto; flex: none; margin-bottom: clamp(16px, 3vh, 36px); transform: none; }

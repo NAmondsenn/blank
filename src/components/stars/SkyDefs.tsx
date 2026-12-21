@@ -1,7 +1,7 @@
 import { sparkle } from '../../lib/sky'
 import './stars.css'
 
-// Every shape and gradient the star marks and the list icons draw with, in look A (his pick, 17 December): flat
+// Every shape and gradient the star marks and the list icons draw with, in look A: flat
 // four-point sparkles, flat discs with hard edges, dashed and dotted rings, and nothing blurred, turbulent or glowing.
 // Mounted once in App, in a hidden SVG (not display: none, which some browsers would draw nothing from); every other SVG
 // on the page points into it by id. The keyframes come with it, from stars.css.

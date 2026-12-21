@@ -160,7 +160,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
     const c = camRef.current
     const sz = sizeRef.current
     if (!c || !sz) return
-    lastFit.current = null // his own move: a panel changing size next doesn't frame again over it
+    lastFit.current = null // the user's own move: a panel changing size next doesn't frame again over it
     const ins = insetRef.current
     const at = { x: ins.left + (sz.w - ins.left - ins.right) / 2, y: ins.top + (sz.h - ins.top - ins.bottom) / 2 }
     const z = clamp(c.z * factor, limitsRef.current.min, limitsRef.current.max)

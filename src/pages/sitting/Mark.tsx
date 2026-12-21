@@ -8,8 +8,8 @@ import { useMedia } from '../../lib/hooks'
 import { LitStar } from './Controls'
 import type { Sitting } from './useSitting'
 
-// Step 4, mark: his attempt beside the points (above them on a phone, folded), each point with a small star in place of
-// a tick box. A tap lights it (got); a whole slide or picture also takes partly, half lit; what he missed stays dim. A
+// Step 4, mark: the user's attempt beside the points (above them on a phone, folded), each point with a small star in place of
+// a tick box. A tap lights it (got); a whole slide or picture also takes partly, half lit; what the user missed stays dim. A
 // shift-click marks the run from the last point marked. Keys: the arrows move between points, Space lights or dims
 // (Shift and Space marks a run), G lights, M dims, P half lights a whole slide.
 
@@ -116,7 +116,7 @@ export function MarkStep({ s }: { s: Sitting }) {
   )
 }
 
-/** His attempt: the words he typed, or the photo of his page. On a phone it sits above the points, folded to a few lines. */
+/** The user's attempt: the words the user typed, or the photo of the user's page. On a phone it sits above the points, folded to a few lines. */
 function Attempt({ s }: { s: Sitting }) {
   const [open, setOpen] = useState(false)
   const [long, setLong] = useState(false)

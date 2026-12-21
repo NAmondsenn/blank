@@ -93,7 +93,7 @@ export function lifeLine(sittings, now, days = 60) {
   return line.sort((a, b) => a.at - b.at) // stable: each jump keeps its before ahead of its after
 }
 
-// Stars that need him, most urgent first: dying (soonest gone first), fresh supernovas (newest first), red giants
+// Stars that need attention, most urgent first: dying (soonest gone first), fresh supernovas (newest first), red giants
 // (soonest first). items: [{ star, ... }]
 export function mostUrgent(items) {
   const rank = { dying: 0, nova: 1, giant: 2 }

@@ -1,5 +1,5 @@
 // Blank's mark in the family's way (Tidal's calendar, Notes' page, GetFlashed's cards): a flat purple square with a white
-// spiral notebook, its points bulleted with stars, two lit and one still dim (his pick B6, 18 December). The purple keeps
+// spiral notebook, its points bulleted with stars, two lit and one still dim. The purple keeps
 // clear of Tidal's blue. public/icon.svg, the favicon, is the same drawing.
 
 const LINE = '#d9ccfb'

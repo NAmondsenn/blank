@@ -1124,7 +1124,7 @@ test('a later start that lands after its sitting has gone hands the timer to no 
   timer.start(a, id)
   assert.equal(await timer.activity(a, id), 'pending')
   tidal.fail = null
-  // He went Back from A to S ("Carry on"). Minutes on, S's next ping starts the timer, and S's star is deleted (from his
+  // The user went Back from A to S ("Carry on"). Minutes on, S's next ping starts the timer, and S's star is deleted (from the user's
   // other device) while that call is out.
   clock.at += 5 * MINUTE
   const held = nextStart({ hold: true })
@@ -1293,8 +1293,8 @@ test("left by Back, then another star of the subject: the timer Blank started is
 })
 
 /**
- * Star A's sitting starts the timer, and he leaves it by Back (its last activity is the ping as the page hides). At once
- * he opens star B of the same subject, whose sitting carries the timer on, and is at it for half a minute. A stays open.
+ * Star A's sitting starts the timer, and the user leaves it by Back (its last activity is the ping as the page hides). At once
+ * the user opens star B of the same subject, whose sitting carries the timer on, and is at it for half a minute. A stays open.
  */
 async function backThenAnother(t) {
   const rig = await sitting(t)
@@ -1544,7 +1544,7 @@ test('a sitting left by Back and opened again ("Carry on") after the timer was s
 test("one sitting on two pages: the phone's page leaves, and the PC page's ping sends no start: another app's timer started meanwhile runs on", async t => {
   const { tidal, user, clock, timer, id, open, actions, heard, owns } = await leaves(t)
   const other = tidal.addSubject(user.id, { name: 'CSC2031 Security' })
-  // A starts the timer on the PC's page. On the phone he carries A on, then goes Back.
+  // A starts the timer on the PC's page. On the phone the user carries A on, then goes Back.
   const a = open()
   timer.start(a, id)
   assert.equal(await heard(a, { opened: true }), 'counting', "the PC's page")
@@ -1552,7 +1552,7 @@ test("one sitting on two pages: the phone's page leaves, and the PC page's ping 
   assert.equal(await heard(a, { opened: true }), 'counting', "the phone's page, carrying A on")
   clock.at += 30_000
   await heard(a, { leaving: true })
-  // He starts Notes' timer on another subject; the PC's page, still on the read step, pings a minute on.
+  // The user starts Notes' timer on another subject; the PC's page, still on the read step, pings a minute on.
   tidal.startTimer(user.id, other.id, { source: 'notes' })
   clock.at += MINUTE
   assert.equal(await heard(a), 'off', "Notes' timer runs")
@@ -1585,7 +1585,7 @@ test("after a leave only the page that opens the sitting again settles it again:
   assert.equal(await heard(a), 'off')
   assert.equal(running(), false)
   assert.deepEqual(actions(), ['start', 'stop'])
-  // He leaves A on the PC as well, and later opens it again on the phone ("Carry on"): that page's first ping settles it
+  // The user leaves A on the PC as well, and later opens it again on the phone ("Carry on"): that page's first ping settles it
   // again, and it counts again.
   clock.at += 10_000
   await heard(a, { leaving: true })
@@ -1604,7 +1604,7 @@ test("an idle-paused Blank timer woken by another app's activity: Done stops it 
   const a = open()
   timer.start(a, id)
   assert.equal(await timer.activity(a, id), 'counting')
-  // The phone asleep, nothing sent: Tidal pauses Blank's timer after its 10 minutes. He opens Notes, which carries it on.
+  // The phone asleep, nothing sent: Tidal pauses Blank's timer after its 10 minutes. The user opens Notes, which carries it on.
   clock.at += 11 * MINUTE
   assert.deepEqual([now().paused, now().idle], [true, true])
   tidal.activity(user.id)
@@ -1612,7 +1612,7 @@ test("an idle-paused Blank timer woken by another app's activity: Done stops it 
   finish(a)
   assert.equal(await timer.end(a, id, true), 'counted')
   assert.equal(now().active, false, "still Blank's own: stopped")
-  // Again, but once woken he starts Notes' own timer: no longer Blank's, so it is left running.
+  // Again, but once woken the user starts Notes' own timer: no longer Blank's, so it is left running.
   const b = open()
   timer.start(b, id)
   assert.equal(await timer.activity(b, id), 'counting')

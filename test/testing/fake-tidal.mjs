@@ -1,7 +1,7 @@
 // A fake Tidal for tests: the server-to-server side of section 13.3 of the accounts design as Tidal answers Blank,
 // with status codes and bodies copied from the real Tidal's internal(), swapCode and checkGrant, plus Blank's two
-// routes from the Tidal plan (GET /internal/study/blank, the timer with app=blank) and its subject route of 17 December
-// (POST /internal/subjects/blank, ruling T8). Test code only; it never ships.
+// routes from the Tidal plan (GET /internal/study/blank, the timer with app=blank) and its subject route
+// (POST /internal/subjects/blank). Test code only; it never ships.
 // It knows the three apps' keys, as the real Tidal does: a key it doesn't know is 401 "Wrong key.", and another app's key
 // on Blank's routes is the 403 "Not for this app." the real one gives. Codes and grants are Blank's, so another app's key
 // finds neither (invalid_code, unknown_grant).
@@ -14,7 +14,7 @@
 // (10 minutes unless a test sets another), answering paused and idle, and the next activity from any app carries it on.
 // The real server pauses every 20 seconds; the fake pauses whenever the account's data is next looked at, on its clock.
 //
-// The relay routes of the notes and cards design (18 December), for Blank only: GET /internal/notes/list and
+// The relay routes for Blank only: GET /internal/notes/list and
 // /internal/notes/item?id= answer from the account's notes in Notes (notesOf, with Tidal's subject id for each), and POST
 // /internal/cards adds to the deck linked to the subject (linkDeck), 409 no_deck without one. `notesState` and
 // `flashcardsState` make Notes or GetFlashed 'unlinked' (503) or 'down' (502), as the real Tidal answers then.

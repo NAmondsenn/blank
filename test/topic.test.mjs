@@ -225,7 +225,7 @@ test("a PDF's failures read as sentences, never pdf.js's or the browser's own wo
 })
 
 test("a new star stops at the server's 2,000 points with a plain line, and never sends more", () => {
-  // Server M3: the page holds Continue (and Add the star) back past the cap, so the server's sentence is never needed.
+  // The page holds Continue (and Add the star) back past the cap, so the server's sentence is never needed.
   assert.equal(POINTS_MAX, 2000)
   assert.equal(tooManyPoints(1), '')
   assert.equal(tooManyPoints(2000), '')

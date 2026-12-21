@@ -173,7 +173,7 @@ export function endText(rounds: number): string {
 
 /** The page tells the server someone is at the sitting at most once a minute. */
 export const PING_EVERY_MS = 60_000
-/** How long the read step or paper writing vouches for him with nothing touched (ruling R26): every activity moves
+/** How long the read step or paper writing vouches for the user with nothing touched: every activity moves
  * Tidal's own check of a long session on, so a page left open must go quiet in the end. */
 export const PRESENT_MS = 3 * 60 * 60_000
 
@@ -181,14 +181,14 @@ export const PRESENT_MS = 3 * 60 * 60_000
  * the read step or paper writing came on screen (null when neither is). */
 export type PingState = { now: number; lastPing: number; lastInput: number; steadySince: number | null }
 
-/** Whether the read step or paper writing still counts him as there: for 3 hours after the step began or the last
+/** Whether the read step or paper writing still counts the user as there: for 3 hours after the step began or the last
  * touch, whichever is later. */
 export function presentOnStep({ now, lastInput, steadySince }: PingState): boolean {
   return steadySince != null && now - Math.max(steadySince, lastInput) <= PRESENT_MS
 }
 
 /** Whether the page owes the server an activity: someone did something since the last, or the read step or paper
- * writing still counts him as there. Sent at once as the page is hidden (ruling R25). */
+ * writing still counts the user as there. Sent at once as the page is hidden. */
 export function owesPing(state: PingState): boolean {
   return state.lastInput > state.lastPing || presentOnStep(state)
 }
@@ -327,14 +327,14 @@ export function stripPlan(box: { x: number; y: number; w: number; h: number }, s
   }))
 }
 
-// ---------- arriving (ruling R39) ----------
+// ---------- arriving ----------
 
 /**
- * How a sitting's page opens, from whether the topic has a sitting open and whether he came by one of the app's own links
- * or buttons (`inApp`). An open sitting is carried on either way, but says it was opened only when he came that way, so
- * only then does it settle again with Tidal after a leave (R38). With none open, only that way starts one: any other (a
+ * How a sitting's page opens, from whether the topic has a sitting open and whether the user came by one of the app's own links
+ * or buttons (`inApp`). An open sitting is carried on either way, but says it was opened only when the user came that way, so
+ * only then does it settle again with Tidal after a leave. With none open, only that way starts one: any other (a
  * reload, a restored tab, a typed or bookmarked address, Back or Forward, the full load of "Sign in again") goes to the
- * topic page instead, whose button starts one. So nothing starts Tidal's timer that he didn't.
+ * topic page instead, whose button starts one. So nothing starts Tidal's timer that the user didn't.
  */
 export function sittingArrival(open: boolean, inApp: boolean): { go: 'carry on' | 'start' | 'topic page'; opened: boolean } {
   if (open) return { go: 'carry on', opened: inApp }
@@ -358,7 +358,7 @@ export function sittingKeys(account: string, id: number, keys: readonly string[]
 export const blankKeys = (keys: readonly string[]) => keys.filter(k => k.startsWith('blank:'))
 
 /** The round under way, as the page keeps it in the browser so a reload carries on where it was (and never shows the
- * material again in the middle of a blank), with the name of the photo of his page if he sent one. */
+ * material again in the middle of a blank), with the name of the photo of the user's page if the user sent one. */
 export type RoundInProgress = { kind: RoundKind; ids: string[]; mode: Mode; phase: 'read' | 'write' | 'mark'; marks: Record<string, Mark>; photo: string | null }
 
 const KINDS = new Set(['full', 'hints', 'missed'])

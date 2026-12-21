@@ -15,8 +15,7 @@ import './sky.css'
 
 // The whole sky (stars-sky): every topic a star, a constellation for each subject, the deep night behind them. The address
 // holds what is shown (?subject= brings one constellation forward, ?star= picks a star), so Tonight's lists can open the
-// sky on either. Bringing a constellation forward quietens the others to half strength where they are (his note 3, rulings
-// R20 and R20b; his look): from 1100 px wide the camera stays; narrower, it frames the constellation but stays far enough out for its
+// sky on either. Bringing a constellation forward quietens the others to half strength where they are: from 1100 px wide the camera stays; narrower, it frames the constellation but stays far enough out for its
 // neighbours to show. Beside the map a card says what the picked star, the constellation or the whole sky needs; on a
 // phone the card is a sheet over the bottom of the map.
 
@@ -248,7 +247,7 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
       <p className="sr-only" role="status">{announce}</p>
 
       {hasStars && (!phone || keyOpen) && (
-        // What each star means in plain words, and what to do about it (his look, 17 December: the names alone said
+        // What each star means in plain words, and what to do about it (the names alone said
         // nothing), in a star's life order.
         <div className="sky-key" ref={keyRef}>
           <ul aria-label="Key: what each star means">
@@ -267,7 +266,7 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
       {data && !hasStars && (
         <div className="sky-empty">
           <h2>Nothing in your sky yet</h2>
-          {/* A topic needs a subject (ruling R17): with none yet, the way on is Tidal. */}
+          {/* A topic needs a subject: with none yet, the way on is Tidal. */}
           <p>{subjects.length ? SKY_INTRO : NO_SUBJECTS}</p>
           {subjects.length > 0 && <Link className="pill" to="/new">Add your first topic</Link>}
           {!subjects.length && tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}

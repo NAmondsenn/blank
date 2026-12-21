@@ -63,7 +63,7 @@ test('names as a sentence lists them, and past the most it names, how many more'
   assert.equal(listText(['A', 'B', 'C', 'D']), 'A, B, C and 1 more')
 })
 
-// ---------- the four figures (his note 4: label, big text, then title, time and details) ----------
+// ---------- the four figures (label, big text, then title, time and details) ----------
 
 const EXAM = {
   id: 1, subjectId: 1, kind: 'exam', name: 'CSC2032 written exam', at: new Date(2027, 0, 14, 9, 30).getTime(),

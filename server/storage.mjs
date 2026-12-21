@@ -1,9 +1,8 @@
-// Uploaded files: room for them, and removing the ones nothing uses any more. After the accounts design's rules for Notes
-// (6.2) and GetFlashed (6.3). Each account may keep up to its limit in files (BLANK_FILES_LIMIT_BYTES, 1 GB; a sample
+// Uploaded files: room for them, and removing the ones nothing uses any more. Following the rules Notes and GetFlashed use. Each account may keep up to its limit in files (BLANK_FILES_LIMIT_BYTES, 1 GB; a sample
 // account BLANK_SAMPLE_FILES_LIMIT_BYTES, 25 MB; the admin no limit), and its uploads still arriving count too, so two at
 // once can't both slip under it. Nobody but the admin adds a file that would leave the disk the files go to with less
 // than BLANK_MIN_FREE_BYTES free (1 GB), counting everyone's uploads still arriving, so the database and everything else
-// on that disk keep their room. Rows are bounded too (ruling R30): at that minimum nobody but the admin saves any change,
+// on that disk keep their room. Rows are bounded too: at that minimum nobody but the admin saves any change,
 // and a sample's rows count against its 25 MB with its files, since anyone with the preview's link can make one: what is
 // written into them, and ROW_BYTES for each row of any kind, sittings included.
 import { readdirSync, statSync, statfsSync, unlinkSync } from 'node:fs'
@@ -133,7 +132,7 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
     /**
      * Before any change to rows, by the admin (`admin`) or anyone else (a visitor too, as when a sample is made): the
      * words to refuse it with (507) while the disk the files go to has no more than its minimum free, or null. Never
-     * the admin's (ruling R9).
+     * the admin's.
      */
     roomForChanges(admin) {
       if (admin) return null
@@ -153,7 +152,7 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
     },
 
     /**
-     * The hourly sweep (M5 of the final review): removes every upload a day old or more that no row of its account names
+     * The hourly sweep: removes every upload a day old or more that no row of its account names
      * (a photo taken again, a PDF whose source was never saved, a file a source no longer names) and every .part a day
      * old (an upload a crash cut short). A day gives anything still in use the time to be named. Anything else in the
      * folder is left. Returns how many went.

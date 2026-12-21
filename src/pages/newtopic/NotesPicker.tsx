@@ -1,5 +1,5 @@
-// A topic from a note in Notes (the notes and cards design, 18 December): his notes in Notes, the subject's first (those
-// in a notebook Tidal links to it) and then the rest under "Other notes", then the sections of the one he chooses, as for
+// A topic from a note in Notes: the user's notes in Notes, the subject's first (those
+// in a notebook Tidal links to it) and then the rest under "Other notes", then the sections of the one the user chooses, as for
 // any note. Continuing keeps a copy of the note in the subject (the server reads it from Notes through Tidal), and the
 // topic is made from that copy. A link from Notes' "Test me on this" opens here with its note chosen and its heading
 // picked (`linked`).

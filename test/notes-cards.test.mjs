@@ -1,4 +1,4 @@
-// Notes and cards through Tidal (the notes and cards design, 18 December), on the real server as a child process with the
+// Notes and cards through Tidal, on the real server as a child process with the
 // fake Tidal: a Tidal account's notes from Notes (the list, one note, a copy kept as a note source and refreshed), notes
 // that hold pictures, and missed points sent to GetFlashed as cards. The sample account never asks Tidal: it has no notes
 // from Notes and keeps its cards here, as before.

@@ -110,7 +110,7 @@
   .app-tabs a:focus-visible { outline-offset: -4px; border-radius: 12px; }
 }
 
-/* A big screen: the frame as wide as the pages inside it, so nothing floats small in the middle (his look, 19 December). */
+/* A big screen: the frame as wide as the pages inside it, so nothing floats small in the middle. */
 @media (min-width: 1700px) {
   .app-head { max-width: min(1960px, 90vw); }
   .app-brand { font-size: 26px; }

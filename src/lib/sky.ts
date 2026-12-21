@@ -366,7 +366,7 @@ export type CameraMode = 'fit-all' | 'fit-focus' | 'fixed'
 
 /** Where a map's camera goes. fixed: the whole plane. fit-all: every star, whatever is in focus, so bringing a
  * constellation forward dims the others where they are. fit-focus: the focused stars, no closer than focusZoom times
- * the whole sky's zoom, so the constellations round it stay in view (ruling R20), and showing sky rather than the empty
+ * the whole sky's zoom, so the constellations round it stay in view, and showing sky rather than the empty
  * space past its edge; without focus stars, every star. */
 export function cameraTarget(mode: CameraMode, all: readonly Point[], focus: readonly Point[], view: Size, inset?: Inset,
   opts: { margin?: number; maxZ?: number; focusZoom?: number } = {}): Camera {
@@ -466,7 +466,7 @@ const VERB: Record<Stage, string> = {
 /** A star's life in order, from not lit to remnant: the order the key and the front page's numbers list the stages. */
 export const LIFE_ORDER: Stage[] = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
 
-// What each stage means in plain words, and what to do about it (his look, 17 December: the names alone said nothing).
+// What each stage means in plain words, and what to do about it (the names alone said nothing).
 // True to the star model (server/stars.mjs): not lit has no full round yet; a star shines while its life is at least
 // three quarters, cools to a half, swells to a red giant to a quarter and dies below it; at none it goes supernova,
 // and two days later it is a remnant, fading. Testing it in a full round lights, heals or reignites it.
@@ -486,7 +486,7 @@ export const stageToDo = (stage: Stage) => TO_DO[stage]
 
 /** What the sky is, as the pages say it where there is room. */
 export const SKY_INTRO = 'Every topic is a star. Test it and it shines. Leave it and it cools, swells and goes supernova.'
-/** Where constellations come from, for an account with no subjects yet (a topic needs one, ruling R17). */
+/** Where constellations come from, for an account with no subjects yet (a topic needs one). */
 export const NO_SUBJECTS = 'Add a subject in Tidal and it becomes a constellation here.'
 
 export const stageLabel = (stage: Stage) => STAGE_NAME[stage]
@@ -628,7 +628,7 @@ export function countsText(c: SkyCounts): string {
 const URGENT: Partial<Record<Stage, number>> = { dying: 0, nova: 1, giant: 2 }
 const soonest = (s: StarState) => (s.stage === 'nova' ? -(s.novaAt ?? 0) : s.life * (s.lifeDays ?? 0))
 
-/** The stars that need him, most urgent first: dying (soonest gone first), supernovas (newest first), red giants
+/** The stars that need attention, most urgent first: dying (soonest gone first), supernovas (newest first), red giants
  * (soonest gone first). The server's mostUrgent in stars.mjs, for the page. */
 export function needYou<T extends { star: StarState }>(stars: readonly T[]): T[] {
   return stars
@@ -636,7 +636,7 @@ export function needYou<T extends { star: StarState }>(stars: readonly T[]): T[]
     .sort((a, b) => (URGENT[a.star.stage] ?? 0) - (URGENT[b.star.stage] ?? 0) || soonest(a.star) - soonest(b.star))
 }
 
-/** The star to do next: the one that needs him most; else a lost one (the newest supernova); else the bright one that
+/** The star to do next: the one that needs attention most; else a lost one (the newest supernova); else the bright one that
  * fades first; else the first not lit. */
 export function nextStar<T extends { id: number; star: StarState }>(stars: readonly T[]): T | null {
   const urgent = needYou(stars)[0]

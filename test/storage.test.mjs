@@ -280,7 +280,7 @@ test('the upload route keeps to the limits: refused with the reason, and nothing
   assert.equal((await upload(blank, user, 5, 'photo')).status, 201)
   assert.equal(files().length, 2)
 
-  // A sample's rows count against its limit with its files (ruling R30): its seeded sky alone is more than 10 bytes.
+  // A sample's rows count against its limit with its files: its seeded sky alone is more than 10 bytes.
   const sample = await sampleSignIn(blank)
   assert.deepEqual((await upload(blank, sample, 5)).json, { error: SAMPLE_FULL('10 bytes') })
 
@@ -357,7 +357,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
   assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 topics: D-Day and Stalingrad. Delete those topics first to remove the note.' })
 })
 
-/* ---------- Room for rows (ruling R30) ---------- */
+/* ---------- Room for rows ---------- */
 
 /** Rows put straight into the server's database, `n` times, for a test that needs an account near a cap. */
 function fill(db, n, sql, ...args) {

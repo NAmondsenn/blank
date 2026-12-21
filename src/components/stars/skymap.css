@@ -43,7 +43,7 @@
 .sm-svg { display: block; overflow: visible; }
 
 /* The other constellations while one is in focus: still there and visible, only quieter: their stars and their lines
-   at about a third of their strength, in their own colours (his looks, 17 December: near black was far too dark, then
+   at about a third of their strength, in their own colours (near black was far too dark, then
    half strength a tiny bit too bright). No filter, and the dim is at once (pages I1): a fade would draw every dimmed
    constellation again each frame while the camera eases. */
 .sm-dim { opacity: 0.36; }

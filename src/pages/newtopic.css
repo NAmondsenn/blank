@@ -56,7 +56,7 @@
 
 /* ---------- the subject and the kind ----------
    Cards of one height in every row, each laid out the same way from the top: the dot (or the icon) on the first line
-   beside the code (or the title), the rest under it, wrapping inside the card (his look, 17 December). */
+   beside the code (or the title), the rest under it, wrapping inside the card. */
 
 .nt-subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: 1fr; gap: 10px; }
 .nt-subject {
@@ -375,8 +375,7 @@ textarea.nt-field { resize: vertical; }
   .nt-go .pill { flex: 1 1 auto; }
 }
 
-/* A big screen: the same page a size larger and a little wider, so it doesn't sit small in the middle (his look,
-   19 December). zoom scales the type, the cards and the gaps together. */
+/* A big screen: the same page a size larger and a little wider, so it doesn't sit small in the middle. zoom scales the type, the cards and the gaps together. */
 @media (min-width: 1700px) {
   .nt { max-width: 1160px; zoom: 1.15; }
 }

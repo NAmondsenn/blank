@@ -1,4 +1,4 @@
-// Tonight's words: the four figures (his note 4: a label, the big text, then a title, a time and the details), how
+// Tonight's words: the four figures (a label, the big text, then a title, a time and the details), how
 // time and days are said, the order a constellation's list goes in and what its rows say, and the supernova moment's
 // sentence. Pure, so test/tonight.test.mjs runs this file in Node with type stripping (only erasable syntax here, and
 // the import keeps its .ts so Node can follow it).
@@ -77,7 +77,7 @@ const ends = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
 
 /** The next exam: how far off, then its name, when it is, and where with its notes ("Add them in Tidal" with none). */
 export function examFigure(exam: HomeData['nextExam']): FigureText {
-  const label = 'Next exam:' // with the colon, as his note 4 has it (pages M8)
+  const label = 'Next exam:' // with the colon
   if (!exam) return { label, value: 'None yet', title: 'No exams in Tidal yet', time: '', detail: 'Add them in Tidal and they show here.', empty: true }
   const place = exam.location.trim()
   const notes = exam.notes.trim()
@@ -101,8 +101,8 @@ function goesText(daysLeft: number): string {
 /** How the sky stands: bright of all, how many in trouble, dying and lost, and the star that goes first. `dying` is how
  * many are dying (the payload counts them in with the red giants as in trouble). Nothing bright is said in words. The
  * worst news leads (in trouble, else lost) and nothing is said about what there is none of: one lost topic reads
- * "None", "1 star lost", not "None of 1", "None in trouble", "None dying, 1 lost" (his note, 19 Dec). With no subjects
- * there is nothing to make a topic in yet (ruling R17), so an empty sky points to Tidal. */
+ * "None", "1 star lost", not "None of 1", "None in trouble", "None dying, 1 lost". With no subjects
+ * there is nothing to make a topic in yet, so an empty sky points to Tidal. */
 export function brightFigure(bright: HomeData['bright'], dying: number, hasSubjects = true): FigureText {
   const label = 'Still bright'
   const { total, trouble, lost, notLit, first } = bright
@@ -133,7 +133,7 @@ export function brightFigure(bright: HomeData['bright'], dying: number, hasSubje
 
 const IN_TIDAL: Record<NonNullable<HomeData['week']['inTidal']>, string> = { all: 'Counted in Tidal', some: 'Partly counted in Tidal', none: 'Not counted in Tidal' }
 
-/** This week's revising: the time, whether Tidal counted it (ruling R22), the sittings across subjects, and the longest
+/** This week's revising: the time, whether Tidal counted it, the sittings across subjects, and the longest
  * sitting. A sample is never linked to Tidal (inTidal null), so its figure says nothing about Tidal: the sittings move up
  * into the title and the longest into the time. */
 export function weekFigure(week: HomeData['week'], now: number): FigureText {
@@ -181,7 +181,7 @@ const timeLeft = (s: StarState) => s.life * (s.lifeDays ?? 0)
 
 /** A constellation's stars in the order its list shows them: dying (soonest gone first), supernovas, red giants, remnants
  * (the newest supernova first), cooling, shining (fading first), then the ones not lit (the first made first). The
- * first three are the stars that need him, in needYou's order. */
+ * first three are the stars that need attention, in needYou's order. */
 export function listOrder<T extends { id: number; star: StarState }>(stars: readonly T[]): T[] {
   return [...stars].sort((a, b) => {
     const rank = LIST_RANK[a.star.stage] - LIST_RANK[b.star.stage]

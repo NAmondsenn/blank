@@ -3,9 +3,9 @@
    (the faint stars) stays put while the page scrolls over it. */
 
 .fp { position: relative; z-index: 1; display: flex; flex-direction: column; max-width: 1280px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 0 44px 56px; }
-/* The hero and its numbers sit together in the middle of the screen under the header (his look, 18 December). */
+/* The hero and its numbers sit together in the middle of the screen under the header. */
 .fp-numbers { margin-bottom: auto; }
-/* A little above the middle: more room under it than over it (his look, 18 December). */
+/* A little above the middle: more room under it than over it. */
 @media (min-width: 761px) and (min-height: 800px) { .fp { padding-bottom: max(56px, 12vh); } }
 .fp-night { position: fixed; inset: 0; z-index: -1; opacity: 0.6; pointer-events: none; }
 /* The app's header, without its own side padding: the page has it. */
@@ -26,7 +26,7 @@
 
 /* ---------- the hero: one grid of two columns, the title and the card on the left, the sky's window on the right ----------
    The window is as tall as the left column (at least 460 px), so its top lines up with the title's and its bottom with the
-   card's; the numbers below sit on the same two columns, so every edge lines up (his look, 17 December). */
+   card's; the numbers below sit on the same two columns, so every edge lines up. */
 
 .fp-hero {
   display: grid;
@@ -135,8 +135,7 @@
 .fp-week dt { font-size: 15px; color: var(--dim); }
 .fp-week dd { margin: 0; font-size: 26px; line-height: 1.1; font-weight: 400; letter-spacing: -0.02em; white-space: nowrap; }
 
-/* ---------- a big screen: the same page larger, so it fills the screen rather than floating small in it (his look, 18
-   December) ---------- */
+/* ---------- a big screen: the same page larger, so it fills the screen rather than floating small in it ---------- */
 
 @media (min-width: 1700px) and (min-height: 1000px) {
   .fp { max-width: 1640px; }

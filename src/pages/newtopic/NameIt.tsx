@@ -32,7 +32,7 @@ export function NameIt({ subject, draft, onDraft }: { subject: Subject; draft: D
       const t = await api.post<TopicFull>('/api/topics', {
         subjectId: subject.id, sourceId: draft.sourceId, name: draft.name.trim(), selection: draft.selection, points: draft.points,
       })
-      navigate(`/sky?subject=${t.subjectId}&star=${t.id}`, true) // replaced, so Back never lands on an empty form (pages M3)
+      navigate(`/sky?subject=${t.subjectId}&star=${t.id}`, true) // replaced, so Back never lands on an empty form
     } catch (e) {
       setError(errorText(e))
       setBusy(false)

@@ -15,7 +15,7 @@ import { PointTidy } from '../components/PointTidy'
 import './topic.css'
 
 // A star's own page: the star large in its stage, its name, constellation and countdown, and the one thing to do (or
-// "Carry on" a sitting still open, ruling R23); its life over the last 60 days; its sittings; the points it misses most;
+// "Carry on" a sitting still open); its life over the last 60 days; its sittings; the points it misses most;
 // its points, which can be tidied; renaming it and deleting it.
 
 const SHOWN_SITTINGS = 8
@@ -247,7 +247,7 @@ function LifePanel({ data }: { data: TopicData }) {
 
 // ---------- sittings ----------
 
-/** The sittings, newest first: the open one under way (ruling R23), then each with its day, first and best full round,
+/** The sittings, newest first: the open one under way, then each with its day, first and best full round,
  * rounds and time. */
 function Sittings({ sittings, open, verb }: { sittings: Sitting[]; open: TopicData['open']; verb: string }) {
   const [all, setAll] = useState(false)

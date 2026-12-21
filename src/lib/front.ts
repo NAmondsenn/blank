@@ -15,7 +15,7 @@ const BUSY = 'Too many sign-in attempts. Try again in a few minutes.'
 const UNREACHABLE = "Tidal can't be reached right now."
 
 /** What the address says about a sign-in that came back (?signin=failed, with reason=busy when one address started too
- * many, or ?signin=unreachable), as a sentence; null for anything else. A declined account is never named (ruling R10). */
+ * many, or ?signin=unreachable), as a sentence; null for anything else. A declined account is never named. */
 export function signinMessage(search: string): string | null {
   const q = new URLSearchParams(search)
   const signin = q.get('signin')

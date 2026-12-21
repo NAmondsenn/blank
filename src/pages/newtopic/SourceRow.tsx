@@ -5,7 +5,7 @@ import { useAskFirst } from '../../lib/hooks'
 import type { SourceListItem } from '../../lib/types'
 
 /** A PDF or a note in the subject's list: open it, or remove it after asking. The server refuses one a topic is made
- * from, saying how many (ruling R16); its sentence takes the question's place and "Close" the keyboard's focus.
+ * from, saying how many; its sentence takes the question's place and "Close" the keyboard's focus.
  * `actions` are more buttons beside Remove (a note's Edit or Refresh), `after` a line under the row (what one said). */
 export function SourceRow({ item, icon, detail, goes, onOpen, onRemoved, actions, after }: {
   item: SourceListItem; icon: ReactNode; detail: string; goes: string; onOpen: () => void; onRemoved: () => void

@@ -159,7 +159,7 @@ const COUNTED = { pdf: 'slides', template: 'prompts', note: 'blocks' }
 const itemsIn = (kind, content) => (Array.isArray(content[COUNTED[kind]]) ? content[COUNTED[kind]].length : 0)
 
 /** A source as the pages read it; `full` with its content. Without, its count is the kept one (item_count), so a list
- * never parses every source (ruling R30): its row needs no content then. */
+ * never parses every source: its row needs no content then. */
 function sourceOut(s, full = true) {
   const content = full ? JSON.parse(s.content) : null
   const meta = { [COUNTED[s.kind] ?? 'blocks']: full ? itemsIn(s.kind, content) : s.item_count ?? 0 }
@@ -170,11 +170,11 @@ function sourceOut(s, full = true) {
   }
 }
 
-// What an account may keep (ruling R30), a sample less; the admin has no caps. Each refusal says how to make room.
+// What an account may keep, a sample less; the admin has no caps. Each refusal says how to make room.
 const fmt = n => n.toLocaleString('en-GB')
 const capFor = (account, user, sample) => (account.admin ? Infinity : account.sample ? sample : user)
 const ROUNDS_MAX = 200
-// A sample's sittings and rounds, by count (ruling R35); other accounts have no cap on either.
+// A sample's sittings and rounds, by count; other accounts have no cap on either.
 const SAMPLE_SITTINGS = 1000
 const SAMPLE_ROUNDS = 5000
 const POINTS_MAX = 2000
@@ -297,7 +297,7 @@ route('GET', '/api/home', async (req, res, { account }) => {
   const topics = accountTopics(db, account.id, at)
   const stars = topics.map(skyStar)
   const { week, healed } = weekFigures(topics, at)
-  // A sample account is never linked to Tidal, so its week says nothing about Tidal (null; his look, 17 December).
+  // A sample account is never linked to Tidal, so its week says nothing about Tidal (null).
   if (account.sample) week.inTidal = null
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
@@ -306,7 +306,7 @@ route('GET', '/api/home', async (req, res, { account }) => {
   })
 })
 
-// A subject added in New topic (his look, 17 December): its name with its spaces gathered, at most SUBJECT_NAME
+// A subject added in New topic: its name with its spaces gathered, at most SUBJECT_NAME
 // characters. A Tidal account's is made in Tidal and kept here at once (tidal-sync.mjs); a sample's is made here only
 // (seed.mjs). A name the same as a subject's gives that subject back. Answers { subject } as the pages read subjects.
 const SUBJECT_NAME = 80
@@ -334,9 +334,9 @@ route('GET', '/api/sources', async (req, res, { account }) => {
 
 route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 200, sourceOut(own('sources', params.id, account.id))))
 
-// A note's lines (ruling R30, his look of 17 December: he writes notes in Blank): at most NOTE_LINES, each a heading, a
+// A note's lines (the user writes notes in Blank): at most NOTE_LINES, each a heading, a
 // paragraph or a point of at most NOTE_LINE characters, kept with only its words, level or depth and key fact mark. A note
-// copied from Notes may hold pictures too (the notes and cards design, 18 December): at most NOTE_PICTURES, each a PNG,
+// copied from Notes may hold pictures too: at most NOTE_PICTURES, each a PNG,
 // JPEG, GIF or WebP sent as a data: address (never an address elsewhere), with a caption of at most PICTURE_CAPTION
 // characters. A picture is kept as one of the account's files, named by its bytes (keepPictures), and the note keeps the
 // file's address (/api/files/<name>), as do points made from it: so no picture's bytes travel with a note's or a topic's
@@ -591,8 +591,7 @@ route('DELETE', '/api/sources/:id', (req, res, { account, params }) => {
 })
 
 // ---------- notes from Notes, through Tidal ----------
-// Blank never asks Notes or GetFlashed itself: it asks Tidal, and Tidal asks the app (the notes and cards design, 18
-// December). A sample account is never linked to Tidal, so it has none of this; a Tidal account's grant is sent with each
+// Blank never asks Notes or GetFlashed itself: it asks Tidal, and Tidal asks the app. A sample account is never linked to Tidal, so it has none of this; a Tidal account's grant is sent with each
 // call. What Tidal sends is checked like anything a browser sends. Only Tidal saying the grant has ended signs anyone out.
 
 const NOTES_SAMPLE = 'Sign in with Tidal to use your notes from Notes.'
@@ -868,7 +867,7 @@ async function sendFile(req, res, file, headers) {
 // How a reply ends when the reader has gone: nothing to log.
 const GONE_AWAY = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'EPIPE'])
 
-// A photo of his page, or a note's picture, is never kept by the browser, so another account on a shared device can't be
+// A photo of the user's page, or a note's picture, is never kept by the browser, so another account on a shared device can't be
 // shown it from the cache (as Notes serves pictures). A PDF keeps its year: its name never names another file.
 const FILE_TYPES = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp' }
 route('GET', '/api/files/:name', async (req, res, { account, params }) => {
@@ -1017,13 +1016,12 @@ route('POST', '/api/sittings', async (req, res, { account }) => {
 })
 
 // The page says someone is at the sitting: once at its start, then at most once a minute while someone is there (and
-// as the page is hidden, rulings R25 and R26). Each keeps the page's clock (`seconds`) and its go until `target` (0 for
+// as the page is hidden). Each keeps the page's clock (`seconds`) and its go until `target` (0 for
 // none) when sent, so a sitting opened again carries on from them (sittings.mjs); a finished sitting keeps what it had.
 // Either may be left out; a bad one is a 400 and nothing changes. Tidal hears of it at most once a minute. `leaving:
-// true` says the page is left inside the app (Back, a link, any other page; never as it is hidden or closed, ruling
-// R37): kept with the clock as the sitting's leave, Tidal is asked nothing, and the sitting is not in use for Tidal's
+// true` says the page is left inside the app (Back, a link, any other page; never as it is hidden or closed): kept with the clock as the sitting's leave, Tidal is asked nothing, and the sitting is not in use for Tidal's
 // timer until it is heard from again. `opened: true` says the page has just opened the sitting, as its pings do until
-// one is answered: after a leave, that one settles it again as a new start would (R38), while another page's ping only
+// one is answered: after a leave, that one settles it again as a new start would, while another page's ping only
 // clears the leave. Each of the two is true or false; anything else is a 400.
 // Always { ok: true, tidal } with how the sitting stands in Tidal now: 'pending', 'counting' or 'off'.
 route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }) => {
@@ -1086,7 +1084,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   send(res, 201, { n, got, total })
 })
 
-// Finishing a sitting says what it did to the star (before and after, healed, first light), which star needs him next,
+// Finishing a sitting says what it did to the star (before and after, healed, first light), which star needs attention next,
 // and whether its time counted in Tidal ('counted' or 'off', from what Tidal said last). The first finish stands: it is
 // saved before anything else, and the answer never waits for Tidal. Behind it, Tidal's timer is stopped if it is still
 // Blank's own timer on the star's subject and this sitting has it (tidal-sync.mjs, the guarded stop). Finishing again (a
@@ -1105,7 +1103,7 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
   const h = topicHistory(db, account.id, s.topic_id)
   const score = h.scores[h.sittings.findIndex(x => x.id === s.id)] // read at the stored end, so a repeat finish matches the first
   const { before, after, healed, firstLight } = sittingEffect(h.scores, score)
-  // A star that goes supernova at its own sitting's end was seen to by him then: Tonight doesn't play the moment for it.
+  // A star that goes supernova at its own sitting's end was seen to by the user then: Tonight doesn't play the moment for it.
   if (first && after.stage === 'nova') {
     db.run('update topics set nova_seen_at = max(coalesce(nova_seen_at, 0), ?) where id = ? and account_id = ?', after.novaAt, s.topic_id, account.id)
   }
@@ -1271,7 +1269,7 @@ const SECURITY = {
   'X-Frame-Options': 'DENY',
 }
 // Over HTTPS, the browser is told to come back only over HTTPS for a year, so no request of its ever reaches Blank in
-// the clear, where the cookies' __Host- names (ruling R12) can't be used.
+// the clear, where the cookies' __Host- names can't be used.
 const HSTS = 'max-age=31536000'
 
 // A change (POST, PUT, PATCH, DELETE) must come from this site: from a page on another, a browser sends its Origin or
@@ -1308,7 +1306,7 @@ async function handle(req, res, url) {
     const m = url.pathname.match(r.re)
     if (!m) continue
     const account = r.auth ? approved(req, res) : null
-    // Every change but a removal waits for room on the disk (ruling R30); the admin's never does.
+    // Every change but a removal waits for room on the disk; the admin's never does.
     if (r.room && (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH')) {
       const refused = storage.roomForChanges(Boolean(account?.admin))
       if (refused) throw new HttpError(507, refused)

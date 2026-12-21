@@ -8,7 +8,7 @@ import { StarIcon } from './Star'
 import './skycard.css'
 
 // What a picked star, a constellation or the whole sky needs, as the sky's card says it (stars-sky): its words, how it
-// stands, and the one thing to do. The parts that read alone, the health bar and the stars that need him, are here for
+// stands, and the one thing to do. The parts that read alone, the health bar and the stars that need attention, are here for
 // Tonight too. What is marked sky-extra is what a phone's folded sheet leaves out. Each card's heading takes a ref, so
 // the page can move keyboard focus to it.
 
@@ -59,7 +59,7 @@ export function StarCard({ star, subject, now, onClose, headingRef }: {
   )
 }
 
-/** A constellation brought forward: its next exam, its health, the stars in it that need him and the one to do. */
+/** A constellation brought forward: its next exam, its health, the stars in it that need attention and the one to do. */
 export function ConstellationCard({ subject, stars, now, onPick, headingRef }: {
   subject: Subject; stars: SkyStar[]; now: number; onPick: (id: number) => void; headingRef?: Ref<HTMLHeadingElement>
 }) {
@@ -79,7 +79,7 @@ export function ConstellationCard({ subject, stars, now, onPick, headingRef }: {
   )
 }
 
-/** Nothing picked: the whole sky's health, what needs him across it and the one to do. */
+/** Nothing picked: the whole sky's health, what needs attention across it and the one to do. */
 export function SkyCard({ stars, now, onPick, headingRef }: {
   stars: SkyStar[]; now: number; onPick: (id: number) => void; headingRef?: Ref<HTMLHeadingElement>
 }) {
@@ -107,7 +107,7 @@ export function Health({ counts, className }: { counts: SkyCounts; className?: s
   )
 }
 
-/** The stars that need him, most urgent first, each a button that picks it; or a calm line when none do. */
+/** The stars that need attention, most urgent first, each a button that picks it; or a calm line when none do. */
 export function NeedYou({ stars, now, onPick, calm, className }: {
   stars: SkyStar[]; now: number; onPick: (id: number) => void; calm: string; className?: string
 }) {

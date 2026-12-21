@@ -125,7 +125,7 @@ export function slideImage(file: string, index: number, width: number): Promise<
       if (!d) {
         const opening = load(`/api/files/${file}`).promise
         docs.set(file, opening)
-        // A load that fails (a blip on a bus) is forgotten, so the next slide tries again (pages M2).
+        // A load that fails (a blip on a bus) is forgotten, so the next slide tries again.
         opening.catch(() => { if (docs.get(file) === opening) docs.delete(file) })
         d = opening
       }

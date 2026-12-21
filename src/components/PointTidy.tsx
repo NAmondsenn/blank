@@ -12,7 +12,7 @@ export function PointTidy({ points, onSave, onCancel, saveLabel = 'Save the poin
   const [list, setList] = useState<readonly Point[]>(points)
   const box = useRef<HTMLDivElement>(null)
   // After a join or a removal the button's row is gone: focus goes to the Remove button now at that position, or the
-  // last one, or Cancel once none is left (pages M5), never to the page.
+  // last one, or Cancel once none is left, never to the page.
   const refocus = useRef<number | null>(null)
   useEffect(() => {
     const at = refocus.current

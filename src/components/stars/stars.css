@@ -43,7 +43,7 @@
   .st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift { animation: none; }
 }
 
-/* Smoother motion (his ask, 18 December): while a moment plays, the sky behind it holds still, so the screen only redraws
+/* Smoother motion: while a moment plays, the sky behind it holds still, so the screen only redraws
    the moment; each moment's star gets a layer of its own. */
 body:has(.nv[open], .hl[open]) :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift):not(.nv *, .hl *) { animation-play-state: paused; }
 .nv-art, .hl-art { will-change: transform; }

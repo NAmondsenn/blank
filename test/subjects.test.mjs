@@ -1,5 +1,5 @@
 // Adding a subject in New topic (POST /api/subjects), on the real server with the fake Tidal. A Tidal account's subject is
-// made in Tidal (POST /internal/subjects/blank, its ruling T8) and kept in Blank's copy at once, split as a read splits it;
+// made in Tidal (POST /internal/subjects/blank) and kept in Blank's copy at once, split as a read splits it;
 // a sample's is made in Blank only. A name the same as a subject's gives that subject back.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'

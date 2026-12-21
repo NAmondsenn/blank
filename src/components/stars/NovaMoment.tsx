@@ -6,13 +6,13 @@ import type { SkyStar } from '../../lib/types'
 import { NightSky } from './NightSky'
 import './nova.css'
 
-// The supernova moment (stars-nova): a star he hasn't seen go, shown once, full screen over Tonight, in look A's flat
+// The supernova moment (stars-nova): a star the user hasn't seen go, shown once, full screen over Tonight, in look A's flat
 // shapes. The dying star (a flat red disc in its dashed ring) swells, collapses and bursts: a flat blue and white flash,
 // two rings and a spray of short rays going out, and what stays: faint flat discs inside a dashed ring and a dotted one.
 // It plays once and holds its last frame; with reduced motion the last frame shows still. A modal dialog: focus moves
 // onto it, Escape means "Not now", and the page behind can't be reached until it closes. Each layer that animates is its
 // own box, moved and faded only, and nothing in it is filtered, so a phone keeps up. The star is marked seen once,
-// whichever way he answers; closing always closes (after a Ctrl or Cmd click on "Reignite it" opened the sitting in
+// whichever way the user answers; closing always closes (after a Ctrl or Cmd click on "Reignite it" opened the sitting in
 // another tab, too).
 
 const C = { x: 195, y: 230 } // the star, in the art's 390 x 520 box

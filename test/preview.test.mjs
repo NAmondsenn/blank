@@ -152,7 +152,7 @@ test("a visitor gets the made-up sky and numbers, kept for a minute by anyone, a
 test('the preview is the same signed in or not, and never renews or sets a cookie', async () => {
   const visitor = await api(blank, null, 'GET', '/preview')
   const other = await signInAs(blank, tidal, tidal.addAccount().id)
-  // The admin's session is due to slide, which on any of his own routes renews its cookie.
+  // The admin's session is due to slide, which on any of the user's own routes renews its cookie.
   const db = await blank.db()
   db.prepare('update sessions set last_seen = ? where account_id = ?').run(Date.now() - 2 * DAY, adminId)
   for (const cookie of [adminCookie, other]) {

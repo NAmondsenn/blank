@@ -41,7 +41,7 @@
   .con .sky-row b { font-size: 16px; }
 }
 
-/* A big screen: as many across as fit (four on his screen), the columns sharing the width, a little larger, so the columns fill the wider page (his look, 19 December). */
+/* A big screen: as many across as fit (four on the user's screen), the columns sharing the width, a little larger, so the columns fill the wider page. */
 @media (min-width: 1700px) {
   .cons { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); column-gap: 56px; }
   .con-code { font-size: 20px; }

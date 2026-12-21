@@ -69,7 +69,7 @@
 .sky-need { margin-top: 18px; }
 .sky-need h3 { margin-bottom: 2px; font-size: 14px; font-weight: 600; color: #ff9a7a; }
 .sky-need ul { margin: 0; padding: 0; list-style: none; }
-/* A star as a row (StarRow): the sky card's stars that need him, and Tonight's lists and columns. Its ink is its stage's,
+/* A star as a row (StarRow): the sky card's stars that need attention, and Tonight's lists and columns. Its ink is its stage's,
    for the line under the name here and for the words on the right where a list has them. */
 .sky-row {
   --ink: var(--dim);

@@ -57,7 +57,7 @@ const READING = [null, 2, 5, 10, 15]
 export function ReadingTimer() {
   const id = useId()
   const c = useCountdown()
-  // Running, a phone says just the time (pages M1): "4:59 left" would push the row past a 360 px screen's edge.
+  // Running, a phone says just the time: "4:59 left" would push the row past a 360 px screen's edge.
   const value = c.length == null ? 'Off' : c.over ? "Time's up" : <>{clock(c.left ?? 0)}<span className="sit-long"> left</span></>
   return (
     <label className="sit-set" htmlFor={id} data-running={c.length != null && !c.over ? '' : undefined}>

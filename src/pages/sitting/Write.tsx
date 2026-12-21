@@ -9,9 +9,9 @@ import { StarMark } from '../../components/stars/Star'
 import { useCountdown } from './Controls'
 import type { Sitting } from './useSitting'
 
-// Step 3, write: a quiet sky with the star dimmed at the top and one large borderless page, saved as he types; or on
-// paper, the time on paper counting up, or a countdown he can set (only on screen: the clock keeps going), and a photo
-// of the page if he likes. A round with hints shows its headings as faint labels above; a round on the missed points
+// Step 3, write: a quiet sky with the star dimmed at the top and one large borderless page, saved as the user types; or on
+// paper, the time on paper counting up, or a countdown the user can set (only on screen: the clock keeps going), and a photo
+// of the page if the user likes. A round with hints shows its headings as faint labels above; a round on the missed points
 // shows where they were from.
 
 /** The write step and its dock, which both make room for the on-screen keyboard while it is up. */
@@ -75,7 +75,7 @@ function Sheet({ s }: { s: Sitting }) {
   const area = useRef<HTMLTextAreaElement>(null)
   const name = s.data.topic.name
   useEffect(() => { area.current?.focus({ preventScroll: true }) }, [])
-  // The page grows with what he writes; writing at the end keeps the last line clear of the dock.
+  // The page grows with what the user writes; writing at the end keeps the last line clear of the dock.
   useLayoutEffect(() => {
     const el = area.current
     if (!el) return
