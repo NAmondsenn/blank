@@ -434,6 +434,27 @@ test('with minZ, fit-all shows the middle of a sky too big for it, and brings a 
   near(cameraTarget('fit-all', [{ x: 0, y: 0 }, { x: 400, y: 200 }], [], view, undefined, { minZ: 0.7 }).z, 2.5, 1e-9)
 })
 
+test('a sky too big to show whole opens on its home, the constellation of the star to do next; one that fits ignores it', () => {
+  const all = [{ x: 0, y: 0 }, { x: 4000, y: 2000 }, { x: 3700, y: 1700 }, { x: 3900, y: 1900 }]
+  const home = [{ x: 3700, y: 1700 }, { x: 3900, y: 1900 }]
+  const view = { w: 1000, h: 500 }
+  for (const mode of ['fit-all', 'fit-focus']) {
+    const opened = cameraTarget(mode, all, [], view, undefined, { minZ: 0.7, home })
+    near(opened.z, 0.7, 1e-9)
+    for (const p of home) {
+      const x = p.x * opened.z + opened.tx
+      const y = p.y * opened.z + opened.ty
+      assert.ok(x >= 0 && x <= view.w && y >= 0 && y <= view.h, `${mode}: ${p.x}, ${p.y} is at ${x}, ${y} on screen`)
+    }
+  }
+  // A home too big for minZ is shown whole, further out.
+  const wide = [{ x: 0, y: 0 }, { x: 3000, y: 1000 }]
+  near(cameraTarget('fit-all', [...all, ...wide], [], view, undefined, { minZ: 0.7, home: wide }).z, 1000 / 3000, 1e-9)
+  // A sky that fits at minZ shows whole, wherever home is.
+  const small = [{ x: 0, y: 0 }, { x: 400, y: 200 }]
+  assert.deepEqual(cameraTarget('fit-all', small, [], view, undefined, { minZ: 0.7, home: [{ x: 400, y: 200 }] }), cameraTarget('fit-all', small, [], view, undefined, { minZ: 0.7 }))
+})
+
 test('where the camera goes: fit-all frames every star whatever the focus, fixed the whole plane', () => {
   const all = [{ x: 200, y: 300 }, { x: 1400, y: 800 }]
   const focus = [{ x: 200, y: 300 }, { x: 400, y: 420 }]

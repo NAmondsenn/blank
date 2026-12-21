@@ -21,7 +21,7 @@ const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 const key = (pts: readonly Point[]) => pts.map(p => `${p.x},${p.y}`).join(' ')
 
-export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom, minFit, bounds, movable, avoid }: {
+export function useSkyCamera({ rootRef, size, inset, mode, all, focus, home, focusZoom, minFit, bounds, movable, avoid }: {
   rootRef: RefObject<HTMLDivElement | null>
   size: Size | null
   inset: Inset
@@ -29,8 +29,10 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
   /** Every star, and the points to frame for the focus (its stars, or its region while it has none). */
   all: readonly Point[]
   focus: readonly Point[]
+  /** Where a sky too big to show whole at minFit opens when nothing is in focus: the constellation of the star to do next. */
+  home: readonly Point[]
   focusZoom?: number
-  /** The zoom a fit comes no further out than: a sky too big to show whole at it shows its middle. */
+  /** The zoom a fit comes no further out than: a sky too big to show whole at it opens on its home. */
   minFit?: number
   /** The sky the camera can be moved over (skyBounds), and the whole of which it can zoom out to. */
   bounds: Box
@@ -85,13 +87,13 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
   // Frame again when what is framed changes (easing there) or the map's size does (at once). With fit-all the focus is
   // not part of it: bringing a constellation forward dims the others where they are. A fixed map shows the plane,
   // whatever the stars. Nothing moves when the camera is already there, so no ease runs for nothing.
-  const fitKey = mode === 'fixed' ? `fixed|${bounds.x},${bounds.y},${bounds.w},${bounds.h}` : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}`
+  const fitKey = mode === 'fixed' ? `fixed|${bounds.x},${bounds.y},${bounds.w},${bounds.h}` : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}|${key(home)}`
   const fitted = useRef<{ key: string; w: number; h: number } | null>(null)
   // The last fit, for a moment: the page's panels may change size because of the same change (a phone's sheet), and
   // the fit is then done again for them. A gesture ends that moment.
   const lastFit = useRef<{ at: number; inset: Inset } | null>(null)
   const targetFor = (sz: Size, ins: Inset) => cameraTarget(mode, all, focus, sz, ins, {
-    margin: sz.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), minZ: minFit, focusZoom, bounds: boundsRef.current,
+    margin: sz.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), minZ: minFit, focusZoom, bounds: boundsRef.current, home,
   })
   useLayoutEffect(() => {
     if (!size) return
@@ -102,7 +104,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
     lastFit.current = { at: performance.now(), inset: insetRef.current }
     if (same(camRef.current, target)) return
     move(target, before && before.key !== fitKey ? 'ease' : 'live')
-  }, [fitKey, size]) // all, focus and mode are in fitKey; a new inset alone doesn't frame again (reveal keeps the pick clear)
+  }, [fitKey, size]) // all, focus, home and mode are in fitKey; a new inset alone doesn't frame again (reveal keeps the pick clear)
   useLayoutEffect(() => {
     const fit = lastFit.current
     if (!fit || !size || sameInset(fit.inset, inset)) return

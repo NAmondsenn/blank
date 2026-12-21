@@ -390,19 +390,18 @@ export type CameraMode = 'fit-all' | 'fit-focus' | 'fixed'
  * is in focus, so bringing a constellation forward dims the others where they are. fit-focus: the focused stars, no
  * closer than focusZoom times the whole sky's zoom, so the constellations round it stay in view, and showing sky rather
  * than the empty space past its edge; without focus stars, every star. With minZ, fit-all and fit-focus come no further
- * out than that: the middle of a big sky, the rest a drag away. */
+ * out than that, and a sky too big to show whole there shows part of itself, the rest a drag away: its `home` (the
+ * constellation of the star to do next) when nothing is in focus, or a focus that would be off the screen. */
 export function cameraTarget(mode: CameraMode, all: readonly Point[], focus: readonly Point[], view: Size, inset?: Inset,
-  opts: { margin?: number; maxZ?: number; minZ?: number; focusZoom?: number; bounds?: Box } = {}): Camera {
+  opts: { margin?: number; maxZ?: number; minZ?: number; focusZoom?: number; bounds?: Box; home?: readonly Point[] } = {}): Camera {
   if (mode === 'fixed') return frame(opts.bounds ? corners(opts.bounds) : [], view, inset)
   const whole = frame(all, view, inset, { margin: opts.margin, maxZ: opts.maxZ, minZ: opts.minZ })
-  if (!focus.length) return whole
-  if (mode === 'fit-all') {
-    // A sky too big to show whole at minZ shows only its middle: a focus past that is brought to the middle instead,
-    // at the same zoom.
-    if (inView(whole, focus, view, inset ?? NO_INSET)) return whole
-    const at = frame(focus, view, inset, { margin: opts.margin, maxZ: whole.z, minZ: whole.z })
-    return keepInSky(at, [...all, ...focus], view, inset ?? NO_INSET, opts.margin ?? 0)
-  }
+  // Part of a sky too big to show whole: these points framed, as large as they fit but no closer than the whole sky's
+  // zoom, and slid to show sky rather than the space past it.
+  const onto = (pts: readonly Point[]) =>
+    keepInSky(frame(pts, view, inset, { margin: opts.margin, maxZ: whole.z }), [...all, ...pts], view, inset ?? NO_INSET, opts.margin ?? 0)
+  if (!focus.length) return opts.home?.length && !inView(whole, all, view, inset ?? NO_INSET) ? onto(opts.home) : whole
+  if (mode === 'fit-all') return inView(whole, focus, view, inset ?? NO_INSET) ? whole : onto(focus)
   const cap = opts.focusZoom ? opts.focusZoom * whole.z : Infinity
   const cam = frame(focus, view, inset, { margin: opts.margin, maxZ: Math.min(opts.maxZ ?? Infinity, cap) })
   // What is framed counts as sky too: an empty constellation's region can lie past every star.

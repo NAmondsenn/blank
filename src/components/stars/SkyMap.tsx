@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
-import { CORE_R, LABEL_R, PLANE, constellationLines, skyBounds, lineZoom, mapKeyTarget, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
+import { CORE_R, LABEL_R, PLANE, constellationLines, skyBounds, lineZoom, mapKeyTarget, nextStar, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
 import type { Box, CameraMode, Inset, LabelMode, LabelType, Point, TagMode } from '../../lib/sky'
 import { useSize } from '../../lib/hooks'
 import { StarMark } from './Star'
@@ -138,7 +138,12 @@ export function SkyMap({
     ...stars,
     ...subjects.flatMap(s => (s.sky && s.sky.r ? [{ x: s.sky.cx - s.sky.r, y: s.sky.cy - s.sky.r }, { x: s.sky.cx + s.sky.r, y: s.sky.cy + s.sky.r }] : [])),
   ]), [stars, subjects])
-  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all: stars, focus: focusPoints, focusZoom, minFit, bounds, movable, avoid })
+  // Where a sky too big to show whole opens: the constellation of the star to do next (the one the card's button names).
+  const homePoints = useMemo<Point[]>(() => {
+    const next = nextStar(stars)
+    return next ? stars.filter(s => s.subjectId === next.subjectId) : []
+  }, [stars])
+  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all: stars, focus: focusPoints, home: homePoints, focusZoom, minFit, bounds, movable, avoid })
   const { cam, settled, limits } = view
   // The lines' width follows the camera only once it settles (pages I1): while it moves, the world is a layer the
   // compositor carries and nothing in it is drawn again each frame. Kept from render to render, as React allows.
