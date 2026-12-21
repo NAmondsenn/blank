@@ -1,317 +1,519 @@
 # Blank
 
-Active recall for the study series (Tidal, Notes, GetFlashed): read something, it disappears, write down everything you
-remember, tick what you got, go again. Design: vault `projects/blank/2026-12-13-blank-design.md`.
+Blank is a self-hosted site for active recall by blurting: you read your notes, they disappear, and you write down everything you remember, typed or on paper, then tick off what you got and go again until you reach a target. Every topic is a star. Testing it sets its light by how much you remembered, and the light fades day by day until the next test, so a star left too long cools, swells into a red giant and goes supernova. Each subject is a constellation in the sky. Blank is one of four study apps around Tidal and depends on Tidal alone: people sign in through it, the subjects and exams are Tidal's, each sitting runs Tidal's study timer, and Tidal passes Blank notes from Notes and passes its cards on to GetFlashed. The page is React and TypeScript, built with Vite; the server is a single Node process with no dependencies, and keeps everything in one SQLite database through Node's own `node:sqlite`.
 
-- Page: Vite, React and TypeScript in `src/`. Server: `server/`, Node's built-ins only (`node:sqlite`), Node 22.13 or later.
-- `npm run build`, then `npm start` with the settings below. `npm test` runs the server's tests: they start the real server
-  on free ports with temporary data, against a small fake Tidal (`test/testing/fake-tidal.mjs`) that answers as the real
-  one does for Blank's key, so they need nothing else checked out. It also runs the page's pure helpers straight from
-  TypeScript with Node's type stripping: `src/lib/sky.ts` (constellation lines, label placement, the camera, a star's
-  words), `src/lib/tonight.ts` (Tonight's figures and lists), `src/lib/sitting.ts` (a sitting's marking, rounds,
-  activity, the heal moment's words and the blank's plan) and `src/lib/api.ts` (how a failed call is worded). Those
-  files keep to syntax that can simply be erased,
-  and import each other with the `.ts` ending so Node can follow them.
-- The API reads a request's body as JSON (`Content-Type: application/json`, otherwise 415), and it is always an object:
-  null, a list or a bare value is a 400. An error answers `{ error }` in a sentence ending with a full stop, fit to show
-  as it is ("Something went wrong." for a 500). The page shows nothing of a browser's own words: a call that never
-  reached Blank says "Blank can't be reached. Check your connection and try again."
-- Development: `npm run dev` with the server running. Vite passes `/api` and `/auth` to `BLANK_SERVER` (default
-  `http://localhost:8795`) keeping the page's own Host, so the server's same-origin check passes as it does live. To sign
-  in through Tidal under the dev server, Tidal's `TIDAL_BLANK_URL` has to be the dev server's address.
-- PDFs are read and drawn in the browser with pdf.js (the legacy build: the modern one needs `Map.getOrInsertComputed`);
-  its fonts, character maps and decoders are copied into `public/pdfjs/`.
+**Version 1.0.0.** See [CHANGELOG.md](CHANGELOG.md) and the [release notes](docs/release-notes/v1.0.0.md).
 
-## Settings
+## Highlights
 
-All of them are environment variables. A wrong one stops the server at start with one line saying which and why, and exit
-status 78, which a service unit can be told not to retry (`RestartPreventExitStatus=78`).
+- **Read, blank, write, mark.** A sitting shows the material, blanks it out, asks for everything you remember, typed or on paper with a photo of the page, and then has you mark each point as got or missed, round after round, until a target score.
+- **Every topic a star.** A sitting sets the star's life by its best full round, and the life falls a little each day. How long a full star lasts grows with every sitting that starts well, from 8 days up to 180, and its stage, from Shining to Supernova, says what to revise next.
+- **A sky to work from.** Tonight names the stars that need you, with the next exam, how much of the sky is still bright, this week's revising and the stars healed; the Sky shows each subject as a constellation, to pan and zoom.
+- **Topics from what you already have.** Notes written in Blank, notes from Notes, lecture slides as PDFs read in the browser, or a subject's key facts, each split into points to recall.
+- **Built around Tidal.** Sign-in through Tidal, its subjects and exams, its study timer counting each sitting, notes from Notes and cards to GetFlashed, all through Tidal.
+- **Look around first.** Signed-out visitors see a made-up sky, and, when the server allows it, can open a sample account of their own for a day.
+- **Small and self-contained.** A server with no dependencies, one SQLite file and a folder of uploads, and a Content Security Policy on every reply.
 
-| Setting | What it is |
+## Contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Getting started](#getting-started)
+- [Deployment](#deployment)
+- [Testing](#testing)
+- [Project structure](#project-structure)
+- [API overview](#api-overview)
+- [Security and privacy](#security-and-privacy)
+- [Versioning](#versioning)
+
+## Features
+
+The page has four parts, Tonight, Sky, Topics and New topic, in the header on wider screens and in a tab bar at the bottom on phones. A sitting has the page to itself. Every account has its own subjects, topics and sittings, kept apart from everyone else's on the server and in the browser.
+
+### Sittings
+
+A sitting is one go at a topic: as many rounds as you like, each read, blanked, written and marked.
+
+- **Starting one.** The button on a star (Light it, Test it, Heal it or Reignite it) starts a sitting, as does the one on Tonight. A new sitting starts only from Blank's own links and buttons: a reload, a typed or bookmarked address, or Back and Forward carry on a sitting left open and otherwise open the topic's page, so nothing starts Tidal's timer by accident.
+- **Carrying on.** A sitting left open can be carried on for 12 hours after its last activity, from Tonight (*Carry on* and the topic's name) or the topic's page, and a reload brings back the round under way with what had been typed. After 12 hours with no activity the server finishes it, at its last activity.
+- **Read.** The material as it was written, with slides at full width. Below it: *Go until*, a target for the sitting (Off, or a full round at 70, 80, 90 or 100%); *Hints*, for a round with the topic's headings in view, when it has any; a *Reading timer* (Off, 2, 5, 10 or 15 minutes); and *Blank it*.
+- **Blank.** Every word on screen drifts up and fades, the top of the screen first, all gone in about 1.4 seconds. With the system's setting for less motion it is a plain fade.
+- **Write.** *Type it*: everything you remember, in any order, saved in the browser as you type, so a reload keeps it. *On paper*: a clock that counts up, a countdown if wanted (Off, 5, 10, 15 or 20 minutes), and an optional photo of the page, scaled to at most 2000 pixels on its longer side, saved as a JPEG and kept with the round.
+- **Mark.** Each point is a star to tap: lit when you got it, dim when you missed it, and a whole slide or picture can be half lit. On a keyboard, the arrows move, Space or G lights, M dims and P half lights; Shift with a click or with Space marks a run. *Score this round* saves it.
+- **Result.** The round's score, and how far the sitting is from its *Go until* target. *Go again*, *Go again with hints*, *Go again on the N missed* (only the points missed so far), and *Look at it again first*, to read before the next round; *Finish* ends the sitting, and takes the lead once the target is reached.
+- **What counts.** Only full rounds, which test every point, count towards the star. Rounds with hints and rounds on the missed points are practice.
+- **Finishing.** *Finish* shows what the sitting did to the star: it heals, takes its first light, steadies or brightens. Then the rounds, the sitting's minutes (with whether Tidal counted them), the star to heal next and *Back home*.
+- **Cards for GetFlashed.** After a round, *Turn N missed points into GetFlashed cards* drafts a card for each point still missed: the heading and the opening words on the front, the whole point on the back. Each can be edited or left out, and up to 200 go at once to the subject's deck in GetFlashed.
+- **Still revising?** After 25 minutes with nothing happening on the page, outside reading and writing on paper, Blank asks, with *I'd stopped, take that time off* and *Yes, still going*.
+- **Ending early.** The close button in the sitting's bar (*End the sitting*) asks first: the rounds already scored are saved, and the round under way is not.
+- **The screen stays on** while you read and while you write on paper, where the browser allows it.
+
+### The star life cycle
+
+- **Life.** A sitting counts once it has a full round. It sets the star's life to its best full round's score, the share of points got, and the life then falls in a straight line, at a rate that takes a full star to nothing in S days.
+- **How long a star lasts.** S starts at 8 days. Each later sitting that counts multiplies it by an amount set by its first full round, the cold one: 2.2 at 85% or more, 1.5 at 60% or more, 1.1 at 40% or more, and 0.75 below that. A rise counts in full only when at least half of S has passed since the last sitting that counted, so testing twice in an evening stretches it less. S stays between 5 and 180 days.
+- **Stages.** With more than three quarters of its life left a star is *Shining* (remembered), with more than half *Cooling* (starting to fade), with more than a quarter a *Red giant* (fading fast), and with any left *Dying* (nearly forgotten). With none left it goes *Supernova* (forgotten) for 2 days, and is then a *Remnant*, which fades away over 21 days. A topic never tested is *Not lit yet*.
+- **Healing.** A sitting heals a star in trouble (a red giant, a dying star, a supernova or a remnant) when it leaves it shining or cooling. The first sitting that counts lights a new star.
+- **What to do next.** The most urgent stars are the dying ones, soonest to go first, then the supernovas, newest first, then the red giants. The sky's key says what each stage asks for: *Test it to light it*, *Nothing to do yet*, *Test it soon*, *Test it to heal it*, *Test it now* or *Test it to reignite it*.
+
+### Tonight
+
+- **Your sky tonight.** A window on the sky with the dying stars and supernovas named, and beside it the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight."
+- **One button** for what to do: *Carry on* a sitting left open, or else the star to do next, such as *Heal* and its name. That is the most urgent star, or with none, the latest remnant, then the faintest star still lit, then one not lit yet.
+- **Four figures.** *Next exam*: how far off, its name, when and where, from Tidal. *Still bright*: how many stars are bright, how many are in trouble, dying or lost, and which goes first. *Revising this week*: the time, the sittings, and whether Tidal counted them. *Healed this week*: how many, and the last one healed.
+- **The supernova moment.** A star that has gone supernova in the last 14 days, unseen, is shown once, with *Reignite it* and *Not now*.
+- **Waiting cards.** Cards that an earlier build of Blank kept for itself are offered with *Send them*, which sends them to GetFlashed through Tidal.
+- Coming back to Tonight after more than 10 minutes away loads it again.
+
+### The sky
+
+- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. Chips choose all constellations or one.
+- **Cards.** A star's card has its stage, its subject, how long it stays bright or when it goes supernova, its last score, when it was last tested, its points and rounds so far, its button and *Open the topic*. A constellation's card has its next exam, how its stars stand, the ones that need you and a button for the one to do; with nothing picked, the sky's card says the same for every subject. *Key* shows what each stage means.
+- **Moving around.** Drag, pinch, the wheel, the zoom buttons, or + and -. With the keyboard, the arrows move to the nearest star that way, Page Up and Page Down to the previous and next, Home and End to the first and last, and Escape closes a card.
+
+### Topics and sources
+
+- **Topics** lists every subject's topics, constellation by constellation. A subject removed in Tidal says "Removed in Tidal. Its stars stay in your sky."
+- **The topic page.** The star, a chart of its life over the last 60 days, its sittings (Day, Cold, Best, Rounds, Time), the points most often missed (up to five), and its points. *Tidy the points* edits a point, joins it with the one below or removes it. The topic can be renamed, and deleted after a question (*Delete it* or *Keep it*), which removes its sittings and photos too.
+- **New topic**, in four steps: the subject (or *Add a subject*, which adds it in Tidal), what to recall it from, the part to pick, and its name (*Add the topic*). A subject removed in Tidal takes no new topics.
+- **Your notes.** Write a note in Blank, or pick one written before. One point per line; a line starting with `#`, `##` or `###` is a heading, a hint rather than a point; `-`, `*` or `•` at the start of a line is dropped. A note that the writer can't keep as it is, with key facts, pictures or longer paragraphs, can't be edited there.
+- **From Notes**, for accounts signed in through Tidal: the account's notes in Notes, the subject's first and then the others, found by title or notebook. Picking one shows its sections; continuing keeps a copy of the note in the subject, made from what Notes holds. A copy can be refreshed from Notes, but not edited in Blank.
+- **Lecture slides.** A PDF, uploaded and read in the browser, up to its first 400 pages. Each slide's title is the largest text in its top part; lines that repeat on many slides, such as footers, are dropped; and a slide with no text left, or one that is mostly a picture, becomes one point for the whole slide. A PDF locked with a password is refused ("That PDF is locked with a password.").
+- **Key facts.** One topic from every key fact (a passage, a line or a picture marked in Notes) in the subject's notes kept in Blank.
+- **Points.** Paragraphs are split into sentences, each a point; a list item stays one point, and a picture or a whole slide is one point that can be half lit. Headings and slide titles become hints, except a heading that only repeats the topic's name.
+
+### Studying with Tidal
+
+Once Blank and Tidal are linked (see [step 6](#6-link-blank-and-tidal)), Blank works with Tidal's subjects, exams and timer. Blank talks to Tidal only: Tidal reads notes from Notes and adds cards to GetFlashed for it.
+
+- **Subjects and exams.** Blank reads the account's subjects and exams from Tidal at the first page after signing in, and then at most every 5 minutes. A page waits about 2 seconds at most for Tidal, and otherwise uses the copy Blank has. A subject whose name starts with a module code, such as "CS101 Algorithms", is shown by its code. *Add a subject* adds one in Tidal, and Notes and GetFlashed then make its folder and deck at their next sync. A subject deleted in Tidal keeps its constellation while it has stars. Blank reads exams and never changes them.
+- **The timer.** Starting a sitting starts Tidal's timer on the subject, with the topic's name, unless Blank's timer already runs there. While the sitting goes on, Blank tells Tidal at most once a minute that you are there, so Tidal's auto-pause does not stop it; reading and writing on paper count as being there for up to 3 hours. At the finish Blank stops the timer, but only while it is still Blank's own on that subject: a timer started in Tidal or in another app is left alone, and if another sitting on the subject is still in use, on another device for example, it is handed the timer instead. A stop that fails is tried again every hour for a day. The sitting's bar says *Counting in Tidal* while Tidal counts it, and deleting a star stops its timer first.
+- **Notes from Notes.** *From Notes* in New topic lists the account's notes in Notes, each with the subject its notebook belongs to, as Tidal reads them from Notes.
+- **Cards to GetFlashed.** The cards from a sitting go through Tidal to the deck GetFlashed keeps for the subject. When the subject has no deck yet, Blank says "This subject has no GetFlashed deck yet. Open GetFlashed once so Tidal can make one, then send again." A send that stops part-way says how many cards arrived.
+- **Test me on this.** When Tidal has given Notes Blank's address, *Test me on this* in Notes opens New topic at `/new?notes=<id>&heading=<text>`, with the note chosen, its subject picked and the heading's section selected. A link opened while signed out is kept for 15 minutes, through signing in.
+
+### Accounts and signing in
+
+There are no passwords in Blank: people sign in through Tidal, and Tidal's admin approves every new account.
+
+- **The front page.** Signed out, the page shows a made-up sky (*Preview · made-up data*) with its numbers: how many stars are in each stage, and the week's made-up revising. No account's data is ever shown there.
+- **Signing in.** The sign-in card ("Keep your sky") offers *Continue with Google* (when Tidal offers Google), *Sign in with Tidal* and *New here? Create an account*. Each sends the browser to Tidal, which checks who the person is and sends the browser back signed in. The steps are in [How Blank and Tidal talk](#how-blank-and-tidal-talk).
+- **Waiting for approval.** A new account can sign in, but sees the front page with a waiting card until the admin approves it in Tidal. The card checks every 30 seconds, and whenever the page comes back into view, and opens the account's sky as soon as it is approved.
+- **Staying signed in.** A device stays signed in until its session has gone 90 days unused. An account keeps its newest 50 sessions.
+- **When access ends.** Tidal ends an account's access when its password is changed or reset, on *Sign out everywhere*, and when the account is declined or deleted. Blank asks Tidal about an account in use at most once a minute, and signs out every device of an account whose access has ended. While Tidal can't be reached, everyone signed in carries on.
+- **Signing out.** The account menu shows the name, *Signed in with Tidal*, *Open Tidal* and *Sign out*. Signing out ends this device's session only, tells the browser to drop what it cached for Blank, and removes the drafts and rounds in progress kept in this browser.
+- **Sample accounts.** When the server runs with `BLANK_PREVIEW=1`, the sign-in card also offers *Look around with sample data*. Each press makes a new account with a made-up sky (three subjects, 28 topics at every stage of a star's life, notes, key facts, exams and coursework) and signs the browser in to it. A sample is never linked to Tidal: its subjects and cards stay in Blank, it has no notes from Notes, and its sittings run no timer. It lasts a day, after which it and its files are removed; *Leave the sample*, in the account menu, signs out of it.
+- **Deleted accounts.** Every hour, first a minute after a start, Blank asks Tidal for the accounts it has deleted. Their sessions end at once, and seven days after the deletion their data and files are removed. The admin's data is never removed.
+
+### Layout and appearance
+
+- **Dark** throughout, a night sky.
+- **Phones**: at 760 pixels wide or less, the parts move to a tab bar at the bottom.
+- **Wide screens**: from 1700 pixels across, Tonight, Topics and the header widen to nine tenths of the window (up to 1960 pixels), New topic is shown a size larger, and on screens at least 1000 pixels tall the sitting's text and buttons grow.
+- **Reduced motion**: with the system's setting for less motion, the blank is a plain fade, the stars stop moving, and the heal and supernova moments show still.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    browser["Browser: the Blank page"] -->|"/api with the session cookie"| server["Blank server (Node)"]
+    server --> data[("BLANK_DATA: blank.db and files/")]
+    browser -->|"sign-in"| tidal["Tidal"]
+    server -->|"/internal with the app key and a grant"| tidal
+    tidal -->|"reads notes"| notes["Notes"]
+    tidal -->|"adds cards"| getflashed["GetFlashed"]
+```
+
+### Front end
+
+- **React 19 and TypeScript**, built by Vite into `dist/`; `npm run build` checks the types with `tsc` first. The page has its own small router (`src/lib/router.ts`).
+- **Libraries.** Icons come from `lucide-react` and the Jost font from Fontsource, served from the same origin. PDFs are read and drawn with PDF.js (`pdfjs-dist`, its legacy build); its character maps, colour profiles, standard fonts and WebAssembly decoders are in `public/pdfjs/`, served from the same origin too.
+- **Storage in the browser.** Only what a reload needs: the draft of a typed round and the round under way, kept in `localStorage` under keys that start with `blank:` and name the account, and a *Test me on this* link waiting for a sign-in, in `sessionStorage`. Signing out removes them.
+
+### Server
+
+`server/server.mjs` is one Node process built only on Node's own modules (such as `node:http`, `node:sqlite`, `node:fs` and `node:crypto`) and the global `fetch`, so nothing is installed on the server. It serves:
+
+- the built page from `dist/`: any address that is not a file of the build gets `index.html`, and the hashed files under `/assets/` are cached for a year;
+- the page's JSON API under `/api`, with the session cookie, including each account's uploaded files;
+- the sign-in through Tidal, at `/auth/start` and `/auth/callback`.
+
+It has no routes for Tidal or any other server to call. Four sweeps run a minute after the start and then every hour: the accounts Tidal has deleted (when Tidal is linked), the sample accounts made a day or more before, the sittings left with no activity for 12 hours (with any timer stop still owed tried again), and the uploads that nothing names, once they are a day old.
+
+Days and weeks (Tonight's date, a week from Monday, how far off an exam is) follow the time zone in `TZ`, which Blank sets to `Europe/London` when it is not set.
+
+### Storage
+
+The server keeps everything in `BLANK_DATA`:
+
+```
+BLANK_DATA/
+  blank.db       the SQLite database: accounts and sessions, and each account's subjects, exams,
+                 notes and PDFs, topics, sittings, rounds and cards
+  blank.db-wal   SQLite's write-ahead log, with blank.db-shm beside it
+  flow-key       signs the sign-in cookie; made on the first start
+  files/         uploaded PDFs and photos of written pages, and the pictures in notes
+```
+
+The folder and `files/` are made with mode 700, and the database's files, `flow-key` and every uploaded file with mode 600. The database uses write-ahead logging and foreign keys, so deleting an account or a topic takes its rows with it. A database from an earlier build is brought up to date when it opens (see [Upgrading](#upgrading)).
+
+An upload is named `<account number>-<24 random hexadecimal characters>.pdf` or `.jpg`, and a picture in a note `<account number>-<the first 24 hexadecimal characters of its SHA-256>` with `.png`, `.jpg`, `.gif` or `.webp`, so the same picture is kept once per account. A file arrives under a `.part` name and takes its own only once it is whole. A file stays while anything of its account names it; the hourly sweep removes those nothing names, and any `.part` left behind, once they are a day old.
+
+When a note's content changes while topics are made from it, the old content is kept for those topics, out of every list, and goes with the last of them.
+
+### How Blank and Tidal talk
+
+Blank calls Tidal's `/internal/*` routes with `Authorization: Bearer <TIDAL_APP_KEY>`, and for anything of an account's own adds the account's grant as `X-Tidal-Grant`. Tidal never calls Blank, and Blank never talks to Notes or GetFlashed.
+
+**Signing in**, an authorisation code flow with PKCE:
+
+1. *Sign in with Tidal*, *Continue with Google* and *Create an account* go to `/auth/start?via=password`, `google` or `signup`. Blank makes a random state and a PKCE verifier (32 random bytes each), keeps them in the flow cookie (signed with HMAC-SHA256 under `flow-key`, for 10 minutes), and sends the browser to Tidal's `/connect?app=blank&state=<state>&code_challenge=<challenge>&via=<via>`, the challenge being base64url(SHA-256(verifier)).
+2. The person signs in or creates an account in Tidal and approves, and Tidal sends the browser back to `/auth/callback?code=<code>&state=<state>`.
+3. Blank checks the state against the cookie, which is then used up, and swaps the code and the verifier at Tidal's `POST /internal/connect/token`, with its key, for the account and a grant. A declined account is refused. Blank keeps the grant, ends any session the browser already had, makes a new one and sets the session cookie.
+
+A sign-in that fails goes back to `/?signin=failed`, and the page says "Signing in didn't finish. Try again."; when Tidal can't be reached, "Tidal can't be reached right now."; and past 30 starts from one address in 15 minutes, "Too many sign-in attempts. Try again in a few minutes." The log says why, never with the code, the state, the verifier or the grant.
+
+**What Blank asks of Tidal:**
+
+| Call | When |
 | --- | --- |
-| `TIDAL_ADMIN_ACCOUNT_ID` | The admin's Tidal account id, a lowercase UUID. Required: the server refuses to start without it. The admin is the account whose data is never removed, even if Tidal lists it as deleted. |
-| `TIDAL_URL` | Tidal's address as this server reaches it, for example `http://127.0.0.1:8790`. Server-to-server calls only. |
-| `TIDAL_PUBLIC_URL` | Tidal's public address, where the browser is sent to sign in, for example `https://tidal.amondsen.uk`. Also the page's *Open Tidal* link. |
-| `TIDAL_APP_KEY` | The key Tidal gave Blank (Tidal's `TIDAL_BLANK_KEY`), at least 32 characters. Keep it out of the repo and of anything logged. |
-| `BLANK_DATA` | Where the database (`blank.db`), the uploaded files (`files/`) and `flow-key` (the key that signs the sign-in cookie, made at first start) are kept. Default: `data` in the repo. Keep it backed up; the database and `flow-key` are for the server's user only. |
-| `BLANK_DIST` | The built page to serve. Default: `dist` in the repo. |
-| `PORT`, `HOST` | Where the server listens. Default `8795` on `127.0.0.1`. |
-| `BLANK_PREVIEW` | `1` for the preview: the front page offers *Look around with sample data*. Leave it out (or `0`) live. |
-| `BLANK_FILES_LIMIT_BYTES` | How much one account may keep in uploaded files (PDFs and photos), in bytes. Default `1073741824` (1 GB). The admin has no limit. |
-| `BLANK_SAMPLE_FILES_LIMIT_BYTES` | The same for each of the preview's sample accounts. Default `26214400` (25 MB). |
-| `BLANK_MIN_FREE_BYTES` | Nobody but the admin uploads a file that would leave the disk holding the uploaded files (`files/` in `BLANK_DATA`) with less than this free, counting uploads still arriving, or saves any change while it has less than this free. Default `1073741824` (1 GB). |
+| `POST /internal/connect/token` | At each sign-in, with the key alone. |
+| `GET /internal/account` | At most once a minute for an account in use, to learn whether its access still stands. Only a 403 `grant_ended` with the reason `revoked`, `declined` or `deleted` signs the account out; anything else, Tidal being unreachable included, leaves it signed in. |
+| `GET /internal/study/blank` | The account's subjects and exams, at the first page after signing in and then at most every 5 minutes (30 seconds after a failure while Blank has no copy yet). Subjects are matched by Tidal's id, and the exams replaced as a set. Tidal's answer is checked first: names up to 200 characters, colours as `#rrggbb`, and exam times from the year 2000 to 2100. A row that fails is left out, and logged by its reason only. |
+| `POST /internal/subjects/blank` | *Add a subject*, in New topic. |
+| `GET /internal/timer?app=blank`, `POST /internal/timer` | A sitting's timer: `start`, with Tidal's id for the subject (`subjectId`) and the topic's name as the detail; `activity`, at most once a minute; and `stop`, at the finish, only once reading the timer has shown that it is still Blank's on that subject. |
+| `GET /internal/notes/list`, `GET /internal/notes/item?id=<id>` | *From Notes* and *Test me on this*: the list of the account's notes, and one note, which Tidal reads from Notes. |
+| `POST /internal/cards` | Cards for GetFlashed, at most 50 cards and about 900 kB a call, which Tidal adds to the subject's deck. |
+| `GET /internal/deleted-accounts` | Every hour, first a minute after the start, with the key alone. |
+| `GET /api/auth-options` | Tidal's public answer on whether to offer Google, asked at most every 5 minutes (after a failure, again in 30 seconds). |
 
-Without `TIDAL_URL`, `TIDAL_PUBLIC_URL` and `TIDAL_APP_KEY` the server still starts, says so in the log, and nobody can sign
-in. Tidal must know Blank too: its own `TIDAL_BLANK_URL` (Blank's public address) and `TIDAL_BLANK_KEY` are the other half.
-`BLANK_INSECURE_COOKIE` is gone: cookies are `Secure` whenever the request came over HTTPS (the tunnel says so), so it does
-nothing now and the log says so if it is still set.
+Each call waits up to 10 seconds, and the study and timer calls up to 2 seconds, since a page waits on them. A reply over 2 MB is not read (8 MB for the list of notes, 24 MB for one note), and a redirect counts as a failure.
 
-## Signing in
+**The admin.** The account named by `TIDAL_ADMIN_ACCOUNT_ID` is the admin in Blank: it has no limit on files, sources, topics or rounds, it can still save while the disk is short of space, and its data is never removed for a deletion. Whether an account is the admin is Blank's own setting, never Tidal's word.
 
-There is no password in Blank: it signs in through Tidal, as Notes and GetFlashed do (the accounts design,
-`~/work/accounts/tidal/docs/superpowers/specs/2026-12-15-study-accounts-design.md`, section 13, with `app=blank`).
+## Getting started
 
-- The front page's sign-in card offers *Sign in with Tidal*, *Continue with Google* (when `GET /api/auth-options` says Tidal
-  offers it) and *Create a Tidal account*. Each goes to `/auth/start?via=password|google|signup`, which keeps a random
-  state and a PKCE verifier in a signed cookie (the flow cookie, 10 minutes) and sends the browser to Tidal's
-  `/connect?app=blank`. Tidal checks who you are and sends the browser back to `/auth/callback` with a one-time code; the
-  server checks the state, swaps the code for the account and a grant over `TIDAL_URL` (its key and the verifier), and
-  starts a session. Any failure lands on `/?signin=failed`, or `/?signin=unreachable` when Tidal can't be reached; the
-  reason goes to the log, never the code, the state, the grant or a session.
-- The session is a cookie (90 days, renewed once a day as you use it) that scripts on the page can't read, host-only and
-  `SameSite=Lax`. The database keeps only a SHA-256 of it, and an account's newest 50 sessions. Signing in again, as
-  anyone, ends the session the browser had.
-- The cookies' names depend on how the request came. Over HTTPS (the tunnel) they are `__Host-blank_session` and
-  `__Host-blank_flow`, both `Secure` with `Path=/` and no `Domain`. Browsers keep a cookie with a `__Host-` name only when
-  this host sets it so, and Blank reads a cookie only under exactly the name it set, made of the characters a cookie name
-  may have (around it only spaces and tabs are dropped). Over HTTPS the plain names are never read. So a cookie set from
-  another `amondsen.uk` subdomain, under a plain name or under a lookalike one such as `__Host-blank_session` behind an
-  invisible character, is not taken for Blank's session or sign-in. One case rests on the browser alone: a cookie with no
-  name whose value starts with `__Host-` (say `__Host-blank_session=...`) would reach Blank looking exactly like the real
-  one, so it relies on browsers refusing such cookies, as RFC 6265bis has them do (checked in Chromium only). Over plain
-  HTTP (the LAN preview, development) the names are `blank_session` (`Path=/`) and `blank_flow` (`Path=/auth`), and that
-  protection does not apply: anything served from the same host name, on any port, can set cookies under those names.
-  Changing between the two means signing in again.
-- Accounts are Tidal's. A new Tidal account waits for the admin's approval: until then `/api/me` names it (status
-  `pending`) and every other route answers 403. Blank asks Tidal about an account at most once a minute while it is used
-  (`/api/me` waits up to 5 seconds for that answer). Only Tidal saying the account's access has ended (revoked, declined or
-  deleted) signs it out, on every device; Tidal being down, slow or answering oddly signs nobody out, and new sign-ins say
-  Tidal can't be reached. Whether an account is the admin is `TIDAL_ADMIN_ACCOUNT_ID`, never Tidal's word.
-- *Sign out* (`POST /api/logout`) ends this device's session only. Sign out everywhere is Tidal's. Its reply tells the
-  browser to clear what it cached (`Clear-Site-Data: "cache"`), and the page removes every `blank:` key it kept in the
-  browser (a sitting's answer drafts, kept per account and sitting).
-- Sign-in starts are limited to 30 per visitor in 15 minutes: behind the tunnel the visitor's address (the header that
-  carries it is believed only from this machine), an IPv6 address counted by its /64. Every change (`POST`, `PUT`,
-  `PATCH`, `DELETE`) must come from Blank's own page: another `Origin`, or `Sec-Fetch-Site` other than `same-origin`, is
-  refused.
-- **Deleted accounts.** Once an hour (the first a minute after the start) the server asks Tidal for the accounts it has
-  deleted. Such an account is signed out at once, and seven days after Tidal deleted it its rows and uploaded files are
-  removed, so a mistake can still be put right from the backups in that week. Nothing else deletes a Tidal account's data.
-  An entry whose time can't be right (before 2026, which is what a count of seconds looks like, or more than a day ahead)
-  is skipped, and logged once while the server runs if the account has signed in here.
-- **The sample** (preview only): *Look around with sample data* (`POST /api/preview/sample`) makes a new sample account
-  each time, with a made-up sky, and signs the browser in to it. It never calls Tidal. A sample account and its files are
-  removed a day after it was made. At most 500 exist at once, at most 60 are made in an hour across everyone, and each
-  visitor can make 5 in 15 minutes (an IPv6 visitor counted by their /56, the usual size of a home line). Its id on `/api/me` is `sample-<number>`, so the page can tell it from a Tidal account. Without
-  `BLANK_PREVIEW=1` the route is 404 and sample sessions do not work.
-- The first preview's accounts (by username, from before Sign in with Tidal) are kept as they were but have no way in, and
-  their sessions were dropped when the database was first opened by this version.
+### Requirements
 
-## Subjects, exams and the timer
+- **Node 22.13 or newer** (`engines` in `package.json`), to build the page, run the tests and run the server, which uses `node:sqlite` without a flag. The unit in [Deployment](#deployment) runs it on Node 24.
+- **npm**, to install the page's dependencies and build it. The server itself has no dependencies.
+- **Tidal**, for anyone to sign in. Without it the page shows only the made-up sky and, when they are turned on, sample accounts.
 
-They are Tidal's, read and changed through the account's grant (`server/tidal-sync.mjs`; Tidal's side is
-`GET /internal/study/blank`, `POST /internal/subjects/blank` and `/internal/timer` with `app=blank`). Sample accounts
-never call Tidal.
+### Run it locally
 
-- **Subjects and exams.** Blank keeps a read copy of each account's. It is read from Tidal on the account's first page after
-  signing in, and then at most every five minutes while the account uses Blank. A page waits for a read that is due, but
-  never more than about two seconds: when Tidal is slow or down, the stored copy answers. Subjects are matched by Tidal's
-  id. A new one takes the sky's lowest free region; a renamed or recoloured one changes in place; one deleted in Tidal is
-  marked gone and keeps its stars, but takes no new stars or sources (409 "That subject was removed in Tidal."); once it
-  has no stars it gives its slot back and leaves the sky. A Tidal name that starts with a module code (`CSC2032
-  Algorithms`) is split here into the code (`CSC2032`) and the rest (`Algorithms`); any other name is all code. Exams are
-  replaced as a set; an exam on no subject, or on one Tidal no longer lists, has none. A read that failed is tried again
-  after 30 seconds while nothing from Tidal is stored yet. What Tidal sends is checked like anything from a browser: a
-  subject or exam that isn't right (a name over 200 characters, a colour that isn't `#rrggbb`, an unknown kind, a time
-  that can't be one) is left out with a line in the log saying how many and why, never naming them, and the rest are kept.
-- **Adding a subject.** `POST /api/subjects` takes `{ name }` (New topic's "Add a subject") and answers 200
-  `{ subject }`, the subject as `GET /api/sources` lists it. A Tidal account's is made in Tidal
-  (`POST /internal/subjects/blank`, which picks its colour) and kept in Blank's copy at once, split as a read splits it;
-  Notes and GetFlashed get it at their next reconcile. A sample's is made in Blank only, in a colour of the seed's
-  palette, up to 12 subjects (409 after that). A name the same as a subject's, ignoring case and spacing, gives that
-  subject back. An empty name or one over 80 characters is refused (400); Tidal unreachable is 503 "Tidal can't be
-  reached right now, so the subject wasn't added. Try again in a minute.", Tidal failing 502 and Tidal full 409, each
-  with its sentence.
-- **The timer.** A sitting can count in Tidal when it is a Tidal account's and its topic's subject is Tidal's (not a
-  sample's, not deleted in Tidal). What the API says of it, `tidal`, is what Tidal said last:
-  - `POST /api/sittings` takes `{ topicId, target }`, `target` being the go until target as an activity takes it (1 to
-    100, or 0 or left out for none; null, true, "80", 2.5 or 101 is a 400 and starts nothing). It answers at once with
-    `{ id, tidal }`: `'pending'` while Blank, in the background, asks Tidal
-    where the timer is and starts it on the topic's subject with the topic's name, unless it already runs live there (a
-    paused one is resumed by the start); `'off'` when the sitting can't count in Tidal. A start Tidal answers with 404
-    (it no longer has the subject) makes the sitting `'off'`, and it is not tried again unless he opens the sitting
-    again after leaving it (below); a read that finds the subject deleted in Tidal makes it `'off'` for good. A sitting
-    owns the timer when its own start was answered with Blank's timer on that subject, and then it alone of the
-    account's sittings does. A start Tidal never answered at all (a timeout, or the connection dropped once
-    it was sent) may have been made, so the sitting owns the timer too, beside any other, and stays `'pending'`: its
-    finish (the sweep's included) or its star's delete makes the guarded stop, at once if it has finished or gone by the
-    time the call ends, and a start never made leaves no Blank timer to stop. A sitting that carried on a timer another
-    sitting started takes it over at its finish, so its Done stops it, when no other sitting on the subject has been in
-    use since it began: the owner is finished, deleted, or has sent nothing since (Back, then another star of the
-    subject). While the PC is in use on the subject, the phone's Done leaves the timer to it. The mirror of that:
-    the owner's Done, while another open sitting
-    on the subject has been in use since the owner began and since someone was last at the owner (heard from no more
-    than two minutes before that, as pages are heard from about once a minute), hands that sitting the timer instead of
-    stopping it, and that sitting's Done stops it. So the phone's time still counts after the PC's Done, while a sitting
-    left by Back before the owner began is never handed the timer, nor is one whose page said it was left (below).
-  - `POST /api/sittings/:id/activity` takes `{ seconds, target }`, each optional: the page's clock in whole seconds
-    (kept to 12 hours) and its go until target, a whole percentage from 1 to 100 or 0 for none. Anything else (null,
-    true, "60", 2.5, 101) is a 400 and changes nothing. It answers `{ ok: true, tidal }`, `tidal` being `'pending'`
-    (Tidal has not answered yet), `'counting'` (the timer runs on the sitting's subject, not paused) or `'off'`. The page
-    sends one at once after the start, which waits for the start to settle, then at most one a minute: after any input,
-    and all along while the read step or paper writing is on screen, touched or not, for up to 3 hours after the step
-    began or the last touch (past that a page left open goes quiet, so it can't vouch for him forever). It keeps the
-    screen on meanwhile where the browser can. As the page is hidden it sends the one this minute owes at once (fetch's
-    keepalive, as JSON). As the sitting page is left inside the app (Back, a link, any other page) it sends one with
-    `leaving: true` (keepalive too), unless the sitting's finish has gone through or is under way (after a finish that
-    failed the sitting is still open, so it is sent); never as it is hidden or closed, so a phone locked for paper
-    writing is still in use. The leave keeps the clock and target as any activity does and asks Tidal nothing. Until the
-    sitting is heard from again (any activity or round, from any page) it is not in use for Tidal's timer: it is never
-    handed the timer, nor keeps another sitting from taking it over. A page that has just opened the sitting by one of
-    the app's own links or buttons says `opened: true` on its pings until one is answered (a reload or the like never
-    does: *Sittings left open*, below). The first of those after a leave ("Carry on") settles the sitting
-    again at once, as a new start would, so it counts again if the timer was stopped meanwhile; a ping from another page
-    still open on the sitting only clears the leave, so it never starts a timer he has stopped, paused or moved to
-    another app meanwhile. `leaving` and `opened` are each true or false; anything else is a 400. A round
-    saved (`POST /api/sittings/:id/rounds`) carries the clock as `seconds` too, checked the same way and kept as an
-    activity keeps it. At most once a minute Blank then
-    asks Tidal: while `'counting'` it passes the activity on, which keeps Tidal's idle clock going;
-    while `'off'` it only looks at the timer, so another subject's or app's timer is never kept going or woken by it;
-    while `'pending'` it tries the start again. Each answer keeps `tidal` up to date: a timer paused by hand in Tidal
-    reads `'off'` until it runs again, and one moved to another subject or app makes the sitting `'off'` and no longer
-    its to stop.
-  - `POST /api/sittings/:id/end` takes `{ seconds }`, the page's clock at the finish, checked as an activity's (a bad or
-    missing one is a 400 and finishes nothing; the page takes a 400 as final and doesn't try again). Its answer adds
-    `tidal: 'counted' | 'off'`: counted when the sitting was last counting, off while
-    Tidal had not answered. It never waits for Tidal: behind the answer comes the guarded stop, when the sitting owns the
-    timer. Tidal's `stop` stops whatever timer runs, so Blank reads the timer first and stops it only while it is Blank's
-    own on the sitting's subject, running or paused; one replaced in Tidal meanwhile (his own, another app's, another
-    subject's) is left running and the sitting gives it up. Nor does the finish wait for a start still settling, which
-    starts nothing once the sitting has finished and stops a timer it started too late itself. Finishing again gives the
-    same answer and changes nothing, but tries a stop owed on its subject again. A stop that failed is owed on the
-    account's subject, kept apart from the sitting: the hourly sweep tries it again (the guarded stop, or the timer
-    handed to a sitting on the subject heard from since the stop became owed) for a day, then gives it up.
-  - `DELETE /api/topics/:id` takes the star's sittings with it, so first it makes the guarded stop for any of them that
-    owns the timer (an open one that counted takes it over first, as a finish would; the star's own sittings never
-    count as in use). The delete waits for that, each call to Tidal within two seconds, and goes ahead whatever Tidal
-    says: a stop that fails is owed, as at a finish, and outlives the star. It does not wait for a sitting's start still
-    out to Tidal: when that answer lands, unless an open sitting on the subject already has the timer, the timer it
-    began is handed to a sitting on the subject heard from since the gone one began and in the two minutes before the
-    answer landed, or else stopped (owed, as at a finish, if that fails).
-  - `GET /api/home`'s `week.inTidal` says whether this week's finished sittings with some time were counted in Tidal:
-    `'all'`, `'some'` or `'none'` of them, from each sitting's `tidal` at its finish. A sitting still open has no say
-    (its `tidal` is Tidal's live word, not how it will finish). A sample account's is `null`, and its figure says nothing about Tidal.
-  A call that fails keeps what Tidal said last, is logged, and never stops a sitting. Only Tidal saying the grant has
-  ended signs the account out, and a sitting started or finished meanwhile is still saved and answered.
-- **Sittings left open** (`server/sittings.mjs`). The page's clock counts from start to stop and never stops itself, so a
-  sitting goes on until it is finished. Each activity keeps the page's clock and target and when someone was last at the
-  sitting (its start counts too, and each round saved, with its clock). `GET /api/topics/:id` adds `open`: the topic's open sitting
-  someone was at within the last 12 hours, with its rounds so far (each with its marks by point, not its attempt), its
-  clock (`elapsed`, seconds), target and `tidal`, or null; the page carries that sitting on instead of starting another.
-  Only the app's own links and buttons to a sitting's address (`/sit/:topic`) start a sitting, or mark its pings
-  `opened`: a reload, a tab the browser restores, a typed or bookmarked address, Back or Forward, or the full page load
-  of "Sign in again" carries an open sitting on unmarked, and with none open puts the topic page (`/topic/:topic`) in its
-  place, whose button starts one. So a finished sitting's page, reloaded or gone back to, never starts Tidal's timer. The
-  app's own way there leaves a one-time mark in the history entry's state, which the sitting page takes out as it opens
-  (`src/lib/router.ts`).
-  `GET /api/home` adds `open: { topicId, name }`, the sitting to carry on, for Tonight. Once an hour (the first a minute
-  after the start) a sweep finishes every sitting with no activity for 12 hours, oldest first, at its last activity and
-  with the clock kept then, as "I'd stopped" would, and makes the guarded stop if the sitting owns the timer (owed, as at
-  a finish, if it fails); it is then counted or not in Tidal by what Tidal said last, as a finish from the page is. A sitting someone came back to
-  while the sweep was busy with others stays open.
+Install the page's dependencies and build it once, then start the server. It needs an admin account id, a lowercase UUID, before it will start; for a first look, any will do:
 
-## Visitors and files
+```bash
+npm install
+npm run build
+BLANK_PREVIEW=1 TIDAL_ADMIN_ACCOUNT_ID="$(node -e 'console.log(crypto.randomUUID())')" npm start
+```
 
-- **The front page's sky** (`GET /api/preview`, no sign-in): a made-up sky, never any account's (not the admin's, not
-  anyone's), in the preview and live alike. It is the sample's sky (`server/seed.mjs`: 28 topics in three subjects across
-  every stage), seeded afresh into a database in memory, with how many stars are in each stage, the stars healed, the
-  minutes and the sittings this week. Since none of it is real, its names show. Nothing that makes it is handed the
-  server's database. It is worked out at most once a minute and may be cached by anyone for that minute
-  (`Cache-Control: public, max-age=60`).
-- **Room for files.** Each account's uploads add up to at most `BLANK_FILES_LIMIT_BYTES` (a sample's to
-  `BLANK_SAMPLE_FILES_LIMIT_BYTES`, the admin's to anything), its uploads still arriving included; past that an upload is
-  refused (507) before any of it is written, with how to make room. Nobody but the admin adds a file that would leave the
-  disk the files go to with less than `BLANK_MIN_FREE_BYTES` free, counting everyone's uploads still arriving. A sample's
-  rows (its sources, stars, sittings, rounds and cards: what is written into them, and 100 bytes for each row besides)
-  count against its limit together with its files, so a sample that is full is told "There isn't room for this in the
-  sample's 25 MB. Remove a topic or a PDF to make room." whatever it was adding, a sitting included.
-- **Room for everything else** (ruling R30). Nobody but the admin saves any change (every POST, PUT or PATCH under
-  `/api` but signing out and uploads, which have their own check) while the disk has less than `BLANK_MIN_FREE_BYTES`
-  free: 507, "The server is short of space, so changes can't be saved right now.". Each account keeps at most 1,000
-  stars and 500 sources (PDFs, notes and templates) (a sample 100 and 50, and 200 cards kept here), and a sitting has at most
-  200 rounds; a sample also keeps at most 1,000 sittings and 5,000 rounds (ruling R35), and a start refused makes
-  nothing; past one, 507 with a sentence saying what to remove. A star has at most 2,000 points and a send at most
-  200 cards (400, each with its sentence); the page stops at both before it sends. A note (`POST /api/sources` with
-  `kind: 'note'`) holds at most 2,000 lines, each a heading, a paragraph or a point of up to 4,000 characters, or a
-  picture (`{ type: 'image', src, caption? }`, `src` a `data:image/(png|jpeg|gif|webp);base64,` address or one of the
-  account's own kept pictures, `/api/files/<name>`, the caption up to
-  300 characters, at most 40 a note), and nothing else (any other field is dropped): past any, 400 "A note can hold up to
-  2,000 lines.", "A line in a note can be up to 4,000 characters.", "A picture's caption can be up to 300 characters." or
-  "A note can hold up to 40 pictures.", and a line of any other shape (a picture from anywhere else included) "That note
-  could not be read.". A picture is never kept in the note: its bytes must be a picture of the type the address says
-  (else "That note could not be read."), are written to a file named by the account and the bytes' hash
-  (`<account>-<24 hex>.<ext>`, the same picture one file), and the note keeps `/api/files/<name>`. A sample's pictures
-  count against its room as its files. A star's points name the same file, so a topic shows its picture whatever later
-  happens to the note; a picture file goes once no note or star names it. A star's point count and a source's
-  item count are kept in their rows (`point_count`, `item_count`, filled in for older rows at start), so lists never read
-  whole contents.
-- **Uploads.** A PDF must start `%PDF-` and a photo with a JPEG's first bytes, or it is refused (415, "That file isn't a
-  PDF." or "That photo isn't a JPEG."). Each is written to a `.part` file and renamed once whole, so a file named in a
-  row is always complete. An hourly sweep removes uploaded files no row names (and `.part` files left behind) once they
-  are a day old.
-- **Serving.** Files are streamed; one that is gone gives 404 and a reader who leaves part-way leaves nothing open. A
-  photo of his pages is never cached (`no-store`); a PDF is (`private`, a year). The page's own files come only from the
-  build folder: an address that can't be decoded or holds a NUL is 400, "That address could not be read.", one that
-  reaches outside the folder is 404, and an `/api` address never gets the page (404 JSON). Every reply carries the
-  content security policy, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and
-  `X-Frame-Options: DENY`, and over HTTPS `Strict-Transport-Security` (a year).
-- **Removing files.** `DELETE /api/topics/:id` removes a star with its sittings and rounds, and its rounds' photos and
-  its points' pictures once nothing else of the account names them. `DELETE /api/sources/:id` removes a source no star
-  is made from (otherwise 409, "This PDF is used by 2 topics." or, for a note, its topics named: "This note is used by 2
-  topics: D-Day and Stalingrad. Delete those topics first to remove the note."), and its PDF or pictures once nothing
-  else names them. Both act on the account's own rows only.
-- **A note in use keeps what its topics were made from** (fix round, 18 December). Changing a note's content (`PUT` with
-  `content`, or a refresh from Notes) while a star is made from it keeps the old row, marked `retired`, for those stars,
-  and the change becomes a new row with a new id (the answer gives it). A retired row is never listed and can't be
-  changed, removed or made into a new topic (404); it goes, with any file only it names, when the last star made from it
-  does. A note no star uses changes in place. Key facts read only listed notes.
+Then open http://127.0.0.1:8795. With no Tidal, nobody can sign in, and the log says so; with `BLANK_PREVIEW=1`, *Look around with sample data* opens a sample account, which needs no Tidal. Without `npm run build` the server has no page to show, and answers 503 `Blank has not been built yet.` Data goes to `data/` in this folder, which git ignores.
 
-**Notes.** New topic's first choice is his notes (his look, 17 December): he writes one in Blank, a title and a page
-with one point per line, a line starting with `#` a heading (not a point, but what a round with hints shows), and it is
-kept under the subject as a note source; or he picks one he wrote. Either is then used as any note is: the whole note or
-the sections he picks. Templates are no longer offered; stars already made from one keep working.
+To sign in, run Tidal beside it with Blank linked: give Tidal `TIDAL_BLANK_URL=http://127.0.0.1:8795` and a `TIDAL_BLANK_KEY` of 32 or more characters, and start Blank with the same key, Tidal's addresses and the admin's id in that Tidal (see [step 6](#6-link-blank-and-tidal)):
 
-A note written in Blank can be edited (New topic opens the note writer with its lines, saved with
-`PUT /api/sources/:id`) and removed (after asking, `DELETE /api/sources/:id`). Edit is offered only when the writer keeps
-the note as it is (headings one to three and top-level points, no key facts or pictures); otherwise the row says "This
-note can't be edited here: it has key facts, pictures or longer paragraphs the note writer can't keep.".
+```bash
+TIDAL_ADMIN_ACCOUNT_ID=<the admin's id in Tidal> TIDAL_URL=http://127.0.0.1:8790 TIDAL_PUBLIC_URL=http://127.0.0.1:8790 TIDAL_APP_KEY=<the same key> npm start
+```
 
-**Notes and cards through Tidal** (the notes and cards design, 18 December). Blank never calls Notes or GetFlashed: it
-asks Tidal with the account's grant, and Tidal asks the app (`GET /internal/notes/list`, `GET /internal/notes/item?id=`,
-`POST /internal/cards`). A sample account never asks Tidal.
+Open Blank at the address Tidal has for it (`TIDAL_BLANK_URL`): the sign-in comes back there, and its cookie belongs to that address. Notes from Notes and cards to GetFlashed also need those apps linked to the same Tidal.
 
-- `GET /api/notes` lists the account's notes in Notes, newest first, each `{ id, title, notebook, updatedAt, headings,
-  subjectId }` (`subjectId` is Blank's number for the subject Tidal links the notebook to, or null). `GET /api/notes/:id`
-  gives one, `{ note: { id, title, updatedAt, blocks, subjectId } }`, its blocks as Blank keeps them (a picture Blank
-  can't show, or a block of another shape, is left out). A sample account: 404 "Sign in with Tidal to use your notes from
-  Notes.". A note not in Notes: 404 "That note isn't in Notes any more. It may have been deleted or moved to the bin.".
-  Tidal's own sentence is passed on for Notes not linked (503) or not answering (502); Tidal out of reach is 502 "Tidal
-  can't be reached right now. Try again in a minute.".
-- `POST /api/notes/:id/copy` `{ subjectId }` keeps a copy of the note in the subject as a note source, read from Notes by
-  the server (never sent by the page), with `content.origin = { app: 'notes', id, updatedAt }`; listed sources say
-  `origin: 'notes'`. A subject keeps one copy of each note: unchanged, it is given back (200); changed in Notes, it is
-  refreshed (200, a new id when a star uses it); none yet, a copy is made (201). Pictures Notes sends are kept as files
-  (above); one that isn't a picture is left out. New topic's "From Notes" makes its topic from this copy.
-  `GET /api/notes` and `GET /api/notes/:id` read the account's subjects from Tidal first when due, so a subject newly
-  linked shows. The notes list may be up to 8 MB (other Tidal replies 2 MB).
-- `POST /api/sources/:id/refresh` reads a copied note from Notes again: its title and blocks become what Notes holds now
-  and its origin takes the new `updatedAt`. A copy can't be edited here (`PUT` with `content`: 409 "A note from Notes
-  can't be edited in Blank. Refresh it from Notes instead."); it can be removed like any source.
-- `POST /api/cards` from a Tidal account sends the cards to the deck Tidal links to the subject, up to 50 and about
-  900 kB a call (GetFlashed takes 1 MB), and answers `{ sent, deck }`; nothing is kept in Blank. It reads the subjects
-  from Tidal first when due. No deck: 409 "This subject has no GetFlashed deck yet. Open GetFlashed once so Tidal can
-  make one, then send again."; the subject removed in Tidal: 404 (or 409 once Blank knows) "That subject was removed in
-  Tidal."; GetFlashed out of reach: 502 "GetFlashed could not be reached. Try again in a minute."; a later call failing,
-  whatever the reason, says how many went first ("50 of the 70 cards reached GetFlashed before it stopped. ...") and
-  adds `sent`. The page then unticks those it sent first, so sending again sends only the rest, and when GetFlashed was
-  out of reach says to look in the deck first (a call that timed out may still have added its cards). The sample keeps
-  its cards in Blank's own database, up to 200.
-- Cards a Tidal account kept in Blank before cards went through Tidal are not lost: `GET /api/home` gives
-  `cardsWaiting` (those of subjects not removed; 0 for a sample) and Tonight offers "Send them".
-  `POST /api/cards/waiting` sends them subject by subject in the same calls, removing each from Blank only once it is in
-  GetFlashed, and answers `{ sent, left }`; a failure says how many went and adds `{ sent, left }`. One send at a time an
-  account (409 "Those cards are being sent already."); a sample: 409 "The sample keeps its cards in Blank.". Nothing is
-  moved at deploy.
-- The deep link `/new?notes=<id>&heading=<text>` (Notes' "Test me on this") opens New topic on "From Notes" with that
-  note chosen and, when the heading matches one, that section picked; the subject is the one Tidal links the note to,
-  else he picks one. Someone not signed in signs in first and comes back to the link.
+### Working on the page
+
+The page is in `src/`. `public/` holds the files copied into `dist/` as they are: the icon, PDF.js's data in `pdfjs/`, and two example pictures in `demo/`. To change the page, run the server in one terminal and Vite's dev server in another:
+
+```bash
+npm run dev
+```
+
+Then open the address it prints. It reloads as you edit and passes `/api` and `/auth` on to the server at `BLANK_SERVER`, `http://localhost:8795` unless set. With `BLANK_PREVIEW=1` on the server, a sample account gives a signed-in page to work on without Tidal. `npm run build` checks the types with `tsc` and builds the page into `dist/`, which the server serves (`BLANK_DIST` moves it).
+
+### Configuration
+
+The server reads these environment variables once, at the start, and an empty value counts as not set. A value that breaks its rule stops the start with a one-line message and exit status 78.
+
+**The server**
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TIDAL_ADMIN_ACCOUNT_ID` | none | **Required.** The admin's account id in Tidal, a lowercase UUID (see [step 3](#3-the-settings-file)). Without it, or with anything but a lowercase UUID, Blank does not start. |
+| `PORT` | `8795` | The port to listen on, a whole number from 1 to 65535. |
+| `HOST` | `127.0.0.1` | The address to listen on: this machine only, unless set. |
+| `BLANK_DATA` | `data/` here | Where the database, `flow-key` and the uploaded files are kept (see [Storage](#storage)). |
+| `BLANK_DIST` | `dist/` here | Where the built page is (made by `npm run build`). |
+| `BLANK_PREVIEW` | off | `1` offers signed-out visitors sample accounts (see [Accounts and signing in](#accounts-and-signing-in)); `0`, or leaving it out, does not. Any other value stops the start. |
+| `TZ` | `Europe/London` | The time zone for days and weeks: Tonight's date, the week from Monday, and how far off an exam is. |
+
+**Tidal**
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TIDAL_URL` | none | Tidal's address as this server reaches it, such as `http://127.0.0.1:8790`, for the calls between the servers. |
+| `TIDAL_PUBLIC_URL` | none | Tidal's public address, where the browser is sent to sign in, and the link to Tidal in the account menu. |
+| `TIDAL_APP_KEY` | none | Blank's key to Tidal, the same as Tidal's `TIDAL_BLANK_KEY`, 32 or more characters. |
+
+Both addresses must be `http` or `https`, with no name, password, query or `#`, and lose any `/` at their end. Without all three, nobody can sign in: the server still starts, says so in its log, and shows the made-up sky.
+
+**Limits**
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BLANK_FILES_LIMIT_BYTES` | `1073741824` (1 GB) | How many bytes of files one account may keep: PDFs, photos of written pages and pictures in notes. The admin has no limit. |
+| `BLANK_SAMPLE_FILES_LIMIT_BYTES` | `26214400` (25 MB) | The same for a sample account, whose rows count against it too. |
+| `BLANK_MIN_FREE_BYTES` | `1073741824` (1 GB) | The free space kept on the disk that holds `BLANK_DATA`: below it, nobody but the admin adds a file or saves a change. |
+
+These three take a whole number of bytes, in digits only; `0` is allowed.
+
+Vite's dev server reads one more, `BLANK_SERVER` (`http://localhost:8795` unless set): the server it passes `/api` and `/auth` on to.
+
+## Deployment
+
+These steps make Blank a systemd service on a Linux server or container, as root there, on the same machine as Tidal. They assume it already has a Cloudflare Tunnel or another way in from the internet with HTTPS. The page is built first, on the machine you build on, from a checkout of this repo; `<server>` below stands for the server's address over SSH.
+
+### 1. Node 24 in `/opt/node24`
+
+Blank needs Node 22.13 or newer, and the unit in step 4 starts `/opt/node24/bin/node`. A server set up for Tidal as its README describes already has it. Otherwise put Node 24 there; these commands install 24.22.0, and for another 24.x, change the version in each name.
+
+```bash
+apt update && apt install -y curl xz-utils
+cd /root && curl -fsSLO https://nodejs.org/dist/v24.22.0/node-v24.22.0-linux-x64.tar.xz -O https://nodejs.org/dist/v24.22.0/SHASUMS256.txt
+grep ' node-v24.22.0-linux-x64.tar.xz$' SHASUMS256.txt | sha256sum -c -
+tar -xJf node-v24.22.0-linux-x64.tar.xz -C /opt && ln -sfn /opt/node-v24.22.0-linux-x64 /opt/node24
+```
+
+The checksum line must say `OK` before you unpack.
+
+### 2. The user and the files
+
+```bash
+useradd --system --home /var/lib/blank --create-home --shell /usr/sbin/nologin blank && chown blank:blank /var/lib/blank && chmod 700 /var/lib/blank
+```
+
+`/var/lib/blank` holds the database, with every account's subjects, topics and sittings, and the uploaded files. To keep them on a disk or volume of their own, mount it there before this line (`useradd` then warns that the folder exists, which is harmless).
+
+On the build machine, build the page and copy it across with the server. The server needs only `dist/` and `server/`, and nothing installed beside them:
+
+```bash
+npm ci && npm run build
+tar -czf - dist server | ssh root@<server> 'mkdir -p /opt/blank && tar -xzf - -C /opt/blank --no-same-owner'
+```
+
+### 3. The settings file
+
+`/etc/blank.env` holds the settings that are not in the unit. Make it readable by root only:
+
+```bash
+install -m 600 /dev/null /etc/blank.env
+```
+
+Then add the settings with an editor, one per line:
+
+```
+TIDAL_ADMIN_ACCOUNT_ID=<the admin's account id in Tidal>
+TIDAL_URL=http://127.0.0.1:8790
+TIDAL_PUBLIC_URL=https://<Tidal's public address>
+TIDAL_APP_KEY=<Blank's key, the same as TIDAL_BLANK_KEY in Tidal's settings (step 6)>
+```
+
+To find the admin's id, sign in to Tidal as the admin and open `https://<Tidal's public address>/api/me`: it is `user.id`, in the account whose `role` is `admin`.
+
+`BLANK_DATA` and `PORT` are set in the unit; leave them out of this file, which would override them (systemd lets `EnvironmentFile=` override `Environment=`). `BLANK_PREVIEW=1` goes here to offer sample accounts, and the limits if the defaults do not suit.
+
+### 4. The unit
+
+Write the unit, then start it:
+
+```bash
+cat > /etc/systemd/system/blank.service <<'EOF'
+[Unit]
+Description=Blank
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=blank
+Group=blank
+WorkingDirectory=/opt/blank
+Environment=BLANK_DATA=/var/lib/blank
+Environment=PORT=8795
+EnvironmentFile=/etc/blank.env
+ExecStart=/opt/node24/bin/node server/server.mjs
+Restart=on-failure
+RestartSec=3
+RestartPreventExitStatus=78
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload && systemctl enable --now blank
+```
+
+That starts Blank now and on every boot, as the `blank` user from `/opt/blank`, with `BLANK_DATA=/var/lib/blank` and `PORT=8795`, on Node 24, and restarts it 3 seconds after a failure. `systemctl status blank` should show it running, and `journalctl -u blank` should say `blank on http://127.0.0.1:8795`.
+
+A start that needs a person, such as a missing or wrong setting or a data folder that can't be opened, says why in one line and exits with status 78. The unit's `RestartPreventExitStatus=78` stops systemd retrying, since a retry would fail the same way. Fix the cause, then `systemctl start blank`.
+
+### 5. The tunnel
+
+Add a public hostname to the tunnel with the service `http://127.0.0.1:8795`. The tunnel provides HTTPS, under which the cookies are `Secure` and carry the `__Host-` prefix (see [Security and privacy](#security-and-privacy)). Put nothing in front of the hostname that asks visitors to sign in, such as an access policy: the sign-in has to reach Blank, and the server itself refuses every request for an account's data that has no valid session.
+
+With `HOST` at `127.0.0.1`, its default, nothing else on the network can reach Blank. Blank trusts the visitor's address the tunnel passes on (`cf-connecting-ip`), for its rate limits, only on connections from this machine, and takes a request as HTTPS when the tunnel says so (`cf-visitor` or `x-forwarded-proto`).
+
+### 6. Link Blank and Tidal
+
+Blank and Tidal share one key. Make it (`openssl rand -hex 24`) and put it in both settings files: in Tidal's `/etc/tidal.env` as `TIDAL_BLANK_KEY`, with Blank's public address as `TIDAL_BLANK_URL`; and in `/etc/blank.env` as `TIDAL_APP_KEY`, beside `TIDAL_URL` and `TIDAL_PUBLIC_URL` (step 3). Tidal's keys for its apps must all differ. Then restart both:
+
+```bash
+systemctl restart tidal blank
+```
+
+Tidal sends the browser back to `TIDAL_BLANK_URL` after a sign-in, and gives that address to Notes for *Test me on this*. Notes from Notes and cards to GetFlashed need those two apps linked to Tidal as well, with the addresses at which Tidal reaches them on this machine in Tidal's settings (`TIDAL_NOTES_INTERNAL_URL` and `TIDAL_FLASHCARDS_INTERNAL_URL`; see Tidal's README).
+
+### Running it
+
+#### Updating
+
+Build the new version on the build machine, copy it across in place of the old page and server, and restart:
+
+```bash
+npm ci && npm run build
+tar -czf - dist server | ssh root@<server> 'rm -rf /opt/blank/dist /opt/blank/server && tar -xzf - -C /opt/blank --no-same-owner && systemctl restart blank'
+```
+
+The database and files in `/var/lib/blank` are not touched, and `/etc/blank.env` and the unit stay as they are.
+
+#### Backups
+
+Back up `/var/lib/blank`: `blank.db` with `blank.db-wal` and `blank.db-shm`, `flow-key`, and `files/`. While Blank runs, recent changes may still be in `blank.db-wal`, so a copy taken then can miss them or catch the database between two writes; for an exact copy, stop Blank first (`systemctl stop blank`), copy the folder, and start it again. To put a copy back, stop Blank, replace the folder's contents with the copy, owned by `blank`, and start it.
+
+#### Storage and the file limits
+
+Each account may keep 1 GB of files (`BLANK_FILES_LIMIT_BYTES`): PDFs, photos of written pages and the pictures in notes. A sample account may keep 25 MB (`BLANK_SAMPLE_FILES_LIMIT_BYTES`), its rows included, and the admin has no limit. Uploads still arriving count too, so two at once can't both pass the limit. Over it, a new file is refused: "There isn't room for this in your 1 GB for files. Remove a PDF or a topic with photos to make room."
+
+While the disk holding `/var/lib/blank` has less than 1 GB free (`BLANK_MIN_FREE_BYTES`), nobody but the admin adds a file ("The server is short of space, so new files can't be added right now.") or saves a change ("The server is short of space, so changes can't be saved right now."). Signing out and removing things still work.
+
+Accounts other than the admin's also have caps on what they keep, each refused with a sentence: 500 notes and PDFs, 1,000 topics and 200 rounds a sitting. A sample keeps up to 12 subjects, 50 notes and PDFs, 100 topics, 1,000 sittings, 5,000 rounds and 200 cards. To change a file limit, edit `/etc/blank.env` and restart Blank; for more room on the disk, grow the disk or volume that holds `/var/lib/blank`.
+
+#### Logs
+
+`journalctl -u blank`. Besides the start-up lines, it says why a sign-in failed, when Tidal could not be reached or ended an account's access, when rows from Tidal were left out (by reason only), when a sweep failed, each deleted account whose data was removed (`Removed the data of a deleted account (<id>).`), and how many sample accounts were removed. A sign-in code, state, verifier, grant or key is never logged.
+
+#### If someone can't sign in
+
+Passwords belong to Tidal, so a forgotten one is reset in Tidal, and nothing in Blank changes. A new account waits for the admin's approval in Tidal. Sign-in starts are limited to 30 per address in 15 minutes. If Tidal can't be reached, the sign-in says so, and everyone already signed in carries on: only Tidal saying that an account's access has ended (revoked, declined or deleted) signs it out.
+
+### Upgrading
+
+Version 1.0.0 is Blank's first release. Each start brings a database from an earlier build up to date by itself, in place: it adds the columns and indexes this version uses and fills in the counts it keeps. Accounts from the earliest preview builds, which had usernames of their own, are kept, but nobody can sign in to them, and their sessions are dropped. Cards that earlier builds kept in Blank wait on Tonight, where *Send them* sends them to GetFlashed.
+
+Copy `/var/lib/blank` aside, with Blank stopped, before the first start of a new version. To go back, stop Blank, put back that copy and the old code, and start it.
+
+#### Settings no longer read
+
+| Setting | Why |
+| --- | --- |
+| `BLANK_INSECURE_COOKIE` | Cookies are `Secure` whenever the request came over HTTPS. Each start warns while it is set. |
+
+## Testing
+
+| Command | What it runs |
+| --- | --- |
+| `npm test` | Every `test/*.test.mjs` with Node's own test runner, one file at a time, with type stripping, so the page's helpers in `src/lib/` are tested in Node too. Most of them start the real Blank server on free ports with temporary data, against a stand-in for Tidal (`test/testing/fake-tidal.mjs`) that answers as Tidal does for the apps' keys, so they need nothing else checked out. Run `npm install` first: one test reads the PDF.js build the page ships. |
+| `npm run build` | The type check (`tsc --noEmit`) and the production build. |
+
+A few tests skip themselves where the machine can't do what they check: connecting from `127.0.0.2`, or folder modes, which root ignores.
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| `index.html` | Vite's starting file for the page (the built one is `dist/index.html`) |
+| `src/main.tsx`, `src/App.tsx` | The page's entry point and top level: the header, the tab bar, the account menu and the routes |
+| `src/pages/` | Tonight, the Sky, Topics, the topic page, New topic (its steps in `newtopic/`), the sitting (its steps in `sitting/`), and the front page with the sign-in and waiting cards (`SignIn.tsx`) |
+| `src/components/` | The night sky, the stars, the constellations, the cards and the heal and supernova moments (`stars/`); the material as a sitting shows it, slides drawn from PDFs, and tidying points |
+| `src/lib/` | The API client, the router, reading PDFs, making points, the sitting's rules, the sky's layout and words, Tonight's figures, notes from Notes, the types and helpers |
+| `src/styles/` | The design tokens and the page's frame |
+| `public/` | Files copied into `dist/` as they are: the icon, PDF.js's data (`pdfjs/`) and two example pictures (`demo/`) |
+| `dist/` | The built page, made by `npm run build` (git ignores it) |
+| `vite.config.ts`, `tsconfig.json` | The build and the dev server's proxy; the type checks |
+| `server/server.mjs` | The server: the routes, uploads and files, the page, and the start-up |
+| `server/*.mjs` | Its parts: `config` (the settings), `http`, `db` (the database and its upgrades), `auth` (sign-in through Tidal), `accounts` (accounts, grants and sessions), `stars` (the star life cycle), `sky` and `sky-data` (where constellations and stars go), `stats` (Tonight's figures and suggestions), `sittings`, `storage` (room for files), `tidal-client`, `tidal-sync` (subjects, exams and the timer), `deleted` (deleted and sample accounts), `preview` and `seed` (the made-up sky and the sample), `repeat` (the sweeps) and `log` |
+| `test/` | The tests, and in `test/testing/` the stand-in for Tidal and the helpers |
+| `docs/release-notes/` | The notes for each release |
+
+## API overview
+
+### Conventions
+
+- Requests and replies are JSON, except uploads, which are sent as they are, and files. An error is `{ "error": "<sentence>" }`, and an unexpected one is 500 `Something went wrong.` Replies carry `Cache-Control: no-store` unless said otherwise below.
+- A JSON body must be sent as `application/json` (415 otherwise), be at most 4 MB (413), and be an object (400).
+- A change (`POST`, `PUT`, `PATCH` or `DELETE`) sent from another site's page, with an `Origin` other than this server's own or a `Sec-Fetch-Site` other than `same-origin`, is refused with 403 `Cross-site request refused.`
+- The routes marked *Approved* need a signed-in, approved account: without a session they answer 401 `Sign in first.`, and a waiting account gets 403 `Your account is waiting for approval.`
+- A `POST`, `PUT` or `PATCH` from anyone but the admin, other than signing out and uploads, which check their own room, answers 507 `The server is short of space, so changes can't be saved right now.` while the disk has less than `BLANK_MIN_FREE_BYTES` free.
+- Subjects, sources, topics and sittings are numbered by the server. One that is not the account's own is 404 `Not found.`, and a subject removed in Tidal takes nothing new (409).
+
+### Page API
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `GET /api/me` | Anyone | `{ account, tidalUrl, preview }`: the signed-in account (`id`, `username`, `displayName`, `status` and `role`) or `null`, Tidal's public address, and whether sample accounts are offered. A check with Tidal that is due is waited for, up to 5 seconds. |
+| `GET /api/auth-options` | Anyone | `{ google }`: whether to offer *Continue with Google*, as Tidal says. |
+| `POST /api/logout` | Anyone | Ends this device's session, clears the cookie, and sends `Clear-Site-Data: "cache"`. |
+| `GET /api/preview` | Anyone | The made-up sky for the front page, `{ subjects, stars, counts, healedThisWeek, minutesThisWeek, sittingsThisWeek }`, the same for everyone and cached for a minute (`public, max-age=60`). |
+| `POST /api/preview/sample` | Anyone | With `BLANK_PREVIEW=1`, makes a sample account and signs this browser in to it; otherwise 404. At most 500 samples exist at once (503), 5 are made per address in 15 minutes (429, IPv6 addresses counted by /56), and 60 an hour in all (503). |
+| `GET /api/sky` | Approved | `{ subjects, stars }`: every constellation, and every star with its stage. |
+| `GET /api/home` | Approved | Tonight: `{ subjects, stars, today, nextExam, bright, week, healed, novaUnseen, suggestions, open, cardsWaiting }`. |
+| `POST /api/subjects` | Approved | `{ name }`, 1 to 80 characters: adds a subject in Tidal, or for a sample in Blank. 503 when Tidal can't be reached, 502 when it can't add it, 409 when the account has as many as Tidal can hold. |
+| `GET /api/sources` | Approved | `{ sources, subjects }`: the account's notes and PDFs, without their contents, and its subjects. |
+| `GET /api/sources/<id>` | Approved | One note or PDF, with its contents. |
+| `POST /api/sources` | Approved | `{ subjectId, kind, title, content }` (201): a `note` (up to 2,000 lines of up to 4,000 characters, and 40 pictures in PNG, JPEG, GIF or WebP, sent as `data:` addresses and kept as files, with captions up to 300 characters), a `pdf` (one of the account's uploaded PDFs, with up to 600 slides), or a `template` (up to 200 prompts with answers, which the page no longer offers). A title up to 200 characters. 507 past 500 notes and PDFs. |
+| `PUT /api/sources/<id>` | Approved | Changes one. When topics are made from it, they keep the old content, and the answer is the new source with its own id. A copy of a note from Notes takes no new content (409). |
+| `DELETE /api/sources/<id>` | Approved | Removes one, unless topics are made from it (409). |
+| `GET /api/notes` | Approved | Notes from Notes, through Tidal: `{ notes: [{ id, title, notebook, updatedAt, headings, subjectId }] }`, newest first, up to 2,000. 404 for a sample. |
+| `GET /api/notes/<id>` | Approved | One note from Notes, as blocks of headings, paragraphs, list items and pictures. 404 when it is no longer in Notes. |
+| `POST /api/notes/<id>/copy` | Approved | `{ subjectId }`: keeps a copy of the note in the subject (201), or answers with the copy kept already (200), brought up to date when Notes has changed the note. |
+| `POST /api/sources/<id>/refresh` | Approved | Reads a copy of a note from Notes again. |
+| `GET /api/keyfacts/<subjectId>` | Approved | `{ facts }`: every key fact in the subject's notes. |
+| `POST /api/uploads?kind=pdf` or `kind=photo` | Approved | The file itself, a PDF as `application/pdf` or a photo as `image/jpeg`, with its `Content-Length`, up to 60 MB (413 past it); answers 201 `{ file }`, its name. Any other type, or a file whose first bytes are not a PDF's or a JPEG's, is 415, and one the account or the disk has no room for 507. |
+| `GET /api/files/<name>` | Approved | One of the account's own files. A PDF may be cached privately for a year (`private, max-age=31536000, immutable`); photos and pictures are never cached. |
+| `POST /api/topics` | Approved | `{ subjectId, sourceId, name, points, selection }`: a new topic, and its star in the subject's region (201). A name up to 120 characters, and 1 to 2,000 points. 409 when the source belongs to another subject, 507 past 1,000 topics. |
+| `GET /api/topics/<id>` | Approved | `{ topic, subject, source, keyFacts, star, life, open }`: the topic, its star now, its life over the last 60 days, and its sitting left open, if any. |
+| `PUT /api/topics/<id>` | Approved | `{ name, points }`: renames the topic or changes its points. |
+| `DELETE /api/topics/<id>` | Approved | Deletes the star, with its sittings, rounds and photos, stopping Tidal's timer first if one of its sittings has it. |
+| `POST /api/topics/<id>/nova-seen` | Approved | Notes that the supernova moment has been shown. |
+| `POST /api/sittings` | Approved | `{ topicId, target }`, the target from 1 to 100, or 0 or none: starts a sitting, 201 `{ id, tidal }`, where `tidal` is `pending` while the timer is settled with Tidal, or `off`. |
+| `POST /api/sittings/<id>/activity` | Approved | `{ seconds, target, leaving, opened }`, each optional: the page's clock and what it is doing. Answers `{ ok, tidal }`, where `tidal` is `pending`, `counting` or `off`. The clock is kept to 12 hours. |
+| `POST /api/sittings/<id>/rounds` | Approved | `{ kind, mode, results, attempt, photo, seconds }`: a scored round, 201 `{ n, got, total }`. `kind` is `full`, `missed` or `hints`, `mode` is `typed` or `paper`, each result is 1, 0.5 or 0, and the attempt is up to 100,000 characters. A sitting takes up to 200 rounds; once it has ended, 409. |
+| `POST /api/sittings/<id>/end` | Approved | `{ seconds }`: finishes the sitting and says what it did, `{ before, after, healed, firstLight, seconds, rounds, next, tidal }`, `tidal` being `counted` or `off`. Asked again, it gives the same answer. |
+| `POST /api/cards` | Approved | `{ subjectId, cards: [{ front, back }] }`, 1 to 200 cards, fronts up to 1,000 characters and backs up to 4,000: sends them through Tidal to the subject's deck in GetFlashed, 201 `{ sent, deck }`. 409 when the subject has no deck yet, 502 when GetFlashed can't be reached; a send that stops part-way says how many went, in `sent`. A sample keeps its cards in Blank. |
+| `POST /api/cards/waiting` | Approved | Sends the cards an earlier build kept in Blank: `{ sent, left }`. 409 while a send is under way, and for a sample. |
+
+### Browser routes
+
+| Route | What it does |
+| --- | --- |
+| `GET /auth/start?via=password`, `google` or `signup` | Starts a sign-in through Tidal. |
+| `GET /auth/callback?code&state` | Where Tidal sends the browser back. It sets the session cookie and opens the page, or goes to `/?signin=failed`, or `/?signin=unreachable` when Tidal can't be reached. |
+
+Both answer `GET` only (405 otherwise), and nothing else lives under `/auth`. Any other address outside `/api` is the page: a file of the build, or `index.html`, for `GET` and `HEAD`.
+
+Blank has no internal API: no other server calls it.
+
+## Security and privacy
+
+- **No passwords.** Blank keeps none: people sign in through Tidal.
+- **Tokens.** A session token is 32 random bytes that exist only in the browser's cookie; the server keeps a SHA-256 hash of it, so a copy of the database cannot be used to sign in, and every sign-in makes a new one. The sign-in itself uses PKCE and a random state, held in a cookie signed with HMAC-SHA256 under `flow-key` and used once, and the state is compared in constant time.
+- **Grants.** Each account's Tidal grant is kept in the database and sent only to Tidal, never to the page.
+- **Cookies** are `HttpOnly` and `SameSite=Lax`, with no `Domain`. Over HTTPS they are `Secure` and carry the `__Host-` prefix (`__Host-blank_session` and `__Host-blank_flow`), which a browser accepts only from this very host, so a page on another subdomain can't plant one; over HTTPS only those names are read. Over plain HTTP, as in development, they are `blank_session` and `blank_flow`.
+- **Headers.** Every reply carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(self), microphone=(), geolocation=()`, `X-Frame-Options: DENY` and the Content Security Policy `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, and over HTTPS `Strict-Transport-Security: max-age=31536000`. `'wasm-unsafe-eval'` lets PDF.js run its WebAssembly decoders, and does not allow ordinary `eval`; a test checks that the PDF.js files the page loads hold no `eval` or `new Function`.
+- **Requests.** Changes must come from the page's own origin, JSON bodies are limited to 4 MB and uploads to 60 MB, and sign-in starts (30 per address in 15 minutes, IPv6 addresses counted by /64) and sample accounts are rate limited. The limits are kept in memory, so a restart resets them.
+- **Uploads.** Typed by their first bytes, not by what the browser says; written under a `.part` name and renamed only once whole; named by the server, and served only to their own account.
+- **Network.** Blank listens on `127.0.0.1` unless `HOST` says otherwise, and sits behind the tunnel, which provides HTTPS. The visitor's address from the tunnel (`cf-connecting-ip`) is trusted only on a connection from this machine. Blank calls Tidal, follows no redirects, and has no routes for other servers.
+- **Accounts kept apart.** Every row and file belongs to one account, chosen from the session, never from the request, and another account's is answered 404. In the browser, what is kept is keyed by the account, and signing out removes it.
+- **On the server.** The unit runs Blank as its own system user with `NoNewPrivileges`; the data folders are mode 700, the database, `flow-key` and the files mode 600, and `/etc/blank.env` readable by root only.
+- **Privacy.** Tidal is sent, besides the grant, the topic's name when a sitting starts the timer, the name of a subject added in Blank, and the cards sent to GetFlashed. Notes come from Notes, through Tidal, only when asked for in New topic. Signed-out visitors see a made-up sky, never any account's data, and a sample account sees only its own.
+
+## Versioning
+
+Blank follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The current version is **1.0.0**. Every release is recorded in [CHANGELOG.md](CHANGELOG.md), and each release's notes are in [`docs/release-notes/`](docs/release-notes/).
