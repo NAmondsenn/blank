@@ -21,7 +21,7 @@ const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 const key = (pts: readonly Point[]) => pts.map(p => `${p.x},${p.y}`).join(' ')
 
-export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom, movable, avoid }: {
+export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom, minFit, bounds, movable, avoid }: {
   rootRef: RefObject<HTMLDivElement | null>
   size: Size | null
   inset: Inset
@@ -30,6 +30,10 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
   all: readonly Point[]
   focus: readonly Point[]
   focusZoom?: number
+  /** The zoom a fit comes no further out than: a sky too big to show whole at it shows its middle. */
+  minFit?: number
+  /** The sky the camera can be moved over (skyBounds), and the whole of which it can zoom out to. */
+  bounds: Box
   movable: boolean
   /** Screen boxes, in pixels from the map's corner, a picked star is kept clear of (the zoom control). */
   avoid: readonly Box[]
@@ -46,11 +50,14 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
   insetRef.current = inset
   avoidRef.current = avoid
 
+  const boundsRef = useRef(bounds)
+  boundsRef.current = bounds
   const limits = useMemo(() => {
     if (!size) return { min: 0.05, max: 2 }
-    const whole = frame([], size, inset).z
-    return { min: whole * 0.85, max: Math.max(1.6, whole * 3) }
-  }, [size, inset])
+    const plane = frame([], size, inset).z
+    const whole = frame([{ x: bounds.x, y: bounds.y }, { x: bounds.x + bounds.w, y: bounds.y + bounds.h }], size, inset).z
+    return { min: whole * 0.85, max: Math.max(1.6, plane * 3) }
+  }, [size, inset, bounds.x, bounds.y, bounds.w, bounds.h])
   const limitsRef = useRef(limits)
   limitsRef.current = limits
 
@@ -78,13 +85,13 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
   // Frame again when what is framed changes (easing there) or the map's size does (at once). With fit-all the focus is
   // not part of it: bringing a constellation forward dims the others where they are. A fixed map shows the plane,
   // whatever the stars. Nothing moves when the camera is already there, so no ease runs for nothing.
-  const fitKey = mode === 'fixed' ? 'fixed' : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}`
+  const fitKey = mode === 'fixed' ? `fixed|${bounds.x},${bounds.y},${bounds.w},${bounds.h}` : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}`
   const fitted = useRef<{ key: string; w: number; h: number } | null>(null)
   // The last fit, for a moment: the page's panels may change size because of the same change (a phone's sheet), and
   // the fit is then done again for them. A gesture ends that moment.
   const lastFit = useRef<{ at: number; inset: Inset } | null>(null)
   const targetFor = (sz: Size, ins: Inset) => cameraTarget(mode, all, focus, sz, ins, {
-    margin: sz.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), focusZoom,
+    margin: sz.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), minZ: minFit, focusZoom, bounds: boundsRef.current,
   })
   useLayoutEffect(() => {
     if (!size) return
@@ -164,7 +171,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
     const ins = insetRef.current
     const at = { x: ins.left + (sz.w - ins.left - ins.right) / 2, y: ins.top + (sz.h - ins.top - ins.bottom) / 2 }
     const z = clamp(c.z * factor, limitsRef.current.min, limitsRef.current.max)
-    if (z !== c.z) move(clampPan(zoomAt(c, z, at), sz, ins), 'quick')
+    if (z !== c.z) move(clampPan(zoomAt(c, z, at), sz, ins, boundsRef.current), 'quick')
   }
 
   // ---------- gestures ----------
@@ -209,14 +216,14 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
         rootRef.current!.setPointerCapture(e.pointerId)
         startMoving()
       }
-      move(clampPan({ tx: g.start.tx + dx, ty: g.start.ty + dy, z: g.start.z }, sz, ins), 'live', false)
+      move(clampPan({ tx: g.start.tx + dx, ty: g.start.ty + dy, z: g.start.z }, sz, ins, boundsRef.current), 'live', false)
     } else if (g.b) {
       const [a, b] = [...g.pts.values()]
       const from = mid(g.a, g.b)
       const to = mid(a, b)
       const z = clamp(g.start.z * (dist(a, b) / Math.max(1, dist(g.a, g.b))), limitsRef.current.min, limitsRef.current.max)
       const zoomed = zoomAt(g.start, z, from)
-      move(clampPan({ tx: zoomed.tx + to.x - from.x, ty: zoomed.ty + to.y - from.y, z }, sz, ins), 'live', false)
+      move(clampPan({ tx: zoomed.tx + to.x - from.x, ty: zoomed.ty + to.y - from.y, z }, sz, ins, boundsRef.current), 'live', false)
     }
   }
 
@@ -271,7 +278,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, focusZoom
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sz.h : e.deltaY
       const { min, max } = limitsRef.current
       const z = clamp(c.z * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)), min, max)
-      move(clampPan(zoomAt(c, z, { x: e.clientX - r.left, y: e.clientY - r.top }), sz, insetRef.current), 'live', false)
+      move(clampPan(zoomAt(c, z, { x: e.clientX - r.left, y: e.clientY - r.top }), sz, insetRef.current, boundsRef.current), 'live', false)
       startMoving()
       window.clearTimeout(rest)
       rest = window.setTimeout(() => {

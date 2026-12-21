@@ -3,7 +3,7 @@
 // sittings are worked back from the stage it should be in, relative to when it is seeded, so the sky reads the same whenever that is. Live, subjects and exams come from Tidal and notes from Notes;
 // only the sample account gets any of this.
 import { DAY, starState, sittingScore } from './stars.mjs'
-import { subjectSlot } from './sky.mjs'
+import { sampleSlot } from './sky.mjs'
 import { weekStart } from './stats.mjs'
 import { ensureSky } from './sky-data.mjs'
 import { splitSubjectName } from './tidal-sync.mjs'
@@ -465,7 +465,7 @@ export function seedSample(db, accountId, now) {
   db.tx(() => {
     const subject = {}
     SUBJECTS.forEach(([code, name, colour], slot) => {
-      const { cx, cy, r } = subjectSlot(slot)
+      const { cx, cy, r } = sampleSlot(slot)
       subject[code] = insert('insert into subjects (account_id, code, name, colour, slot, sky_cx, sky_cy, sky_r) values (?, ?, ?, ?, ?, ?, ?, ?)',
         accountId, code, name, colour, slot, cx, cy, r)
     })

@@ -41,16 +41,13 @@ export function ensureSky(db, accountId) {
       db.run('update subjects set slot = ?, sky_cx = ?, sky_cy = ?, sky_r = ? where id = ?', slot, cx, cy, r, s.id)
     }
     const taken = db.all('select subject_id as subjectId, sky_x as x, sky_y as y from topics where account_id = ? and sky_x is not null', accountId)
-    const inSubject = new Map()
-    for (const p of taken) inSubject.set(p.subjectId, (inSubject.get(p.subjectId) ?? 0) + 1)
     // Every subject with a region, so that each new star keeps out of the parts of the sky the others claim.
     const regions = db.all('select id as subjectId, sky_cx as cx, sky_cy as cy, sky_r as r from subjects where account_id = ? and sky_r is not null', accountId)
     for (const t of unplaced) {
       const region = db.get('select sky_cx as cx, sky_cy as cy, sky_r as r from subjects where id = ? and account_id = ?', t.subject_id, accountId)
       if (!region) continue
-      const at = placeStar(region, taken, t.id, { inSubject: inSubject.get(t.subject_id) ?? 0, subjectId: t.subject_id, regions })
+      const at = placeStar(region, taken, t.id, { subjectId: t.subject_id, regions })
       taken.push({ ...at, subjectId: t.subject_id })
-      inSubject.set(t.subject_id, (inSubject.get(t.subject_id) ?? 0) + 1)
       db.run('update topics set sky_x = ?, sky_y = ? where id = ?', at.x, at.y, t.id)
     }
   })

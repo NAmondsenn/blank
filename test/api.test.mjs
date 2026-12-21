@@ -343,7 +343,8 @@ test('topics and subjects from before the sky get a place the first time they ar
     values (?, ?, 'keyfacts', 'Scrum', 'null', '[{"id":"a","text":"Sprints","heading":"","kind":"text"}]', 1, 1)`).run(sampleId, subjectId).lastInsertRowid)
   const sky = (await call('GET', '/api/sky')).body
   const subject = sky.subjects.find(s => s.id === subjectId)
-  assert.deepEqual(subject.sky, { cx: 760, cy: 160, r: 170 })
+  // The sample holds slots 0 to 2, so the new subject takes slot 3, on the grid past the sample's plane.
+  assert.deepEqual(subject.sky, { cx: 2000, cy: 1700, r: 450 })
   const star = sky.stars.find(s => s.id === topicId)
   assert.ok(Number.isFinite(star.x) && Number.isFinite(star.y))
   // Positions never move once given.

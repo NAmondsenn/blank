@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
-import { CORE_R, LABEL_R, PLANE, constellationLines, lineZoom, mapKeyTarget, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
+import { CORE_R, LABEL_R, PLANE, constellationLines, skyBounds, lineZoom, mapKeyTarget, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
 import type { Box, CameraMode, Inset, LabelMode, LabelType, Point, TagMode } from '../../lib/sky'
 import { useSize } from '../../lib/hooks'
 import { StarMark } from './Star'
@@ -29,10 +29,13 @@ type Props = {
    * supernovas; focus: the focused constellation's; none. The selected star's label always shows. */
   labels?: SkyLabels
   /** fit-all frames every star whatever the focus; fit-focus the focused constellation (every star without one), no
-   * closer than focusZoom times the whole sky; fixed shows the whole plane and never moves. */
+   * closer than focusZoom times the whole sky; fixed shows the whole sky and never moves. */
   camera?: SkyCamera
   /** For fit-focus: how much closer than the whole sky the camera may go, so the neighbours stay in view. */
   focusZoom?: number
+  /** For fit-all and fit-focus: the zoom they come no further out than, so the stars keep their room on screen and a
+   * sky too big for it shows its middle, the rest a drag away. */
+  minFit?: number
   /** Stars are buttons; the camera can move unless it is fixed. Without it the map is a picture. */
   interactive?: boolean
   /** For a map on a page that scrolls (Tonight's window and a phone's hero): the camera frames as asked but never
@@ -98,7 +101,7 @@ function useFontLoaded(type: LabelType): number {
 }
 
 export function SkyMap({
-  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, interactive = true, still = false,
+  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, minFit, interactive = true, still = false,
   labelScale = 1, tags = 'full', onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
 }: Props) {
   // The same inset as a new object each render would place the labels again each render: keep it while it is equal.
@@ -130,7 +133,12 @@ export function SkyMap({
   // The zoom control's box on the map, which labels and a picked star keep clear of.
   const [zoomBox, setZoomBox] = useState<Box | null>(null)
   const avoid = useMemo(() => (zoomBox ? [zoomBox] : []), [zoomBox])
-  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all: stars, focus: focusPoints, focusZoom, movable, avoid })
+  // The sky the camera moves over: every star and every subject's region, for the sky has no edge.
+  const bounds = useMemo(() => skyBounds([
+    ...stars,
+    ...subjects.flatMap(s => (s.sky && s.sky.r ? [{ x: s.sky.cx - s.sky.r, y: s.sky.cy - s.sky.r }, { x: s.sky.cx + s.sky.r, y: s.sky.cy + s.sky.r }] : [])),
+  ]), [stars, subjects])
+  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all: stars, focus: focusPoints, focusZoom, minFit, bounds, movable, avoid })
   const { cam, settled, limits } = view
   // The lines' width follows the camera only once it settles (pages I1): while it moves, the world is a layer the
   // compositor carries and nothing in it is drawn again each frame. Kept from render to render, as React allows.

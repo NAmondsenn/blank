@@ -6,7 +6,8 @@ All notable changes to Blank are documented in this file. The format follows [Ke
 
 ### Changed
 
-- New stars are placed as near the middle of their subject's region as the spacing allows, so each constellation grows outwards from there, keeps a clear gap from the others, and eases its spacing before it spreads. Where two regions overlap, two subjects' stars no longer mix, and a sky of 100 to 200 topics stays evenly spaced.
+- The sky has no edge. Each subject has its own region on a grid that widens as subjects are added, and new stars are placed as near the middle of their region as the spacing allows, so each constellation grows outwards from there and keeps a wide gap from the others. Stars stay further apart than before, two subjects' stars no longer mix, and a sky of 100 to 200 topics stays evenly spaced by growing rather than crowding.
+- The sky page opens on the middle of a big sky rather than shrinking it to fit, and dragging shows the rest.
 
 ## [1.0.0] - 2026-12-21
 

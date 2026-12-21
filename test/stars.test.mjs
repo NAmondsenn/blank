@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { starState, replay, heals, sittingEffect, sittingScore, lifeLine, STAGES } from '../server/stars.mjs'
-import { placeStar, subjectSlot, lowestFreeSlot, PLANE, SCAN_UNTIL } from '../server/sky.mjs'
+import { placeStar, subjectSlot, sampleSlot, lowestFreeSlot, PLANE } from '../server/sky.mjs'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -155,40 +155,26 @@ test('the life line has a point a day for 60 days and a jump at each sitting', (
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const insidePlane = p => p.x >= PLANE.margin && p.x <= PLANE.width - PLANE.margin && p.y >= PLANE.margin && p.y <= PLANE.height - PLANE.margin
 
-test('placeStar keeps 90 apart while there is room and never stacks stars, even in a full region', () => {
+test('placeStar keeps every star of a subject at least 130 from the others, however many it has', () => {
   const region = subjectSlot(0)
   const taken = []
-  for (let i = 0; i < 12; i++) {
-    const p = placeStar(region, taken, 1000 + i)
-    for (const q of taken) assert.ok(dist(p, q) >= 90, `star ${i} is ${dist(p, q).toFixed(1)} from another`)
-    assert.ok(insidePlane(p))
-    taken.push(p)
-  }
-  for (const slot of [1, 8]) {
-    const full = []
-    for (let i = 0; i < 60; i++) {
-      const p = placeStar(subjectSlot(slot), full, i + 1)
-      assert.ok(insidePlane(p), `star ${i} is outside the plane: ${p.x}, ${p.y}`)
-      for (const q of full) assert.ok(dist(p, q) >= 40, `slot ${slot}, star ${i} is ${dist(p, q).toFixed(1)} from another`)
-      full.push(p)
-    }
+  for (let i = 0; i < 80; i++) {
+    const p = placeStar(region, taken, 1000 + i, { subjectId: 1 })
+    for (const q of taken) assert.ok(dist(p, q) >= 130, `star ${i} is ${dist(p, q).toFixed(1)} from another`)
+    taken.push({ ...p, subjectId: 1 })
   }
 })
 
-test('with no room anywhere, a subject scans the plane, unless it already has SCAN_UNTIL stars', () => {
-  // Another subject's stars every 30 px over the whole plane: nowhere is 40 from them all.
-  const grid = []
-  for (let x = PLANE.margin; x <= PLANE.width - PLANE.margin; x += 30) {
-    for (let y = PLANE.margin; y <= PLANE.height - PLANE.margin; y += 30) grid.push({ x, y, subjectId: 2 })
+test("the sky has no edge: a subject hemmed in by another's stars grows past them, 240 clear", () => {
+  // Another subject's stars every 60 px for 1000 px round the region: no room in it, or beside it.
+  const region = subjectSlot(0)
+  const other = []
+  for (let x = region.cx - 1000; x <= region.cx + 1000; x += 60) {
+    for (let y = region.cy - 1000; y <= region.cy + 1000; y += 60) other.push({ x, y, subjectId: 2 })
   }
-  const region = subjectSlot(8)
-  const centre = { x: region.cx, y: region.cy }
-  const scanned = placeStar(region, grid, 7, { subjectId: 1 })
-  assert.deepEqual(scanned, { x: 70, y: 70 }, 'the scan takes the first of the emptiest points')
-  const crowded = placeStar(region, grid, 7, { subjectId: 1, inSubject: SCAN_UNTIL })
-  assert.ok(dist(crowded, centre) <= 2 * 90, 'past the cap, the emptiest place in twice its growth disc')
-  assert.ok(insidePlane(crowded))
-  assert.deepEqual(placeStar(region, grid, 7, { subjectId: 1, inSubject: SCAN_UNTIL - 1 }), scanned, 'under the cap, the scan')
+  const p = placeStar(region, other, 7, { subjectId: 1 })
+  for (const q of other) assert.ok(dist(p, q) >= 240, `${dist(p, q).toFixed(1)} from the other subject's star at ${q.x}, ${q.y}`)
+  assert.ok(Number.isInteger(p.x) && Number.isInteger(p.y))
 })
 
 // His four subjects in their slots, taking turns as lectures are added, the way the sky is meant to fill.
@@ -197,10 +183,7 @@ const fill = (subjects, batches) => {
   const taken = []
   let seed = 1000
   for (const [subjectId, n] of batches) {
-    for (let k = 0; k < n; k++) {
-      const inSubject = taken.filter(p => p.subjectId === subjectId).length
-      taken.push({ ...placeStar(regions[subjectId - 1], taken, ++seed, { subjectId, regions, inSubject }), subjectId })
-    }
+    for (let k = 0; k < n; k++) taken.push({ ...placeStar(regions[subjectId - 1], taken, ++seed, { subjectId, regions }), subjectId })
   }
   return taken
 }
@@ -222,23 +205,22 @@ const spacing = taken => {
 }
 const TURNS = [[2, 10], [1, 12], [3, 12], [4, 4], [2, 8], [1, 10], [3, 10], [4, 4], [2, 12], [1, 8], [3, 8], [4, 2]]
 
-test('a hundred stars over four subjects make four constellations, each evenly spaced and well apart', () => {
+test('a hundred stars over four subjects make four constellations, each spaced out and well apart', () => {
   const taken = fill([0, 1, 2, 3], TURNS)
   assert.equal(taken.length, 100)
   const { inside, between, stray } = spacing(taken)
-  assert.ok(between >= 130, `two subjects' stars ${between.toFixed(1)} apart`)
-  assert.ok(inside >= 60, `two stars of one subject ${inside.toFixed(1)} apart`)
-  assert.ok(stray <= 150, `a star ${stray.toFixed(1)} from the rest of its constellation`)
-  for (const p of taken) assert.ok(insidePlane(p))
+  assert.ok(between >= 240, `two subjects' stars ${between.toFixed(1)} apart`)
+  assert.ok(inside >= 130, `two stars of one subject ${inside.toFixed(1)} apart`)
+  assert.ok(stray <= 260, `a star ${stray.toFixed(1)} from the rest of its constellation`)
 })
 
-test('at 150 stars the constellations stay apart and whole, the spacing eased instead', () => {
-  const taken = fill([0, 1, 2, 3], TURNS.map(([s, n]) => [s, Math.round(n * 1.5)]))
-  assert.equal(taken.length, 150)
+test('at 200 stars the constellations are as spaced out, apart and whole: the sky grows instead', () => {
+  const taken = fill([0, 1, 2, 3], TURNS.map(([s, n]) => [s, n * 2]))
+  assert.equal(taken.length, 200)
   const { inside, between, stray } = spacing(taken)
-  assert.ok(between >= 100, `two subjects' stars ${between.toFixed(1)} apart`)
-  assert.ok(inside >= 44, `two stars of one subject ${inside.toFixed(1)} apart`)
-  assert.ok(stray <= 150, `a star ${stray.toFixed(1)} from the rest of its constellation`)
+  assert.ok(between >= 240, `two subjects' stars ${between.toFixed(1)} apart`)
+  assert.ok(inside >= 130, `two stars of one subject ${inside.toFixed(1)} apart`)
+  assert.ok(stray <= 260, `a star ${stray.toFixed(1)} from the rest of its constellation`)
 })
 
 test('a subject with no stars yet keeps the middle of its region while its neighbours fill up', () => {
@@ -260,18 +242,29 @@ test('placeStar gives the same answer for the same seed and whole-number positio
   assert.ok(dist(a, { x: cx, y: cy }) <= r)
 })
 
-test('subject slots: the mockup three first, then smaller ones, all inside the plane, and the lowest free one is taken', () => {
-  assert.deepEqual(subjectSlot(0), { cx: 470, cy: 560, r: 330 })
-  assert.deepEqual(subjectSlot(1), { cx: 1180, cy: 300, r: 280 })
-  assert.deepEqual(subjectSlot(2), { cx: 1180, cy: 740, r: 280 })
+test('subject slots: a grid wider than tall that grows ring by ring, two by two for four, and the lowest free one is taken', () => {
+  assert.deepEqual([0, 1, 2, 3].map(subjectSlot), [
+    { cx: 700, cy: 600, r: 450 }, { cx: 2000, cy: 600, r: 450 }, { cx: 700, cy: 1700, r: 450 }, { cx: 2000, cy: 1700, r: 450 },
+  ])
+  // Six make three by two.
+  assert.deepEqual([4, 5].map(subjectSlot), [{ cx: 3300, cy: 600, r: 450 }, { cx: 3300, cy: 1700, r: 450 }])
+  const seen = new Set()
+  for (let i = 0; i < 100; i++) seen.add(`${subjectSlot(i).cx},${subjectSlot(i).cy}`)
+  assert.equal(seen.size, 100)
+  assert.equal(lowestFreeSlot(new Set()), 0)
+  assert.equal(lowestFreeSlot(new Set([0, 1, 3])), 2)
+})
+
+test("the sample keeps its plane's slots: the mockup three first, then smaller ones, all inside the plane", () => {
+  assert.deepEqual(sampleSlot(0), { cx: 470, cy: 560, r: 330 })
+  assert.deepEqual(sampleSlot(1), { cx: 1180, cy: 300, r: 280 })
+  assert.deepEqual(sampleSlot(2), { cx: 1180, cy: 740, r: 280 })
   const seen = new Set()
   for (let i = 0; i < 40; i++) {
-    const s = subjectSlot(i)
-    assert.ok(s.cx > 0 && s.cx < PLANE.width && s.cy > 0 && s.cy < PLANE.height, `slot ${i} centre is off the plane`)
+    const s = sampleSlot(i)
+    assert.ok(insidePlane({ x: s.cx, y: s.cy }) || (s.cx > 0 && s.cx < PLANE.width && s.cy > 0 && s.cy < PLANE.height), `slot ${i} centre is off the plane`)
     if (i >= 3) assert.ok(s.r < 280, `slot ${i} is not smaller`)
     seen.add(`${s.cx},${s.cy}`)
   }
   assert.equal(seen.size, 40)
-  assert.equal(lowestFreeSlot(new Set()), 0)
-  assert.equal(lowestFreeSlot(new Set([0, 1, 3])), 2)
 })

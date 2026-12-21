@@ -313,9 +313,29 @@ export function skyLabels(input: {
 
 // ---------- the camera ----------
 
+/** The sky a map can be moved over: the plane an empty sky shows, widened to take in every point given (its stars,
+ * and each subject's region), for the sky has no edge and grows as topics are added. */
+export function skyBounds(points: readonly Point[]): Box {
+  let minX = 0
+  let minY = 0
+  let maxX = PLANE.w
+  let maxY = PLANE.h
+  for (const p of points) {
+    minX = Math.min(minX, p.x)
+    minY = Math.min(minY, p.y)
+    maxX = Math.max(maxX, p.x)
+    maxY = Math.max(maxY, p.y)
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
+}
+
+const PLANE_BOX: Box = { x: 0, y: 0, w: PLANE.w, h: PLANE.h }
+const corners = (b: Box): Point[] => [{ x: b.x, y: b.y }, { x: b.x + b.w, y: b.y + b.h }]
+
 /** The camera that shows every point as large as it can, centred in the screen less the inset (where the page's own
- * panels sit) and a margin, and no closer than maxZ. With no points it shows the whole plane. */
-export function frame(points: readonly Point[], view: Size, inset: Inset = NO_INSET, opts: { margin?: number; maxZ?: number } = {}): Camera {
+ * panels sit) and a margin, no closer than maxZ and no further out than minZ (a sky too big to show whole at minZ
+ * shows its middle, and the rest is a drag away). With no points it shows the whole plane. */
+export function frame(points: readonly Point[], view: Size, inset: Inset = NO_INSET, opts: { margin?: number; maxZ?: number; minZ?: number } = {}): Camera {
   const pts = points.length ? points : [{ x: 0, y: 0 }, { x: PLANE.w, y: PLANE.h }]
   let minX = Infinity
   let minY = Infinity
@@ -335,6 +355,7 @@ export function frame(points: readonly Point[], view: Size, inset: Inset = NO_IN
   const zx = maxX > minX ? (freeW - 2 * m) / (maxX - minX) : Infinity
   const zy = maxY > minY ? (freeH - 2 * m) / (maxY - minY) : Infinity
   let z = Math.min(zx, zy, opts.maxZ ?? Infinity)
+  if (opts.minZ != null) z = Math.max(z, Math.min(opts.minZ, opts.maxZ ?? Infinity))
   if (!Number.isFinite(z)) z = 1
   return { tx: pad.left + freeW / 2 - ((minX + maxX) / 2) * z, ty: pad.top + freeH / 2 - ((minY + maxY) / 2) * z, z }
 }
@@ -351,32 +372,50 @@ export function zoomAt(cam: Camera, z: number, at: Point): Camera {
   return { tx: at.x - x * z, ty: at.y - y * z, z }
 }
 
-/** The camera moved as little as needed for the middle of the screen (less the inset) to stay over the plane. */
-export function clampPan(cam: Camera, view: Size, inset: Inset = NO_INSET): Camera {
+/** The camera moved as little as needed for the middle of the screen (less the inset) to stay over the sky (`bounds`,
+ * from skyBounds; the plane when not given). */
+export function clampPan(cam: Camera, view: Size, inset: Inset = NO_INSET, bounds: Box = PLANE_BOX): Camera {
   const cx = inset.left + (view.w - inset.left - inset.right) / 2
   const cy = inset.top + (view.h - inset.top - inset.bottom) / 2
   const px = (cx - cam.tx) / cam.z
   const py = (cy - cam.ty) / cam.z
-  const x = Math.min(PLANE.w, Math.max(0, px))
-  const y = Math.min(PLANE.h, Math.max(0, py))
+  const x = Math.min(bounds.x + bounds.w, Math.max(bounds.x, px))
+  const y = Math.min(bounds.y + bounds.h, Math.max(bounds.y, py))
   return { tx: x === px ? cam.tx : cx - x * cam.z, ty: y === py ? cam.ty : cy - y * cam.z, z: cam.z }
 }
 
 export type CameraMode = 'fit-all' | 'fit-focus' | 'fixed'
 
-/** Where a map's camera goes. fixed: the whole plane. fit-all: every star, whatever is in focus, so bringing a
- * constellation forward dims the others where they are. fit-focus: the focused stars, no closer than focusZoom times
- * the whole sky's zoom, so the constellations round it stay in view, and showing sky rather than the empty
- * space past its edge; without focus stars, every star. */
+/** Where a map's camera goes. fixed: the whole sky (`bounds`; the plane when not given). fit-all: every star, whatever
+ * is in focus, so bringing a constellation forward dims the others where they are. fit-focus: the focused stars, no
+ * closer than focusZoom times the whole sky's zoom, so the constellations round it stay in view, and showing sky rather
+ * than the empty space past its edge; without focus stars, every star. With minZ, fit-all and fit-focus come no further
+ * out than that: the middle of a big sky, the rest a drag away. */
 export function cameraTarget(mode: CameraMode, all: readonly Point[], focus: readonly Point[], view: Size, inset?: Inset,
-  opts: { margin?: number; maxZ?: number; focusZoom?: number } = {}): Camera {
-  if (mode === 'fixed') return frame([], view, inset)
-  const whole = frame(all, view, inset, { margin: opts.margin, maxZ: opts.maxZ })
-  if (mode === 'fit-all' || !focus.length) return whole
+  opts: { margin?: number; maxZ?: number; minZ?: number; focusZoom?: number; bounds?: Box } = {}): Camera {
+  if (mode === 'fixed') return frame(opts.bounds ? corners(opts.bounds) : [], view, inset)
+  const whole = frame(all, view, inset, { margin: opts.margin, maxZ: opts.maxZ, minZ: opts.minZ })
+  if (!focus.length) return whole
+  if (mode === 'fit-all') {
+    // A sky too big to show whole at minZ shows only its middle: a focus past that is brought to the middle instead,
+    // at the same zoom.
+    if (inView(whole, focus, view, inset ?? NO_INSET)) return whole
+    const at = frame(focus, view, inset, { margin: opts.margin, maxZ: whole.z, minZ: whole.z })
+    return keepInSky(at, [...all, ...focus], view, inset ?? NO_INSET, opts.margin ?? 0)
+  }
   const cap = opts.focusZoom ? opts.focusZoom * whole.z : Infinity
   const cam = frame(focus, view, inset, { margin: opts.margin, maxZ: Math.min(opts.maxZ ?? Infinity, cap) })
   // What is framed counts as sky too: an empty constellation's region can lie past every star.
   return keepInSky(cam, [...all, ...focus], view, inset ?? NO_INSET, opts.margin ?? 0)
+}
+
+/** Whether every point is on the screen (less the inset) under the camera. */
+function inView(cam: Camera, points: readonly Point[], view: Size, inset: Inset): boolean {
+  return points.every(p => {
+    const x = p.x * cam.z + cam.tx
+    const y = p.y * cam.z + cam.ty
+    return x >= inset.left && x <= view.w - inset.right && y >= inset.top && y <= view.h - inset.bottom
+  })
 }
 
 /** The camera slid, along each side, as little as needed for the screen (less the inset) to show the sky (these points

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, stageLabel, verbFor, aboutDays, agoText,
+  PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, skyBounds, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
   cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement, needYouText, scaleLabels,
   lineZoom, LIFE_ORDER, stageMeans, stageToDo, sparkle,
@@ -400,6 +400,40 @@ test('panning stops with the edge of the plane in the middle of the view', () =>
   assert.deepEqual(clampPan({ tx: -100, ty: -50, z: 1 }, { w: 1000, h: 500 }), { tx: -100, ty: -50, z: 1 })
 })
 
+test('the sky a map moves over is the plane widened to every point given', () => {
+  assert.deepEqual(skyBounds([]), { x: 0, y: 0, w: PLANE.w, h: PLANE.h })
+  assert.deepEqual(skyBounds([{ x: -200, y: 300 }, { x: 2600, y: 1900 }]), { x: -200, y: 0, w: 2800, h: 1900 })
+})
+
+test('panning stops with the edge of the sky, wherever its stars have taken it', () => {
+  const bounds = skyBounds([{ x: 2600, y: 1900 }])
+  // The middle of a 1000 x 500 view is (500, 250): it goes as far as x 2600, y 1900, and no further.
+  assert.deepEqual(clampPan({ tx: -5000, ty: -5000, z: 1 }, { w: 1000, h: 500 }, undefined, bounds), { tx: 500 - 2600, ty: 250 - 1900, z: 1 })
+  assert.deepEqual(clampPan({ tx: -1500, ty: -1000, z: 1 }, { w: 1000, h: 500 }, undefined, bounds), { tx: -1500, ty: -1000, z: 1 })
+})
+
+test('with minZ, fit-all shows the middle of a sky too big for it, and brings a focus off the screen into view', () => {
+  const all = [{ x: 0, y: 0 }, { x: 4000, y: 2000 }]
+  const view = { w: 1000, h: 500 }
+  const whole = cameraTarget('fit-all', all, [], view, undefined, { minZ: 0.7 })
+  near(whole.z, 0.7, 1e-9)
+  // The sky's middle, (2000, 1000), in the view's middle.
+  near(whole.tx, 500 - 2000 * 0.7, 1e-9)
+  near(whole.ty, 250 - 1000 * 0.7, 1e-9)
+  // A focus in view leaves the camera where it is; one off the screen comes into view at the same zoom.
+  assert.deepEqual(cameraTarget('fit-all', all, [{ x: 1900, y: 950 }, { x: 2100, y: 1050 }], view, undefined, { minZ: 0.7 }), whole)
+  const off = [{ x: 3700, y: 1700 }, { x: 3900, y: 1900 }]
+  const moved = cameraTarget('fit-all', all, off, view, undefined, { minZ: 0.7 })
+  near(moved.z, 0.7, 1e-9)
+  for (const p of off) {
+    const x = p.x * moved.z + moved.tx
+    const y = p.y * moved.z + moved.ty
+    assert.ok(x >= 0 && x <= view.w && y >= 0 && y <= view.h, `${p.x}, ${p.y} is at ${x}, ${y} on screen`)
+  }
+  // A sky that fits at minZ is framed as before.
+  near(cameraTarget('fit-all', [{ x: 0, y: 0 }, { x: 400, y: 200 }], [], view, undefined, { minZ: 0.7 }).z, 2.5, 1e-9)
+})
+
 test('where the camera goes: fit-all frames every star whatever the focus, fixed the whole plane', () => {
   const all = [{ x: 200, y: 300 }, { x: 1400, y: 800 }]
   const focus = [{ x: 200, y: 300 }, { x: 400, y: 420 }]
@@ -539,7 +573,7 @@ test("every star is reachable from the map's one Tab stop, on skies placed as th
       const regions = Array.from({ length: subjects }, (_, i) => ({ subjectId: i, ...subjectSlot(i) }))
       for (let i = 0; i < subjects; i++) {
         for (let k = 0; k < per; k++) {
-          const p = placeStar(subjectSlot(i), stars, seed * 7919 + stars.length + 1, { subjectId: i, regions, inSubject: k })
+          const p = placeStar(subjectSlot(i), stars, seed * 7919 + stars.length + 1, { subjectId: i, regions })
           stars.push({ id: stars.length + 1, subjectId: i, x: p.x, y: p.y })
         }
       }

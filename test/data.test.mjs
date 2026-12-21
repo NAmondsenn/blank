@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { weekFigures, brightFigures, nextExam, novaUnseen } from '../server/stats.mjs'
-import { subjectSlot, SCAN_UNTIL } from '../server/sky.mjs'
+import { subjectSlot, sampleSlot } from '../server/sky.mjs'
 import { accountTopics, ensureSky, examsOf, skyStar, topicHistory } from '../server/sky-data.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 import './testing/warnings.mjs'
@@ -234,33 +234,33 @@ test('stops owed on the sitting rows of an older file become stops owed on their
   }
 })
 
-test('a subject crowded with stars places its next one beside its constellation, never by scanning the whole plane', () => {
+test('a subject crowded with stars, as an older sky could be, places its next one just past them', () => {
   const db = openDb(freshDir())
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
   const region = subjectSlot(8)
   const subject = Number(db.run(`insert into subjects (account_id, code, name, colour, slot, sky_cx, sky_cy, sky_r) values (?, 'CSC2032', 'Algorithms', '#7c9cff', 8, ?, ?, ?)`,
     owner, region.cx, region.cy, region.r).lastInsertRowid)
-  // The subject's stars every 30 px out from its centre, as many as the cap: nowhere near the region is 40 from them all.
+  // 150 of the subject's stars every 30 px out from its centre: nowhere among them is 130 from them all.
   const grid = []
   for (let x = region.cx - 300; x <= region.cx + 300; x += 30) for (let y = region.cy - 300; y <= region.cy + 300; y += 30) grid.push({ x, y })
   grid.sort((a, b) => Math.hypot(a.x - region.cx, a.y - region.cy) - Math.hypot(b.x - region.cx, b.y - region.cy))
   const topic = (x, y) => Number(db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated, sky_x, sky_y)
     values (?, ?, 'keyfacts', 'Star', 'null', '[]', 1, 1, ?, ?)`, owner, subject, x, y).lastInsertRowid)
-  for (const p of grid.slice(0, SCAN_UNTIL)) topic(p.x, p.y)
+  for (const p of grid.slice(0, 150)) topic(p.x, p.y)
   const fresh = topic(null, null)
   ensureSky(db, owner)
   const at = db.get('select sky_x as x, sky_y as y from topics where id = ?', fresh)
-  const nearestOwn = Math.min(...grid.slice(0, SCAN_UNTIL).map(p => Math.hypot(at.x - p.x, at.y - p.y)))
-  assert.ok(nearestOwn >= 44 && nearestOwn <= 150, `placed at ${at.x}, ${at.y}, ${nearestOwn.toFixed(1)} from its nearest star`)
+  const nearestOwn = Math.min(...grid.slice(0, 150).map(p => Math.hypot(at.x - p.x, at.y - p.y)))
+  assert.ok(nearestOwn >= 130 && nearestOwn <= 260, `placed at ${at.x}, ${at.y}, ${nearestOwn.toFixed(1)} from its nearest star`)
   db.raw.close()
 })
 
-test("new stars keep out of another subject's constellation even where their regions overlap", () => {
+test("new stars keep 240 from another subject's constellation, even where their regions overlap", () => {
   const db = openDb(freshDir())
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
-  // Slots 1 and 2 overlap by 120 px, top right and bottom right.
+  // The sample's slots 1 and 2 overlap by 120 px, top right and bottom right, as an older sky's regions can.
   const subjects = [1, 2].map(slot => {
-    const { cx, cy, r } = subjectSlot(slot)
+    const { cx, cy, r } = sampleSlot(slot)
     return Number(db.run(`insert into subjects (account_id, code, name, colour, slot, sky_cx, sky_cy, sky_r) values (?, ?, 'S', '#7c9cff', ?, ?, ?, ?)`,
       owner, `CSC${slot}`, slot, cx, cy, r).lastInsertRowid)
   })
@@ -275,7 +275,7 @@ test("new stars keep out of another subject's constellation even where their reg
   assert.equal(stars.length, 50)
   for (const a of stars) {
     for (const b of stars) {
-      if (a.subjectId !== b.subjectId) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 130, `${a.x}, ${a.y} and ${b.x}, ${b.y}`)
+      if (a.subjectId !== b.subjectId) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 240, `${a.x}, ${a.y} and ${b.x}, ${b.y}`)
     }
   }
   db.raw.close()
@@ -304,7 +304,7 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
       ['Artificial Intelligence', '', '#56e896', 1],
       ['The Solar System', '', '#b592ff', 2],
     ])
-    for (const s of subjects) assert.equal(s.sky_r, subjectSlot(s.slot).r)
+    for (const s of subjects) assert.equal(s.sky_r, sampleSlot(s.slot).r)
     const codeOf = new Map(subjects.map(s => [s.id, s.code]))
 
     const sky = accountTopics(db, accountId, now)

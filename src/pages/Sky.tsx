@@ -21,6 +21,9 @@ import './sky.css'
 
 /** Below 1100 px, how much closer than the whole sky the camera may go to frame a constellation. */
 const FOCUS_ZOOM = 1.5
+// The sky comes no further out than this when it opens, so its stars keep their room on screen; a bigger sky opens on
+// its middle and the rest is a drag away (the zoom control still shows it all).
+const MIN_FIT = 0.7
 const sameInset = (a: Inset | null, b: Inset) => !!a && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
 
 type FocusAfter = { to: 'card' } | { to: 'star'; id: number } | null
@@ -225,6 +228,7 @@ export function SkyPage({ path, tidalUrl }: { path: string; tidalUrl: string }) 
           labels="all"
           camera={wide ? 'fit-all' : 'fit-focus'}
           focusZoom={FOCUS_ZOOM}
+          minFit={MIN_FIT}
           onPick={pick}
           onBackground={() => close(false)}
           inset={inset}
