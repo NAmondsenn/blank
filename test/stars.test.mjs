@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { starState, replay, heals, sittingEffect, sittingScore, lifeLine, STAGES } from '../server/stars.mjs'
-import { placeStar, subjectSlot, sampleSlot, lowestFreeSlot, PLANE } from '../server/sky.mjs'
+import { placeStar, subjectSlot, sampleSlot, lowestFreeSlot } from '../server/sky.mjs'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -153,7 +153,6 @@ test('the life line has a point a day for 60 days and a jump at each sitting', (
 })
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
-const insidePlane = p => p.x >= PLANE.margin && p.x <= PLANE.width - PLANE.margin && p.y >= PLANE.margin && p.y <= PLANE.height - PLANE.margin
 
 test('placeStar keeps every star of a subject at least 130 from the others, however many it has', () => {
   const region = subjectSlot(0)
@@ -177,7 +176,7 @@ test("the sky has no edge: a subject hemmed in by another's stars grows past the
   assert.ok(Number.isInteger(p.x) && Number.isInteger(p.y))
 })
 
-// His four subjects in their slots, taking turns as lectures are added, the way the sky is meant to fill.
+// Subjects in their slots, taking turns as lectures are added, the way a sky fills.
 const fill = (subjects, batches) => {
   const regions = subjects.map(i => ({ subjectId: i + 1, ...subjectSlot(i) }))
   const taken = []
@@ -255,16 +254,6 @@ test('subject slots: a grid wider than tall that grows ring by ring, two by two 
   assert.equal(lowestFreeSlot(new Set([0, 1, 3])), 2)
 })
 
-test("the sample keeps its plane's slots: the mockup three first, then smaller ones, all inside the plane", () => {
-  assert.deepEqual(sampleSlot(0), { cx: 470, cy: 560, r: 330 })
-  assert.deepEqual(sampleSlot(1), { cx: 1180, cy: 300, r: 280 })
-  assert.deepEqual(sampleSlot(2), { cx: 1180, cy: 740, r: 280 })
-  const seen = new Set()
-  for (let i = 0; i < 40; i++) {
-    const s = sampleSlot(i)
-    assert.ok(insidePlane({ x: s.cx, y: s.cy }) || (s.cx > 0 && s.cx < PLANE.width && s.cy > 0 && s.cy < PLANE.height), `slot ${i} centre is off the plane`)
-    if (i >= 3) assert.ok(s.r < 280, `slot ${i} is not smaller`)
-    seen.add(`${s.cx},${s.cy}`)
-  }
-  assert.equal(seen.size, 40)
+test("the sample's three regions are on the plane its stars were laid out on", () => {
+  assert.deepEqual([0, 1, 2].map(sampleSlot), [{ cx: 470, cy: 560, r: 330 }, { cx: 1180, cy: 300, r: 280 }, { cx: 1180, cy: 740, r: 280 }])
 })

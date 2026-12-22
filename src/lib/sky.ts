@@ -5,7 +5,7 @@ import type { Stage, StarState } from './types'
 
 const DAY = 86_400_000
 
-/** The sky's plane: every subject's region and every star's place are in it. */
+/** What an empty sky shows, and the plane the made-up sky lies on. A sky's stars and regions may go past it (skyBounds). */
 export const PLANE = { w: 1600, h: 1000 }
 
 export type Point = { x: number; y: number }
@@ -359,7 +359,7 @@ export function frame(points: readonly Point[], view: Size, inset: Inset = NO_IN
   return { tx: pad.left + freeW / 2 - ((minX + maxX) / 2) * z, ty: pad.top + freeH / 2 - ((minY + maxY) / 2) * z, z }
 }
 
-/** The zoom the dotted lines are drawn for (pages I1): the camera's own once it settles; while it moves (an ease, a pinch)
+/** The zoom the dotted lines are drawn for: the camera's own once it settles; while it moves (an ease, a pinch)
  * the one it had at rest, so nothing inside the moving world is drawn again each frame. The lines snap sharp at the end,
  * as the stars do. */
 export const lineZoom = (atRest: number | null, z: number, moving: boolean) => (moving && atRest != null ? atRest : z)

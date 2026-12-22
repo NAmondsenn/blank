@@ -20,23 +20,9 @@ export function subjectSlot(i) {
   return { cx: 700 + c * CELL_X, cy: 600 + r * CELL_Y, r: REGION_R }
 }
 
-// The sample's regions: the plane's mockup three, then six smaller ones in the space they leave (top middle, top left,
-// bottom middle, bottom left, the two right-hand corners), then a spiral round the middle. Its stars sit where the
-// sample says (seed.mjs), so these stay as they were.
-const SAMPLE_SLOTS = [
-  { cx: 470, cy: 560, r: 330 }, { cx: 1180, cy: 300, r: 280 }, { cx: 1180, cy: 740, r: 280 },
-  { cx: 760, cy: 160, r: 170 }, { cx: 200, cy: 150, r: 170 }, { cx: 800, cy: 890, r: 150 },
-  { cx: 150, cy: 890, r: 130 }, { cx: 1510, cy: 100, r: 120 }, { cx: 1520, cy: 920, r: 110 },
-]
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5))
-
-export function sampleSlot(i) {
-  if (i < SAMPLE_SLOTS.length) return { ...SAMPLE_SLOTS[i] }
-  // Out from the middle in seven steps, turning by the golden angle, then round again: always on the plane.
-  const k = i - SAMPLE_SLOTS.length
-  const d = 150 + 36 * (k % 7)
-  return { cx: Math.round(800 + 1.6 * d * Math.cos(k * GOLDEN_ANGLE)), cy: Math.round(500 + d * Math.sin(k * GOLDEN_ANGLE)), r: 130 }
-}
+// The sample's three regions, on the plane its stars were laid out on (seed.mjs).
+const SAMPLE_SLOTS = [{ cx: 470, cy: 560, r: 330 }, { cx: 1180, cy: 300, r: 280 }, { cx: 1180, cy: 740, r: 280 }]
+export const sampleSlot = i => ({ ...SAMPLE_SLOTS[i] })
 
 export function lowestFreeSlot(used) {
   let i = 0

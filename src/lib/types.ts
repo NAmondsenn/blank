@@ -39,7 +39,7 @@ export type Subject = {
   sky: { cx: number; cy: number; r: number }
 }
 
-/** A topic as a star in the sky, at its place in the 1600 x 1000 plane. rounds counts every round of every kind. */
+/** A topic as a star in the sky, at its place there. rounds counts every round of every kind. */
 export type SkyStar = { id: number; subjectId: number; name: string; x: number; y: number; star: StarState; pointCount: number; rounds: number }
 
 /** GET /api/sky */

@@ -154,7 +154,7 @@ export function SkyMap({
   }, [stars])
   const view = useSkyCamera({ rootRef, size, inset, mode: camera, all, focus: focusPoints, home: homePoints, focusZoom, minFit, fitAgain, bounds, movable, avoid })
   const { cam, settled, limits } = view
-  // The lines' width follows the camera only once it settles (pages I1): while it moves, the world is a layer the
+  // The lines' width follows the camera only once it settles: while it moves, the world is a layer the
   // compositor carries and nothing in it is drawn again each frame. Kept from render to render, as React allows.
   const [lineZ, setLineZ] = useState<number | null>(null)
   const nextLineZ = cam ? lineZoom(lineZ, cam.z, view.moving) : lineZ

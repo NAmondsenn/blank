@@ -4,7 +4,7 @@ import { cameraTarget, clampPan, frame, zoomAt } from '../../lib/sky'
 import type { Box, Camera, CameraMode, Inset, Point, Size } from '../../lib/sky'
 
 // The sky map's camera: three numbers, where the plane's 0,0 is on screen and how many pixels a unit of it takes. It
-// frames what cameraTarget says (every star, the focus within its cap, or the whole plane), easing there when that
+// frames what cameraTarget says (every star, the focus within its cap, or part of a sky too big for the screen), easing there when that
 // changes; keeps a picked star clear of the page's panels and of the zoom control; and moves under drag, two-finger
 // pinch, the wheel, the zoom buttons and + and -. `settled` is the camera the labels are placed for (it changes when a
 // gesture ends, not on every frame); `moving` is true while it eases or follows a gesture, for will-change.
@@ -120,8 +120,8 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, home, foc
     if (!same(camRef.current, target)) move(target, 'ease')
   }, [inset])
 
-  // With fit-all, bringing forward a constellation that a zoom or a pan has taken off the screen brings the whole sky
-  // back, so it can be seen. One already on screen leaves the camera where it is.
+  // With fit-all, bringing forward a constellation that is off the screen brings it into view (cameraTarget). One already
+  // on screen leaves the camera where it is.
   const focusKey = key(focus)
   const focusSeen = useRef(focusKey)
   useEffect(() => {

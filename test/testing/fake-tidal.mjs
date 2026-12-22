@@ -1,7 +1,5 @@
-// A fake Tidal for tests: the server-to-server side of section 13.3 of the accounts design as Tidal answers Blank,
-// with status codes and bodies copied from the real Tidal's internal(), swapCode and checkGrant, plus Blank's two
-// routes from the Tidal plan (GET /internal/study/blank, the timer with app=blank) and its subject route
-// (POST /internal/subjects/blank). Test code only; it never ships.
+// A fake Tidal for tests: the server-to-server side as Tidal answers Blank, with status codes and bodies copied
+// from the real Tidal. Test code only; it never ships.
 // It knows the three apps' keys, as the real Tidal does: a key it doesn't know is 401 "Wrong key.", and another app's key
 // on Blank's routes is the 403 "Not for this app." the real one gives. Codes and grants are Blank's, so another app's key
 // finds neither (invalid_code, unknown_grant).
@@ -118,7 +116,7 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     data.timer = idleTimer()
   }
 
-  // appTimerAction for Blank as the Tidal plan has it, with `activity` as the real server routes it (noteActivity).
+  // The timer for Blank, with `activity` as the real server routes it (noteActivity).
   function timerAction(data, body, now) {
     const t = data.timer
     const action = body?.action

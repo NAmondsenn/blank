@@ -285,7 +285,7 @@ test("a constellation chip says how many of its stars need attention, without a 
 })
 
 test("the supernova moment plays only for a star still lost: one reignited before a reload never gets it", () => {
-  // A deferred minor of Task 5: reignited in another tab, the star stays in novaUnseen (its novaAt is kept) but shines.
+  // Reignited in another tab, the star stays in novaUnseen (its novaAt is kept) but shines.
   const at = (id, stage) => ({ id, star: { stage } })
   const home = { novaUnseen: [3, 2, 1], stars: [at(1, 'remnant'), at(2, 'nova'), at(3, 'shining')] }
   assert.equal(momentStar(null, home), 2, 'the newest unseen one that is still a supernova')

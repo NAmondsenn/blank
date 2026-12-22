@@ -1,5 +1,5 @@
-// The only module that talks to Tidal: one function for each call Blank makes (section 13.3 of the accounts design, the
-// two routes the Tidal plan adds for Blank, and the subject route). Every call resolves to { status, body }
+// The only module that talks to Tidal: one function for each call Blank makes (the README's What Blank asks of
+// Tidal lists them). Every call resolves to { status, body }
 // whatever Tidal answered, and rejects only when Tidal could not be reached (a network error, a redirect or the timeout),
 // so callers can tell "Tidal said no" from "Tidal is down" and act on the first only. What comes back is checked by the
 // caller, like anything a browser sends.

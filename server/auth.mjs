@@ -1,4 +1,4 @@
-// Signing in through Tidal (section 13.2 of the accounts design), Blank's side.
+// Signing in through Tidal, Blank's side (README, How Blank and Tidal talk).
 //
 // /auth/start makes a random `state` and a PKCE verifier, keeps both in a short-lived signed cookie, and sends the browser
 // to Tidal. /auth/callback gets it back with a one-time code: the state must match the cookie (so a code somebody else

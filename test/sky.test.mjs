@@ -718,7 +718,7 @@ test('what a screen reader hears as the view changes, one full stop to each sent
   assert.equal(viewAnnouncement(flow, null, [flow], NOW), 'Network flow: remnant. Went supernova 9 days ago. Fading.')
   const bf = { ...skyStar(3, 'dying', { daysLeft: 2, life: 0.1 }), name: 'Bellman-Ford' }
   assert.equal(viewAnnouncement(bf, null, [bf], NOW), 'Bellman-Ford: dying. Goes supernova in about 2 days.')
-  // A supernova's countdown names its stage already, so "supernova" is said once (a deferred minor of Task 4).
+  // A supernova's countdown names its stage already, so "supernova" is said once.
   const tries = { ...skyStar(4, 'nova', { novaAt: NOW - 2 * DAY }), name: 'Tries' }
   assert.equal(viewAnnouncement(tries, null, [tries], NOW), 'Tries: went supernova 2 days ago.')
   const sub = { id: 1, code: 'CSC2032', name: 'Algorithms', colour: '#45e6cf', examDate: null, gone: false, sky: { cx: 0, cy: 0, r: 1 } }

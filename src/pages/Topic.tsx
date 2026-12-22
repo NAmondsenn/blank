@@ -341,7 +341,7 @@ function Points({ topic, onSaved }: { topic: TopicFull; onSaved: (t: TopicFull) 
   const [tidy, setTidy] = useState(false)
   const [error, setError] = useState('')
   const tidyRef = useRef<HTMLButtonElement>(null)
-  // After "Save the points" or "Cancel", focus goes back to "Tidy the points" rather than to the page (a deferred minor).
+  // After "Save the points" or "Cancel", focus goes back to "Tidy the points" rather than to the page.
   const backToTidy = useRef(false)
   useEffect(() => {
     if (tidy || !backToTidy.current) return
