@@ -57,7 +57,7 @@ export function constellationLines(stars: readonly { id: number; subjectId: numb
 
 // ---------- labels ----------
 
-export type LabelSide = 'below' | 'above' | 'right' | 'left'
+export type LabelSide = 'below' | 'above' | 'right' | 'left' | 'below-right' | 'below-left' | 'above-right' | 'above-left'
 export type LabelItem = {
   id: number
   x: number
@@ -79,14 +79,15 @@ export type LabelOptions = {
   gap?: number
   /** Screen pixels kept clear between two labels. */
   space?: number
-  /** Boxes in the plane labels keep clear of: constellation names, and stars' bright middles. A box with a stage (a
-   * star's) is kept clear only by labels of stars as urgent or less, so a dying star's label may cover a shining one. */
-  obstacles?: readonly (Box & { stage?: Stage })[]
+  /** Boxes in the plane labels keep clear of: constellation names, and stars' bright middles. */
+  obstacles?: readonly Box[]
   /** The box every label stays inside, in the plane. */
   bounds?: Box | null
 }
 
-const SIDES: LabelSide[] = ['below', 'above', 'right', 'left']
+const SIDES: LabelSide[] = ['below', 'above', 'right', 'left', 'below-right', 'below-left', 'above-right', 'above-left']
+/** How far along a corner is from a star, of its label's distance straight out. */
+const CORNER = 0.72
 const LABEL_RANK: Partial<Record<Stage, number>> = { dying: 0, nova: 1, giant: 2 }
 const stageRank = (stage: Stage) => LABEL_RANK[stage] ?? 3
 
@@ -101,13 +102,14 @@ function sideBox(it: LabelItem, side: LabelSide, z: number, gap: number): Box {
   if (side === 'below') return { x: it.x - w / 2, y: it.y + it.r + g, w, h }
   if (side === 'above') return { x: it.x - w / 2, y: it.y - it.r - g - h, w, h }
   if (side === 'right') return { x: it.x + it.r + g, y: it.y - h / 2, w, h }
-  return { x: it.x - it.r - g - w, y: it.y - h / 2, w, h }
+  if (side === 'left') return { x: it.x - it.r - g - w, y: it.y - h / 2, w, h }
+  const away = (it.r + g) * CORNER
+  return { x: side.endsWith('right') ? it.x + away : it.x - away - w, y: side.startsWith('below') ? it.y + away : it.y - away - h, w, h }
 }
 
 /** Places star labels so that none overlap: the selected star first, then dying stars, supernovas, red giants and the
- * rest (the list's order within each). Each tries below its star, then above, right and left, and takes the first side
- * clear of the labels placed so far, every obstacle and the bounds, or failing that the first that covers no more than
- * one star, less urgent than its own; a label that fits nowhere is left out, and shows
+ * rest (the list's order within each). Each tries below its star, then above, right and left, then the corners, and takes
+ * the first place clear of the labels placed so far, every obstacle and the bounds. So a name never covers a star: a label that fits nowhere is left out, and shows
  * once zoomed in far enough. The selected star's label always shows. Returns the shown labels by star id. */
 export function placeLabels(items: readonly LabelItem[], opts: LabelOptions): Map<number, PlacedLabel> {
   const { z, selected = null, gap = 0, space = 0, obstacles = [], bounds = null } = opts
@@ -117,15 +119,13 @@ export function placeLabels(items: readonly LabelItem[], opts: LabelOptions): Ma
   const placed = new Map<number, PlacedLabel>()
   const taken: Box[] = []
   for (const it of order) {
-    const mine = rank(it)
-    const free = SIDES.map(side => ({ side, box: sideBox(it, side, z, gap) }))
-      .filter(({ box }) => !taken.some(t => hits(t, grow(box, apart))) && (!bounds || within(box, bounds)))
-    /** How many stars it would cover there, or null where it may not go. */
-    const covers = (box: Box) => {
-      const under = obstacles.filter(o => hits(o, box))
-      return under.some(o => o.stage === undefined || stageRank(o.stage) <= mine) ? null : under.length
+    let pick: PlacedLabel | null = null
+    for (const side of SIDES) {
+      const box = sideBox(it, side, z, gap)
+      if (taken.some(t => hits(t, grow(box, apart))) || obstacles.some(o => hits(o, box)) || (bounds && !within(box, bounds))) continue
+      pick = { side, box }
+      break
     }
-    let pick: PlacedLabel | null = free.find(({ box }) => covers(box) === 0) ?? free.find(({ box }) => covers(box) === 1) ?? null
     if (!pick && it.id === selected) {
       // Nothing is placed before it, so only obstacles or the bounds can be in the way: keep to the bounds if it can.
       const side = SIDES.find(s => !bounds || within(sideBox(it, s, z, gap), bounds)) ?? 'below'
@@ -151,13 +151,13 @@ export const CORE_R: Record<Stage, number> = { new: 16, shining: 10, cooling: 9,
  * near its neighbours (stars are at least 130 apart). `label` and `core` are LABEL_R and CORE_R for it then, in pixels.
  * skymap.css draws it so (.sm-mark). */
 export const HOLD: Record<Stage, { from: number; most: number; label: number; core: number }> = {
-  new: { from: 0.85, most: 4.4, label: 9, core: 7 },
-  shining: { from: 0.5, most: 2, label: 11, core: 9 },
-  cooling: { from: 0.65, most: 2.8, label: 10, core: 8 },
-  giant: { from: 0.42, most: 2, label: 11, core: 9 },
-  dying: { from: 0.38, most: 1.8, label: 23, core: 10 },
-  nova: { from: 0.36, most: 1.6, label: 32, core: 9 },
-  remnant: { from: 0.28, most: 1.2, label: 13, core: 6 },
+  new: { from: 0.85, most: 4.4, label: 10, core: 9 },
+  shining: { from: 0.5, most: 2, label: 12, core: 11 },
+  cooling: { from: 0.65, most: 2.8, label: 11, core: 10 },
+  giant: { from: 0.42, most: 2, label: 12, core: 11 },
+  dying: { from: 0.38, most: 1.8, label: 23, core: 12 },
+  nova: { from: 0.36, most: 1.6, label: 32, core: 11 },
+  remnant: { from: 0.28, most: 1.2, label: 13, core: 8 },
 }
 
 /** The radius in pixels of the ring round a picked star; skymap.css draws it the same (.sm-sel). */
@@ -203,7 +203,7 @@ type LabelSubject = { id: number; code: string; name: string; colour: string; sk
 
 /** What a map writes for a camera: each constellation's name just above and left of its stars (its region while it has
  * none), cut short to the room on screen rather than left out, and never two overlapping; then the stars' labels (the
- * mode says which, the picked star's always), clear of the names, of every star's bright middle as urgency allows, of
+ * mode says which, the picked star's always), clear of the names, of every star's bright middle, of
  * the ring round the picked star and of the `avoid` boxes (screen pixels, such as a zoom control), inside the open sky
  * (the screen less the inset). With a focus, only that constellation is named. `tags`: 'code' names each by its code
  * alone, whole or not at all; 'none' names none. */
@@ -231,20 +231,19 @@ export function skyLabels(input: {
   const z = cam.z
   const shown = (subjectId: number) => focus == null || subjectId === focus
   const free = { left: inset.left, top: inset.top, right: view.w - inset.right, bottom: view.h - inset.bottom }
-  const obstacles: (Box & { stage?: Stage })[] = avoid.map(b => ({ x: (b.x - cam.tx) / z, y: (b.y - cam.ty) / z, w: b.w / z, h: b.h / z }))
+  const obstacles: Box[] = avoid.map(b => ({ x: (b.x - cam.tx) / z, y: (b.y - cam.ty) / z, w: b.w / z, h: b.h / z }))
 
-  // Every shown star's bright middle, which names keep clear of, and labels as urgency allows (below).
-  const cores: (Box & { stage?: Stage })[] = []
+  // Every star's bright middle, which names and labels keep clear of: a dimmed constellation's too, as it is still seen.
+  const cores: Box[] = []
   for (const s of stars) {
-    if (!shown(s.subjectId)) continue
     const stage = s.star.stage
-    // The picked star's ring is kept clear by every label; any other star's middle by labels as urgent or less.
+    // The picked star's ring is kept clear as well.
     if (s.id === selected) {
       const c = ringPx(stage, z) / z
       cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c })
     } else {
       const c = Math.max(CORE_R[stage], HOLD[stage].core / z)
-      cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c, stage })
+      cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c })
     }
   }
 
@@ -303,7 +302,7 @@ export function skyLabels(input: {
       break
     }
   }
-  obstacles.push(...nameBoxes, ...cores)
+  obstacles.push(...nameBoxes.map(b => grow(b, 3 / z)), ...cores)
 
   const items: (LabelItem & { lines: number; sub: string })[] = []
   for (const s of stars) {

@@ -144,22 +144,23 @@ test("labels keep off obstacles such as a constellation's name", () => {
   assert.equal(placed.get(1).side, 'above')
 })
 
-test('a label keeps off every star it can, and covers only one less urgent than its own when no side is clear', () => {
-  // Just below the star, where its label would go, sits the middle of another star.
-  const middle = stage => ({ x: 490, y: 420, w: 20, h: 20, stage })
-  const dying = { id: 1, x: 500, y: 400, r: 20, w: 100, h: 20, stage: 'dying' }
-  const shining = { ...dying, stage: 'shining' }
-  // With another side clear, it goes there, whatever the star.
-  for (const stage of ['shining', 'giant', 'dying']) assert.equal(placeLabels([dying], { z: 1, obstacles: [middle(stage)] }).get(1).side, 'above', stage)
-  // With a star on every side, it covers one less urgent; where none is, or it would cover more than one, it is left out.
-  const round = stage => [middle(stage), { ...middle(stage), y: 360 }, { ...middle(stage), x: 530, y: 390 }, { ...middle(stage), x: 450, y: 390 }]
-  assert.equal(placeLabels([dying], { z: 1, obstacles: round('shining') }).get(1).side, 'below')
-  assert.equal(placeLabels([dying], { z: 1, obstacles: [...round('dying').slice(0, 1), ...round('giant').slice(1)] }).get(1).side, 'above')
-  assert.equal(placeLabels([dying], { z: 1, obstacles: round('shining').flatMap(o => [o, { ...o, x: o.x + 25 }]) }).size, 0, 'two under every side')
-  assert.equal(placeLabels([dying], { z: 1, obstacles: round('dying') }).size, 0)
-  assert.equal(placeLabels([shining], { z: 1, obstacles: round('new') }).size, 0)
-  // What has no stage (a constellation's name) is kept clear by every label.
-  assert.equal(placeLabels([dying], { z: 1, obstacles: [{ x: 490, y: 420, w: 20, h: 20 }] }).get(1).side, 'above')
+test('a label never covers the middle of another star, whatever either is: it goes to the first clear side or corner, or is left out', () => {
+  const star = { id: 1, x: 500, y: 400, r: 20, w: 100, h: 20, stage: 'dying' }
+  const place = (...obstacles) => placeLabels([star], { z: 1, obstacles }).get(1)?.side
+  const below = { x: 490, y: 420, w: 20, h: 20 }
+  const above = { x: 490, y: 360, w: 20, h: 20 }
+  const right = { x: 540, y: 390, w: 20, h: 20 }
+  const left = { x: 440, y: 390, w: 20, h: 20 }
+  assert.equal(place(), 'below')
+  assert.equal(place(below), 'above')
+  assert.equal(place(below, above), 'right')
+  assert.equal(place(below, above, right), 'left')
+  assert.equal(place(below, above, right, left), 'below-right')
+  const corner = (x, y) => ({ x, y, w: 10, h: 10 })
+  assert.equal(place(below, above, right, left, corner(560, 420)), 'below-left')
+  assert.equal(place(below, above, right, left, corner(560, 420), corner(430, 420)), 'above-right')
+  assert.equal(place(below, above, right, left, corner(560, 420), corner(430, 420), corner(560, 370)), 'above-left')
+  assert.equal(place(below, above, right, left, corner(560, 420), corner(430, 420), corner(560, 370), corner(430, 370)), undefined)
 })
 
 test('a label stays inside the bounds: a star at the right edge puts it on the left', () => {

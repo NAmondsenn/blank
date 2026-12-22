@@ -121,6 +121,10 @@ div.sm-star { pointer-events: none; }
 .sm-label[data-side='above'] { transform: translate(-50%, calc(-100% - var(--off))); }
 .sm-label[data-side='right'] { transform: translate(var(--off), -50%); text-align: left; }
 .sm-label[data-side='left'] { transform: translate(calc(-100% - var(--off)), -50%); text-align: right; }
+.sm-label[data-side='below-right'] { transform: translate(calc(0.72 * var(--off)), calc(0.72 * var(--off))); text-align: left; }
+.sm-label[data-side='below-left'] { transform: translate(calc(-100% - 0.72 * var(--off)), calc(0.72 * var(--off))); text-align: right; }
+.sm-label[data-side='above-right'] { transform: translate(calc(0.72 * var(--off)), calc(-100% - 0.72 * var(--off))); text-align: left; }
+.sm-label[data-side='above-left'] { transform: translate(calc(-100% - 0.72 * var(--off)), calc(-100% - 0.72 * var(--off))); text-align: right; }
 .sm-star[data-stage='remnant'] .sm-label { opacity: 0.8; }
 .sm-name {
   display: -webkit-box;
