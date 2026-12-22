@@ -79,7 +79,7 @@
   text-underline-offset: 3px;
 }
 .sit-link:hover { color: var(--text); }
-.sit-notice { position: relative; z-index: 1; margin: 6px auto 0; font-size: 14px; color: var(--stage-cooling); text-align: center; }
+.sit-notice { position: relative; z-index: 1; margin: 6px auto 0; padding: 0 16px; font-size: 14px; color: var(--stage-cooling); text-align: center; }
 
 /* ---------- the dock ---------- */
 

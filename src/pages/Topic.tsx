@@ -4,6 +4,8 @@ import { ArrowLeft, PenLine, Trash2 } from 'lucide-react'
 import { ApiError, api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { SOURCE_LABEL } from '../lib/format'
+import { store } from '../lib/kept'
+import { leftRound } from '../lib/sitting'
 import { useAskFirst, useSize } from '../lib/hooks'
 import { agoText, countdownText, readableColour, stageLabel, verbFor } from '../lib/sky'
 import { NAME_MAX, lifeChart, lifeSaid, litBeforeWindow, missedPointText, missedText, openSittingWords, pointText, sittingWords } from '../lib/topic'
@@ -25,7 +27,7 @@ const UNKNOWN_COLOUR = '#a3a8cf'
  * over the plot whatever the width. */
 const CHART_ROOM = { top: 10, bottom: 30, right: 92, narrowRight: 74, narrowBelow: 520 }
 
-export function TopicPage({ id }: { id: number }) {
+export function TopicPage({ id, account }: { id: number; account: string }) {
   const [data, setData] = useState<TopicData | null>(null)
   const [error, setError] = useState('')
   const [gone, setGone] = useState(false)
@@ -63,16 +65,21 @@ export function TopicPage({ id }: { id: number }) {
       </main>
     )
   }
-  return <TopicView data={data} onChange={setData} onReload={load} reloadError={error} />
+  return <TopicView data={data} account={account} onChange={setData} onReload={load} reloadError={error} />
 }
 
 /** The page once the star has opened. A later load that fails (after saving the points) leaves the star as it is and
  * says so, with a way to try again. */
-function TopicView({ data, onChange, onReload, reloadError }: {
-  data: TopicData; onChange: (d: TopicData) => void; onReload: () => void; reloadError: string
+function TopicView({ data, account, onChange, onReload, reloadError }: {
+  data: TopicData; account: string; onChange: (d: TopicData) => void; onReload: () => void; reloadError: string
 }) {
   const { topic, subject, star, open } = data
   const now = useMemo(() => Date.now(), [data])
+  // A round left half done in a sitting that has finished since: starting the topic opens on it.
+  const left = useMemo(
+    () => !open && leftRound(account, topic.id, null, new Set(topic.points.map(p => p.id)), now, store.get, store.keys()).round != null,
+    [open, account, topic, now],
+  )
   const colour = subject?.colour ?? UNKNOWN_COLOUR
   const sky = `/sky?subject=${topic.subjectId}&star=${topic.id}`
   const facts = [
@@ -97,8 +104,9 @@ function TopicView({ data, onChange, onReload, reloadError }: {
           <p className="topic-countdown">{countdownText(star, now)}</p>
           <p className="topic-facts">{facts}</p>
           <div className="topic-go">
-            <Link className="pill" to={`/sit/${topic.id}`}>{open ? 'Carry on' : verbFor(star.stage)}</Link>
+            <Link className="pill" to={`/sit/${topic.id}`}>{open || left ? 'Carry on' : verbFor(star.stage)}</Link>
           </div>
+          {left && <p className="topic-left">You left a round unfinished. It opens where you left it.</p>}
         </div>
       </section>
 

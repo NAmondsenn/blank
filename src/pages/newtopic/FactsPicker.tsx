@@ -20,7 +20,7 @@ export function FactsPicker({ subject, kinds, onPick, onKind }: { subject: Subje
       ? <div className="nt-elsewhere"><p role="alert">{error}</p><div className="nt-go"><button type="button" className="pill-glass" onClick={load}>Try again</button></div></div>
       : <p className="nt-quiet">Finding the key facts…</p>
   }
-  if (!facts.length) return <Elsewhere line={`No key facts marked in ${subject.code} yet. Mark them in a note with the bookmark button.`} not="keyfacts" kinds={kinds} onKind={onKind} />
+  if (!facts.length) return <Elsewhere line={`No key facts in ${subject.code} yet. They are the passages marked as key facts in Notes, and come with a note you bring in with From Notes.`} not="keyfacts" kinds={kinds} onKind={onKind} />
   const name = `${subject.code} key facts`
   return (
     <div className="nt-facts">

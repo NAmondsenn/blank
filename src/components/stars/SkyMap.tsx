@@ -35,8 +35,10 @@ type Props = {
   /** For fit-focus: how much closer than the whole sky the camera may go, so the neighbours stay in view. */
   focusZoom?: number
   /** For fit-all and fit-focus: the zoom they come no further out than, so the stars keep their room on screen and a
-   * sky too big for it shows its middle, the rest a drag away. */
+   * sky too big for it opens on the constellation of the star to do next, the rest a drag away. */
   minFit?: number
+  /** Another number frames the sky again, wherever it has been dragged. */
+  fitAgain?: number
   /** Stars are buttons; the camera can move unless it is fixed. Without it the map is a picture. */
   interactive?: boolean
   /** For a map on a page that scrolls (Tonight's window and a phone's hero): the camera frames as asked but never
@@ -102,7 +104,7 @@ function useFontLoaded(type: LabelType): number {
 }
 
 export function SkyMap({
-  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, minFit, interactive = true, still = false,
+  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, minFit, fitAgain, interactive = true, still = false,
   labelScale = 1, tags = 'full', onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
 }: Props) {
   // The same inset as a new object each render would place the labels again each render: keep it while it is equal.
@@ -150,7 +152,7 @@ export function SkyMap({
     const next = nextStar(stars)
     return next ? stars.filter(s => s.subjectId === next.subjectId) : []
   }, [stars])
-  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all, focus: focusPoints, home: homePoints, focusZoom, minFit, bounds, movable, avoid })
+  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all, focus: focusPoints, home: homePoints, focusZoom, minFit, fitAgain, bounds, movable, avoid })
   const { cam, settled, limits } = view
   // The lines' width follows the camera only once it settles (pages I1): while it moves, the world is a layer the
   // compositor carries and nothing in it is drawn again each frame. Kept from render to render, as React allows.

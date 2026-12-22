@@ -1,6 +1,6 @@
 import { Component, useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { api, errorText } from './lib/api'
+import { SIGNED_OUT, api, errorText } from './lib/api'
 import { isSample } from './lib/front'
 import { takeLink } from './lib/notes'
 import { Link, match, navigate, usePath } from './lib/router'
@@ -48,6 +48,13 @@ export function App() {
     api.get<Me>('/api/me').then(setMe).catch(e => setError(errorText(e)))
   }, [])
   useEffect(load, [load])
+  // Signed out meanwhile (in Tidal, or a sample whose day is over): the front page takes over, except from a sitting, which
+  // keeps what is written on screen and offers to sign in again itself.
+  useEffect(() => {
+    const on = () => { if (!match(location.pathname, '/sit/:topic')) load() }
+    window.addEventListener(SIGNED_OUT, on)
+    return () => window.removeEventListener(SIGNED_OUT, on)
+  }, [load])
 
   // A link to a note that someone opened before signing in (kept by the front page) is followed once they are in: the
   // sign-in itself always comes back to Tonight.
@@ -112,8 +119,8 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
   const section = sectionOf(path)
   let page
   if (section === 'sky') page = <SkyPage path={path} />
-  else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} />
-  else if (section === 'new') page = <NewTopic key={path} path={path} sample={isSample(me.account)} />
+  else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} account={me.account.id} />
+  else if (section === 'new') page = <NewTopic key={path} path={path} account={me.account.id} sample={isSample(me.account)} />
   else if (section === 'topics') page = <TopicsPage />
   else page = <TonightPage />
 

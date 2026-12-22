@@ -16,7 +16,7 @@ export const KINDS: { kind: Kind; title: string; line: string; icon: LucideIcon 
   { kind: 'note', title: 'Your notes', line: 'Write a note here, or pick one you wrote.', icon: NotebookPen },
   { kind: 'notes', title: 'From Notes', line: 'Pick a note you wrote in Notes.', icon: NotebookText },
   { kind: 'pdf', title: 'Lecture slides', line: 'Upload a PDF and pick the slides.', icon: Presentation },
-  { kind: 'keyfacts', title: 'Key facts', line: 'Every fact you marked in this subject.', icon: KeyRound },
+  { kind: 'keyfacts', title: 'Key facts', line: "Every fact marked in this subject's notes.", icon: KeyRound },
 ]
 export const kindTitle = (kind: Kind) => KINDS.find(k => k.kind === kind)!.title
 /** The kinds offered: a sample account is never linked to Tidal, so it has no notes from Notes. */

@@ -25,6 +25,10 @@ export const WENT_WRONG = 'Something went wrong.'
 /** An error in words fit to show: a failed call's, or WENT_WRONG for anything else, never a browser's own message. */
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : WENT_WRONG)
 
+/** Said on the window when Blank answers that nobody is signed in (the session ended in Tidal, or a sample had its day):
+ * the app asks who is signed in again (App.tsx). */
+export const SIGNED_OUT = 'blank:signed-out'
+
 async function call<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: Blob }, keepalive = false): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {}, keepalive }
   if (raw) {
@@ -38,6 +42,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: { typ
   try { res = await fetch(path, init) } catch { throw new ApiError(0, UNREACHABLE) }
   let data: Record<string, unknown> | null = null
   try { data = await res.json() } catch { /* not JSON */ }
+  if (res.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(SIGNED_OUT))
   if (!res.ok) {
     const said = typeof data?.error === 'string' && data.error ? data.error : WENT_WRONG
     throw new ApiError(res.status, said, data && typeof data === 'object' && !Array.isArray(data) ? data : null)

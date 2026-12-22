@@ -3,7 +3,8 @@ import { api, ApiError, errorText } from '../../lib/api'
 import { useStudyClock } from '../../lib/clock'
 import { navigate } from '../../lib/router'
 import { hintsFor } from '../../lib/points'
-import { draftKey, missedIn, owesPing, presentOnStep, roundInProgress, roundKey as roundKeyOf, shouldPing, sittingKeys } from '../../lib/sitting'
+import { store } from '../../lib/kept'
+import { draftKey, keptRound, missedIn, owesPing, presentOnStep, roundInProgress, roundKey as roundKeyOf, shouldPing, sittingKeys } from '../../lib/sitting'
 import type { PingState, RoundInProgress } from '../../lib/sitting'
 import { useWakeLock } from '../../lib/wake-lock'
 import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKind, SittingActivity, SittingEnd, TidalTimer, TopicData } from '../../lib/types'
@@ -26,24 +27,20 @@ export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
 /** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, the open sitting it carries
  * on, if it does, the go until target it starts the page with (the address's on arriving, else the sitting's), the
- * signed-in account, whose id keys what the browser keeps for the sitting, and whether the user opened it by the app's own
- * links or buttons (`opened`). */
+ * signed-in account, whose id keys what the browser keeps for the sitting, whether the user opened it by the app's own
+ * links or buttons (`opened`), and whether it is new but starts on a round left behind by an earlier one (`carried`). */
 export type Setup = {
-  data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string; opened: boolean
+  data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string; opened: boolean; carried: boolean
 }
 /** What the address asked for: read first (or straight to writing), on paper, a go until target (for arriving only). */
 export type Asked = { readFirst: boolean; paper: boolean; target: number | null }
-/** A round the server refused because the sitting has finished meanwhile: its body, to save in a new sitting. */
-export type RoundBody = { kind: RoundKind; mode: Mode; attempt: string; photo: string | null; results: Record<string, Mark> }
+/** A round as it is saved. `n` is the number it should have, so that saving it again when the answer was lost doesn't keep
+ * it twice. */
+export type RoundBody = { n: number; kind: RoundKind; mode: Mode; attempt: string; photo: string | null; results: Record<string, Mark> }
 export type Ending = { failed: boolean; error: string; final: boolean; status: number } | null
 /** Saving a round: under way, or why it wasn't saved (and its status, so a 401 can offer to sign in again). */
 export type Saving = { busy: boolean; error: string; status: number }
 
-const store = {
-  get(key: string) { try { return localStorage.getItem(key) } catch { return null } },
-  set(key: string, value: string) { try { localStorage.setItem(key, value) } catch { /* private mode */ } },
-  remove(key: string) { try { localStorage.removeItem(key) } catch { /* private mode */ } },
-}
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 /** Why a round or a finish can't go through, in the user's words, where trying again won't help. */
 const FINAL: Record<number, string> = {
@@ -65,9 +62,7 @@ const leaves = new Map<number, ReturnType<typeof setTimeout>>()
 /** Clears what this browser kept under the account's sitting `id`, for a new sitting: its number can be one a deleted
  * star's sitting had, and nothing kept under it is this one's. */
 export function forgetSitting(account: string, id: number) {
-  let keys: string[] = []
-  try { keys = Object.keys(localStorage) } catch { return }
-  sittingKeys(account, id, keys).forEach(store.remove)
+  sittingKeys(account, id, store.keys()).forEach(store.remove)
 }
 
 /** The attempt for round `key`, saved as the user types; a new round starts empty. */
@@ -97,8 +92,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
 
   const [rounds, setRounds] = useState<RoundDone[]>(() => setup.resumed?.rounds ?? [])
   const n = (rounds[rounds.length - 1]?.n ?? 0) + 1
-  // The round under way when the page was last here, read once. A new sitting has none.
-  const [kept] = useState<RoundInProgress | null>(() => (setup.resumed ? roundInProgress(store.get(roundKey), n, new Set(allIds)) : null))
+  // The round under way when the page was last here, read once. A new sitting has one only when it was carried to it.
+  const [kept] = useState<RoundInProgress | null>(() => (setup.resumed || setup.carried ? roundInProgress(store.get(roundKey), n, new Set(allIds)) : null))
   const last = rounds[rounds.length - 1]
   const [kind, setKind] = useState<RoundKind>(kept?.kind ?? 'full')
   const [ids, setIds] = useState<string[]>(kept?.ids ?? allIds)
@@ -112,6 +107,10 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const [attempt, write] = useDraft(draft)
   // A photo kept with the round comes back from the server's copy (the browser's own went with the reload).
   const [photo, setPhoto] = useState<Photo | null>(() => (kept?.photo ? { name: kept.photo, url: `/api/files/${kept.photo}` } : null))
+  // A photo on its way to the server: the round waits for it.
+  const [sendingPhoto, setSendingPhoto] = useState(false)
+  // The round on screen is one left behind by an earlier sitting, until it is scored or let go.
+  const [carried, setCarried] = useState(setup.carried && kept != null)
   const [saving, setSaving] = useState<Saving>({ busy: false, error: '', status: 0 })
   const [ending, setEnding] = useState<Ending>(null)
   const [end, setEnd] = useState<SittingEnd | null>(null)
@@ -132,8 +131,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // The round under way, kept as it goes; gone once it is scored or the sitting finished.
   useEffect(() => {
     if (phase === 'result' || phase === 'done') store.remove(roundKey)
-    else store.set(roundKey, JSON.stringify({ n, kind, ids, mode, phase: phase === 'blanking' ? 'write' : phase, marks, photo: photo?.name ?? null }))
-  }, [roundKey, n, kind, ids, mode, phase, marks, photo])
+    else store.set(roundKey, keptRound(n, topic.id, { kind, ids, mode, phase: phase === 'blanking' ? 'write' : phase, marks, photo: photo?.name ?? null }, Date.now()))
+  }, [roundKey, topic.id, n, kind, ids, mode, phase, marks, photo])
 
   // ---------- activity ----------
   // The read step and paper writing count as someone there: `present` while they do, for the wake lock.
@@ -233,6 +232,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
 
   /** The next round: on every point, or on the last round's missed ones; through the material first, or straight to writing. */
   const nextRound = (k: RoundKind, look: boolean) => {
+    setCarried(false)
     setKind(k)
     setIds(k === 'missed' && last ? missedIn(last) : allIds)
     setMarks({})
@@ -241,10 +241,16 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
     go(look ? 'read' : 'write')
   }
 
+  /** Lets go of a round carried from an earlier sitting, and starts this one afresh. */
+  const startAfresh = () => {
+    write('')
+    nextRound('full', asked.readFirst)
+  }
+
   const saveRound = async () => {
     if (saving.busy) return
     const results = Object.fromEntries(ids.map(i => [i, marks[i] ?? 0])) as Record<string, Mark>
-    const body: RoundBody = { kind, mode, attempt, photo: photo?.name ?? null, results }
+    const body: RoundBody = { n, kind, mode, attempt, photo: photo?.name ?? null, results }
     setSaving({ busy: true, error: '', status: 0 })
     try {
       // With the clock, so a sitting carried on resumes from this moment.
@@ -255,12 +261,12 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
       go('result')
     } catch (e) {
       // Finished meanwhile, on another screen or after 12 hours with nothing happening: this round goes in a new sitting
-      // (made once, however many tries it takes), and nothing of this one is kept in the browser.
+      // (made once, however many tries it takes). Only once it is there does the browser let go of it.
       if (statusOf(e) === 409) {
-        store.remove(draft)
-        store.remove(roundKey)
         try {
           await onGone(body, target)
+          store.remove(draft)
+          store.remove(roundKey)
           return
         } catch (again) {
           setSaving(unsaved(again))
@@ -306,8 +312,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   }, [end, clock.stop, id, roundKey, draft, backHref])
 
   return {
-    data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, saving, ending, end, clock, backHref,
-    hasHints: hints.length > 0, setKind, setMode, setMarks, setTarget, setPhoto, write,
+    data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, sendingPhoto, carried, saving, ending, end, clock, backHref,
+    hasHints: hints.length > 0, setKind, setMode, setMarks, setTarget, setPhoto, setSendingPhoto, write, startAfresh,
     blank: () => setPhase('blanking'),
     written: () => go('write'),
     markIt: () => go('mark'),

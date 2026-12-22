@@ -3,7 +3,7 @@
 // with Node's type stripping, like test/sky.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hintsFor, notePoints, writtenBlocks, writtenProblem } from '../src/lib/points.ts'
+import { headingRanges, hintsFor, notePoints, sectionNames, sentences, writtenBlocks, writtenProblem } from '../src/lib/points.ts'
 
 const pointsUnder = (...headings) => headings.map((heading, i) => ({ id: `p${i}`, kind: 'text', heading, text: `Point ${i}` }))
 
@@ -33,6 +33,24 @@ test('the hints keep the order they first appear in, each once', () => {
 test('with every heading the name, there are no hints at all', () => {
   assert.deepEqual(hintsFor(pointsUnder('Design patterns', 'Design patterns'), 'Design patterns'), [])
   assert.deepEqual(hintsFor([], 'Design patterns'), [])
+})
+
+test('a paragraph is split into its sentences, never at a full stop that shortens a word', () => {
+  assert.deepEqual(sentences('Dr. Dijkstra published it in 1959. See Fig. 3 for the proof.'), ['Dr. Dijkstra published it in 1959.', 'See Fig. 3 for the proof.'])
+  assert.deepEqual(sentences('Greedy algorithms, e.g. Prim, are fast. Others (cf. Eq. 4) are not.'), ['Greedy algorithms, e.g. Prim, are fast.', 'Others (cf. Eq. 4) are not.'])
+  assert.deepEqual(sentences('Edsger W. Dijkstra and E. F. Codd et al. Both won it.'), ['Edsger W. Dijkstra and E. F. Codd et al. Both won it.'])
+  assert.deepEqual(sentences('See No. 7 in the list. Is it sorted? No. It never was.'), ['See No. 7 in the list.', 'Is it sorted?', 'No.', 'It never was.'])
+  assert.deepEqual(sentences('Apples, pears, etc. The rest is fruit too!  "Yes," she said.'), ['Apples, pears, etc.', 'The rest is fruit too!', '"Yes," she said.'])
+})
+
+test('two sections with the same heading are two: each is picked by itself', () => {
+  const blocks = writtenBlocks('# Stacks\n## Example\nPush and pop.\n# Queues\n## Example\nFirst in, first out.')
+  const keys = headingRanges(blocks).map(r => r.key)
+  assert.equal(new Set(keys).size, 4)
+  assert.deepEqual(sectionNames(keys), ['Stacks', 'Example', 'Queues', 'Example'])
+  assert.deepEqual(notePoints('T', blocks, [keys[1]]).map(p => p.text), ['Push and pop.'])
+  assert.deepEqual(notePoints('T', blocks, [keys[3]]).map(p => p.text), ['First in, first out.'])
+  assert.equal(keys[1], 'Example', 'the first is known by its words, as a link from Notes names it')
 })
 
 // ---------- a note written in Blank ----------

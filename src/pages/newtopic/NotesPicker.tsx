@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { NotebookText } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { headingIn, notesFound, notesInOrder } from '../../lib/notes'
-import { notePoints } from '../../lib/points'
+import { headingRanges, notePoints, sectionNames } from '../../lib/points'
 import { noteName } from '../../lib/topic'
 import type { NotesListItem, NotesNote, Subject } from '../../lib/types'
 import type { NoteSource, Pick } from './kinds'
@@ -63,12 +63,13 @@ export function NotesPicker({ subject, linked, onChanged, onPick }: {
     try {
       const copy = await api.post<NoteSource>(`/api/notes/${encodeURIComponent(note.id)}/copy`, { subjectId: subject.id })
       await onChanged()
-      const headings = chosen?.filter(h => copy.content.blocks.some(b => b.type === 'heading' && b.text === h)) ?? null
-      const kept = headings?.length ? headings : null
+      const there = new Set(headingRanges(copy.content.blocks).map(r => r.key))
+      const sections = chosen?.filter(key => there.has(key)) ?? null
+      const kept = sections?.length ? sections : null
       onPick({
-        name: noteName(copy.title, kept),
-        from: kept ? `${copy.title}: ${kept.join(', ')}` : copy.title,
-        sourceId: copy.id, selection: { note: copy.id, headings: kept }, points: notePoints(copy.title, copy.content.blocks, kept),
+        name: noteName(copy.title, kept && sectionNames(kept)),
+        from: kept ? `${copy.title}: ${sectionNames(kept).join(', ')}` : copy.title,
+        sourceId: copy.id, selection: { note: copy.id, sections: kept }, points: notePoints(copy.title, copy.content.blocks, kept),
       })
     } catch (e) {
       setError(errorText(e))

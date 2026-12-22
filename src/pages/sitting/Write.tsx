@@ -91,7 +91,7 @@ const RING = 2 * Math.PI * 92
 function Paper({ s }: { s: Sitting }) {
   const c = useCountdown(true)
   const heading = useRef<HTMLHeadingElement>(null)
-  const [uploading, setUploading] = useState(false)
+  const { sendingPhoto: uploading, setSendingPhoto: setUploading } = s
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
@@ -194,7 +194,7 @@ function WriteDock({ s, keyboard }: { s: Sitting; keyboard: number }) {
         <button type="button" aria-pressed={!typed} onClick={() => s.setMode('paper')}>On paper</button>
       </div>
       {typed && <span className="sit-count">{words === 1 ? '1 word' : `${words} words`}<span className="sit-count-more">, saved as you type</span></span>}
-      <button type="button" className="pill sit-go" disabled={typed && !words} onClick={s.markIt}>Mark it</button>
+      <button type="button" className="pill sit-go" disabled={(typed && !words) || s.sendingPhoto} onClick={s.markIt}>{s.sendingPhoto ? 'Adding the photo…' : 'Mark it'}</button>
     </div>
   )
 }

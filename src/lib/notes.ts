@@ -35,7 +35,8 @@ export function notesLink(path: string): { id: string; heading: string | null } 
 
 const same = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The note's heading that `heading` names (as Notes wrote it: any case and spacing), or null when it has none. */
+/** The note's heading that `heading` names (as Notes wrote it: any case and spacing), or null when it has none. The first
+ * of two that read the same, whose words are its section's key (points.ts headingRanges). */
 export function headingIn(blocks: Block[], heading: string | null): string | null {
   if (!heading) return null
   const wanted = same(heading)

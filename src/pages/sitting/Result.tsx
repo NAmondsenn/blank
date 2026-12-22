@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { bestFull, firstReached, marksSpoken, marksText, missedIn, reached, resultLine, roundLabel, scoreStage } from '../../lib/sitting'
+import { bestFull, firstReached, marksSpoken, marksText, missedIn, percentOf, reached, resultLine, roundLabel, scoreStage } from '../../lib/sitting'
 import type { RoundDone } from '../../lib/types'
 import { RoundChips } from '../../components/stars/HealMoment'
 import { CardsOffer } from './Cards'
+import type { CardsState } from './Cards'
 import { LitStar, Switch } from './Controls'
 import type { Sitting } from './useSitting'
 
@@ -34,18 +35,18 @@ function useCountUp(to: number) {
   return v
 }
 
-export function ResultStep({ s, sent, onSent }: { s: Sitting; sent: string | null; onSent: (said: string) => void }) {
+export function ResultStep({ s, cards }: { s: Sitting; cards: CardsState }) {
   const { rounds, last, target } = s
   const [look, setLook] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus({ preventScroll: true }), [])
   const score = last && last.total ? last.got / last.total : 0
-  const shown = useCountUp(Math.round(score * 100))
+  const shown = useCountUp(percentOf(score))
   if (!last) return null
   const missed = missedIn(last)
   const done = reached(rounds, target)
   const again = (kind: RoundDone['kind']) => s.nextRound(kind, look)
-  const said = last.kind === 'missed' ? `${marksSpoken(last.got)} of ${last.total}` : `${Math.round(score * 100)}%${last.kind === 'hints' ? ' with hints' : ''}`
+  const said = last.kind === 'missed' ? `${marksSpoken(last.got)} of ${last.total}` : `${percentOf(score)}%${last.kind === 'hints' ? ' with hints' : ''}`
   return (
     <main className="sit-main sit-result">
       <h2 className="sit-round" ref={heading} tabIndex={-1}>{roundLabel(last.kind, last.n)}<span className="sr-only">: {said}</span></h2>
@@ -67,7 +68,7 @@ export function ResultStep({ s, sent, onSent }: { s: Sitting; sent: string | nul
         <Switch label="Look at it again first" on={look} onChange={setLook} />
         {!done && <button type="button" className="sit-finish" onClick={s.finish}>Finish</button>}
       </div>
-      <CardsOffer s={s} sent={sent} onSent={onSent} />
+      <CardsOffer s={s} {...cards} />
     </main>
   )
 }
@@ -77,7 +78,7 @@ function Goal({ rounds, target }: { rounds: RoundDone[]; target: number }) {
   const best = bestFull(rounds)
   const done = reached(rounds, target)
   const now = firstReached(rounds, target)
-  const words = best == null ? 'No full round yet' : done ? 'Reached' : `Best full round ${Math.round(best * 100)}%`
+  const words = best == null ? 'No full round yet' : done ? 'Reached' : `Best full round ${percentOf(best)}%`
   return (
     <div className="sit-goal" data-done={done || undefined} data-now={now || undefined}>
       <p className="sit-goal-words"><span>Go until {target}%</span><span>{words}</span></p>

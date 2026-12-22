@@ -30,7 +30,7 @@ import './newtopic.css'
 /** Subjects in the order the server lists them (by code). */
 const byCode = (a: Subject, b: Subject) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0)
 
-export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
+export function NewTopic({ path, account, sample }: { path: string; account: string; sample: boolean }) {
   const kinds = kindsFor(sample)
   // The note a link from Notes names, read once as the page opens; the sample has no notes from Notes.
   const [link] = useState(() => notesLink(path))
@@ -157,7 +157,7 @@ export function NewTopic({ path, sample }: { path: string; sample: boolean }) {
         {subject && kind && (
           <Step key={kind} n={3} title={kind === 'pdf' ? 'Pick the slides' : kind === 'note' ? 'Your note' : kind === 'notes' ? 'Your note from Notes' : 'Key facts'}
             done={!!draft} focus={moved} summary={draft?.from} onChange={() => step(() => setDraft(null))}>
-            {kind === 'note' && <NotePicker subject={subject} notes={mine.filter(s => s.kind === 'note')} onChanged={reload} onPick={pick} />}
+            {kind === 'note' && <NotePicker account={account} subject={subject} notes={mine.filter(s => s.kind === 'note')} onChanged={reload} onPick={pick} />}
             {kind === 'pdf' && <PdfPicker subject={subject} pdfs={mine.filter(s => s.kind === 'pdf')} onChanged={reload} onPick={pick} />}
             {kind === 'notes' && <NotesPicker subject={subject} linked={linked} onChanged={reload} onPick={pick} />}
             {kind === 'keyfacts' && <FactsPicker subject={subject} kinds={kinds} onPick={pick} onKind={chooseKind} />}

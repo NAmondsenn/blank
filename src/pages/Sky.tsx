@@ -22,7 +22,7 @@ import './sky.css'
 /** Below 1100 px, how much closer than the whole sky the camera may go to frame a constellation. */
 const FOCUS_ZOOM = 1.5
 // The sky comes no further out than this when it opens, so its stars keep their room on screen; a bigger sky opens on
-// the constellation of the star to do next and the rest is a drag away (the zoom control still shows it all).
+// the constellation of the star to do next and the rest is a drag away. All, pressed, shows the whole of it.
 const MIN_FIT = 0.7
 const sameInset = (a: Inset | null, b: Inset) => !!a && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left
 
@@ -39,6 +39,9 @@ export function SkyPage({ path }: { path: string }) {
   const wide = useMedia('(min-width: 1100px)')
   const [sheetOpen, setSheetOpen] = useState(false)
   const [keyOpen, setKeyOpen] = useState(false)
+  // How often All has been pressed since a constellation was last chosen: then the map shows the whole sky, however small
+  // its stars are, and each press frames it again.
+  const [whole, setWhole] = useState(0)
   const pageRef = useRef<HTMLElement>(null)
   const topRef = useRef<HTMLElement>(null)
   const chipsRef = useRef<HTMLDivElement>(null)
@@ -164,7 +167,7 @@ export function SkyPage({ path }: { path: string }) {
   const chips = hasStars && (
     <div className="sky-chips" ref={chipsRef}>
       <div className="sky-chips-row" ref={rowRef} role="group" aria-label="Constellations" data-fade={fade} onScroll={edges}>
-        <button type="button" aria-pressed={focus == null} onClick={() => choose(null)}>All</button>
+        <button type="button" aria-pressed={focus == null} onClick={() => { setWhole(n => n + 1); choose(null) }}>All</button>
         {subjects.map(s => (
           <button
             key={s.id}
@@ -172,7 +175,7 @@ export function SkyPage({ path }: { path: string }) {
             aria-pressed={focus === s.id}
             aria-label={s.name ? `${s.code} ${s.name}` : undefined}
             style={{ '--c': s.colour } as CSSProperties}
-            onClick={() => choose(s.id)}
+            onClick={() => { setWhole(0); choose(s.id) }}
           >
             <i aria-hidden="true" />
             {s.code}
@@ -228,7 +231,8 @@ export function SkyPage({ path }: { path: string }) {
           labels="all"
           camera={wide ? 'fit-all' : 'fit-focus'}
           focusZoom={FOCUS_ZOOM}
-          minFit={MIN_FIT}
+          minFit={whole ? undefined : MIN_FIT}
+          fitAgain={whole}
           onPick={pick}
           onBackground={() => close(false)}
           inset={inset}

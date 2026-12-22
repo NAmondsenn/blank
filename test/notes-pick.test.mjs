@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { notesInOrder, notesFound, notesLink, headingIn, keepLink, takeLink, KEPT_LINK, KEPT_FOR_MS } from '../src/lib/notes.ts'
 import { canEditWritten, writtenBlocks, writtenText } from '../src/lib/points.ts'
-import { afterPartSend, cardsFailedText, MAY_HAVE_GONE } from '../src/lib/sitting.ts'
+import { UNREACHABLE } from '../src/lib/api.ts'
+import { afterPartSend, cardsFailedText, MAY_HAVE_GONE, withEdits } from '../src/lib/sitting.ts'
 
 const note = (id, subjectId, title = id, notebook = 'Notebook') => ({ id, title, notebook, updatedAt: 1, headings: [], subjectId })
 
@@ -105,14 +106,18 @@ test('Edit is offered only on a note the writer keeps as it is: no key facts, ne
 test("a failed send says the cards weren't sent and why; out of reach, that some may have gone; part-way, that those that went are unticked", () => {
   const noDeck = 'This subject has no GetFlashed deck yet. Open GetFlashed once so Tidal can make one, then send again.'
   assert.equal(cardsFailedText(1, noDeck), `The card wasn't sent. ${noDeck}`)
-  assert.equal(cardsFailedText(3, 'GetFlashed could not be reached. Try again in a minute.'), `The cards weren't sent. GetFlashed could not be reached. Try again in a minute. ${MAY_HAVE_GONE}`)
+  // GetFlashed, Tidal or Blank itself out of reach: a call that timed out may have got there.
+  for (const said of ['GetFlashed could not be reached. Try again in a minute.', "Tidal can't be reached right now. Try again in a minute.", UNREACHABLE]) {
+    assert.equal(cardsFailedText(3, said), `The cards may not have been sent. ${said} ${MAY_HAVE_GONE}`)
+  }
   const some = '50 of the 70 cards reached GetFlashed before it stopped. Sign in first.'
   assert.equal(cardsFailedText(70, some, 50), `${some} Those 50 are unticked, so sending again sends only the rest.`)
 })
 
 test('after a send that stopped part-way, the first cards sent are unticked and the rest stay as they were', () => {
-  const cards = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, on: id !== 'b', front: id, back: id }))
-  const after = afterPartSend(cards, ['a', 'c', 'd', 'e'], 2)
+  const cards = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id, on: true, front: id, back: id }))
+  const edits = { b: { on: false } }
+  const after = withEdits(cards, afterPartSend(edits, ['a', 'c', 'd', 'e'], 2))
   assert.deepEqual(after.map(c => [c.id, c.on]), [['a', false], ['b', false], ['c', false], ['d', true], ['e', true]])
-  assert.deepEqual(afterPartSend(cards, ['a', 'c'], 0), cards)
+  assert.deepEqual(afterPartSend(edits, ['a', 'c'], 0), edits)
 })

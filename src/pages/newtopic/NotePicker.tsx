@@ -1,23 +1,25 @@
 // A topic from the user's notes: a note the user writes here, on a simple page (a title, and one point per
 // line, a line starting with "#" a heading), or one the user wrote, picked; then the whole note or the sections the user picks. A note
 // written here can be edited (the same page, with its lines) and removed after asking; a note copied from Notes can be
-// refreshed from Notes and removed, never edited here.
-import { useMemo, useState } from 'react'
+// refreshed from Notes and removed, never edited here. What is being written is kept in this browser until it is saved or
+// cancelled, so leaving the page loses none of it.
+import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { BookOpen, Check, NotebookPen, NotebookText, Pencil, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
-import { CANT_EDIT_NOTE, NOTE_TITLE, canEditWritten, headingRanges, notePoints, writtenBlocks, writtenProblem, writtenText } from '../../lib/points'
+import { keptNote, noteKey, readNote, store } from '../../lib/kept'
+import { CANT_EDIT_NOTE, NOTE_TITLE, canEditWritten, headingRanges, notePoints, sectionNames, writtenBlocks, writtenProblem, writtenText } from '../../lib/points'
 import { noteName, pointsText, tooManyPoints } from '../../lib/topic'
 import type { Block, Point, SourceListItem, Subject } from '../../lib/types'
 import type { NoteSource, Pick } from './kinds'
 import { SourceRow } from './SourceRow'
 
-export function NotePicker({ subject, notes, onChanged, onPick }: {
-  subject: Subject; notes: SourceListItem[]; onChanged: () => Promise<void> | void; onPick: Pick
+export function NotePicker({ account, subject, notes, onChanged, onPick }: {
+  account: string; subject: Subject; notes: SourceListItem[]; onChanged: () => Promise<void> | void; onPick: Pick
 }) {
   const [note, setNote] = useState<NoteSource | null>(null)
-  // With no note in the subject yet, the page to write one is open at once.
-  const [writing, setWriting] = useState(!notes.length)
+  // With no note in the subject yet, or one left half written, the page to write one is open at once.
+  const [writing, setWriting] = useState(() => !notes.length || readNote(store.get(noteKey(account, subject.id, null)), null) != null)
   const [editing, setEditing] = useState<NoteSource | null>(null)
   // A line said under one note's row: a refresh's outcome, or that its Edit found the writer can't keep it. Held here
   // by the note's id, as a refresh of a note in use gives the note a new id (the old one stays for its topics).
@@ -41,7 +43,7 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
 
   if (editing) {
     return (
-      <NoteWriter key={editing.id} subject={subject} editing={editing} onCancel={() => setEditing(null)} onSaved={async () => {
+      <NoteWriter key={editing.id} account={account} subject={subject} editing={editing} onCancel={() => setEditing(null)} onSaved={async () => {
         await onChanged()
         setEditing(null)
       }} />
@@ -49,7 +51,7 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
   }
   if (writing) {
     return (
-      <NoteWriter subject={subject} onCancel={notes.length ? () => setWriting(false) : undefined} onSaved={async saved => {
+      <NoteWriter account={account} subject={subject} onCancel={notes.length ? () => setWriting(false) : undefined} onSaved={async saved => {
         await onChanged()
         setNote(saved)
         setChosen(null)
@@ -81,9 +83,9 @@ export function NotePicker({ subject, notes, onChanged, onPick }: {
       icon={note.origin === 'notes' ? <NotebookText size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
       other="Other note" onOther={() => setNote(null)}
       onContinue={points => onPick({
-        name: noteName(note.title, chosen),
-        from: chosen?.length ? `${note.title}: ${chosen.join(', ')}` : note.title,
-        sourceId: note.id, selection: { note: note.id, headings: chosen }, points,
+        name: noteName(note.title, chosen && sectionNames(chosen)),
+        from: chosen?.length ? `${note.title}: ${sectionNames(chosen).join(', ')}` : note.title,
+        sourceId: note.id, selection: { note: note.id, sections: chosen }, points,
       })} />
   )
 }
@@ -131,17 +133,17 @@ function NoteRow({ item, onOpen, onEdit, said, onSaid, onChanged }: {
 }
 
 /** A note's sections to pick from: the whole note, or the headings the user ticks (the first two levels, and `alsoShow`, the
- * heading a link named, whatever its level). `onContinue` gets the points of what is picked. */
+ * heading a link named, whatever its level), each by its key. `onContinue` gets the points of what is picked. */
 export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, onOther, alsoShow, busy, error, onContinue }: {
   title: string; blocks: Block[]; chosen: string[] | null; onChosen: (c: string[] | null) => void; icon: ReactNode
   other: string; onOther: () => void; alsoShow?: string | null; busy?: string; error?: string; onContinue: (points: Point[]) => void
 }) {
-  const sections = headingRanges(blocks).filter(r => r.level <= 2 || r.text === alsoShow)
+  const sections = headingRanges(blocks).filter(r => r.level <= 2 || r.key === alsoShow)
   const points = useMemo(() => notePoints(title, blocks, chosen), [title, blocks, chosen])
   const tooMany = tooManyPoints(points.length)
-  const toggle = (text: string) => {
+  const toggle = (key: string) => {
     const now = chosen ?? []
-    const next = now.includes(text) ? now.filter(x => x !== text) : [...now, text]
+    const next = now.includes(key) ? now.filter(x => x !== key) : [...now, key]
     onChosen(next.length ? next : null)
   }
   return (
@@ -152,7 +154,7 @@ export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, on
       </div>
       <button type="button" className="nt-check" aria-pressed={chosen == null} onClick={() => onChosen(null)}><span className="nt-box" aria-hidden="true"><Check size={14} /></span>The whole note</button>
       {sections.map(s => (
-        <button key={s.index} type="button" className="nt-check" aria-pressed={!!chosen?.includes(s.text)} onClick={() => toggle(s.text)}>
+        <button key={s.index} type="button" className="nt-check" aria-pressed={!!chosen?.includes(s.key)} onClick={() => toggle(s.key)}>
           <span className="nt-box" aria-hidden="true"><Check size={14} /></span>{s.text}
         </button>
       ))}
@@ -169,11 +171,19 @@ export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, on
 
 /** Writing a note: its title and a large page, one point per line. It is saved in Blank under the subject, then used like
  * any note. Editing one opens the same page with its lines, and saves over it. */
-function NoteWriter({ subject, editing, onCancel, onSaved }: {
-  subject: Subject; editing?: NoteSource; onCancel?: () => void; onSaved: (note: NoteSource) => Promise<void>
+function NoteWriter({ account, subject, editing, onCancel, onSaved }: {
+  account: string; subject: Subject; editing?: NoteSource; onCancel?: () => void; onSaved: (note: NoteSource) => Promise<void>
 }) {
-  const [title, setTitle] = useState(editing?.title ?? '')
-  const [text, setText] = useState(() => (editing ? writtenText(editing.content.blocks) : ''))
+  const key = noteKey(account, subject.id, editing?.id ?? null)
+  const of = editing?.updated ?? null
+  const [start] = useState(() => ({ title: editing?.title ?? '', text: editing ? writtenText(editing.content.blocks) : '' }))
+  const [kept] = useState(() => readNote(store.get(key), of))
+  const [title, setTitle] = useState(kept?.title ?? start.title)
+  const [text, setText] = useState(kept?.text ?? start.text)
+  useEffect(() => {
+    if (title === start.title && text === start.text) store.remove(key)
+    else store.set(key, keptNote({ title, text }, of))
+  }, [key, of, start, title, text])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const blocks = useMemo(() => writtenBlocks(text), [text])
@@ -186,9 +196,11 @@ function NoteWriter({ subject, editing, onCancel, onSaved }: {
     setError('')
     try {
       const body = { title: title.trim(), content: { blocks } }
-      await onSaved(editing
+      const saved = editing
         ? await api.put<NoteSource>(`/api/sources/${editing.id}`, body)
-        : await api.post<NoteSource>('/api/sources', { subjectId: subject.id, kind: 'note', ...body }))
+        : await api.post<NoteSource>('/api/sources', { subjectId: subject.id, kind: 'note', ...body })
+      store.remove(key)
+      await onSaved(saved)
     } catch (e) {
       setError(errorText(e))
       setBusy(false)
@@ -198,6 +210,7 @@ function NoteWriter({ subject, editing, onCancel, onSaved }: {
   return (
     <div className="nt-write">
       {editing && <p className="nt-how">Topics already made from this note keep it as it was.</p>}
+      {kept && <p className="nt-how" role="status">This is how you left it. It isn't saved yet.</p>}
       <label className="nt-label" htmlFor="nt-note-title">Title</label>
       <input id="nt-note-title" className="nt-field" maxLength={NOTE_TITLE} placeholder="For example: Cross-site scripting" value={title}
         onChange={e => setTitle(e.target.value)} />
@@ -217,7 +230,7 @@ function NoteWriter({ subject, editing, onCancel, onSaved }: {
         <button type="button" className="pill" disabled={busy || !!problem} onClick={() => void save()}>
           {busy ? 'Saving the note…' : editing ? 'Save the changes' : 'Save the note'}
         </button>
-        {onCancel && <button type="button" className="pill-glass" onClick={onCancel}>Cancel</button>}
+        {onCancel && <button type="button" className="pill-glass" onClick={() => { store.remove(key); onCancel() }}>Cancel</button>}
       </div>
     </div>
   )

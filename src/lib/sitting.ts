@@ -79,6 +79,10 @@ export const missedIn = (round: RoundDone) => Object.entries(round.results).filt
 const score = (r: RoundSummary) => (r.total ? r.got / r.total : 0)
 const hits = (r: RoundSummary, target: number) => r.kind === 'full' && score(r) >= target / 100
 
+/** A score (0 to 1) as the whole percentage shown, rounded down, so it never reads as a target it didn't reach or as
+ * everything when it wasn't. The nudge takes back what a fraction loses in the sum (0.29 * 100 is just under 29). */
+export const percentOf = (score: number) => Math.floor(score * 100 + 1e-6)
+
 /** Whether a full round has reached the go until target (only a full round proves it). */
 export const reached = (rounds: readonly RoundSummary[], target: number | null) => target != null && rounds.some(r => hits(r, target))
 
@@ -144,23 +148,30 @@ export const offeredCards = (missed: readonly Point[]): OfferedCard[] =>
 /** Whether another card can be chosen, with `chosen` chosen already. */
 export const canChooseCard = (chosen: number) => chosen < CARDS_AT_ONCE
 
-/** Said when GetFlashed was out of reach: a call that timed out may still have added its cards. */
+/** Said when GetFlashed, or Tidal or Blank on the way to it, was out of reach: a call that timed out may still have added
+ * its cards. */
 export const MAY_HAVE_GONE = 'Look in your deck before sending again: some may have gone.'
 
 /** What a send that failed says: that the cards weren't sent, then the server's sentence, which says why (no GetFlashed
  * deck for the subject, GetFlashed out of reach). When some went before it failed (`sent`), the server's sentence says
  * how many, and the page says those are unticked (afterPartSend). Out of reach, a send may have gone anyway. */
 export function cardsFailedText(count: number, said: string, sent = 0): string {
-  const maybe = /could not be reached/.test(said) ? ` ${MAY_HAVE_GONE}` : ''
+  const lost = /(could not|can't) be reached/.test(said)
+  const maybe = lost ? ` ${MAY_HAVE_GONE}` : ''
   if (sent > 0) return `${said} Those ${sent} are unticked, so sending again sends only the rest.${maybe}`
-  return `${count === 1 ? "The card wasn't sent." : "The cards weren't sent."} ${said}${maybe}`
+  const what = count === 1 ? 'The card' : 'The cards'
+  return `${what} ${lost ? 'may not have been sent' : count === 1 ? "wasn't sent" : "weren't sent"}. ${said}${maybe}`
 }
 
-/** The cards after a send that stopped part-way: the first `sent` of those sent (`sentIds`, in order) are unticked, so
+/** What the user has changed on the cards offered, by point: kept by the sitting's page, so it stands from a round's result
+ * to the finished sitting. A card already sent is one left out. */
+export type CardEdits = Record<string, Partial<Pick<OfferedCard, 'on' | 'front' | 'back'>>>
+export const withEdits = (cards: readonly OfferedCard[], edits: CardEdits): OfferedCard[] => cards.map(c => ({ ...c, ...edits[c.id] }))
+
+/** The edits after a send that stopped part-way: the first `sent` of those sent (`sentIds`, in order) are unticked, so
  * sending again doesn't add them twice. */
-export function afterPartSend(cards: readonly OfferedCard[], sentIds: readonly string[], sent: number): OfferedCard[] {
-  const went = new Set(sentIds.slice(0, sent))
-  return cards.map(c => (went.has(c.id) ? { ...c, on: false } : c))
+export function afterPartSend(edits: CardEdits, sentIds: readonly string[], sent: number): CardEdits {
+  return { ...edits, ...Object.fromEntries(sentIds.slice(0, sent).map(id => [id, { ...edits[id], on: false }])) }
 }
 
 /** What the end confirmation says is saved. */
@@ -383,4 +394,45 @@ export function roundInProgress(raw: string | null, n: number, pointIds: Readonl
   }
   const photo = typeof o.photo === 'string' && PHOTO.test(o.photo) ? o.photo : null
   return { kind: o.kind as RoundKind, ids, mode: o.mode, phase: o.phase as RoundInProgress['phase'], marks, photo }
+}
+
+/** The round under way as it is kept: with its number, its topic and when it was last touched, so that one whose sitting has
+ * finished meanwhile can still be found. */
+export const keptRound = (n: number, topicId: number, round: RoundInProgress, at: number) => JSON.stringify({ n, topic: topicId, at, ...round })
+
+/** How long a round left behind is worth carrying on, and its photo, which the server removes a day after nothing names it. */
+const LEFT_FOR_MS = 14 * 24 * 60 * 60_000
+const PHOTO_FOR_MS = 20 * 60 * 60_000
+
+export type LeftRound = { round: RoundInProgress; attempt: string; at: number }
+
+/**
+ * What the browser still keeps of the topic from sittings that are no longer open: left overnight, say, so the server
+ * finished the sitting while the words were still here. `round` is the newest of them with anything written or marked, to
+ * carry on in the topic's next sitting, or null; `keys` are all of theirs, to clear once that has started. `openId` is
+ * the topic's open sitting, whose round is not left at all.
+ */
+export function leftRound(account: string, topicId: number, openId: number | null, pointIds: ReadonlySet<string>, now: number,
+  read: (key: string) => string | null, keys: readonly string[]): { round: LeftRound | null; keys: string[] } {
+  const mine = `blank:round:${account}:`
+  let newest: LeftRound | null = null
+  const theirs: string[] = []
+  for (const key of keys) {
+    const id = key.startsWith(mine) ? Number(key.slice(mine.length)) : NaN
+    if (!Number.isInteger(id) || id === openId) continue
+    const raw = read(key)
+    let kept: { n?: unknown; topic?: unknown; at?: unknown } | null = null
+    try { kept = JSON.parse(raw ?? '') } catch { /* not ours to read */ }
+    if (kept?.topic !== topicId) continue
+    theirs.push(...sittingKeys(account, id, keys))
+    const { n, at } = kept
+    if (typeof n !== 'number' || typeof at !== 'number' || now - at > LEFT_FOR_MS) continue
+    const round = roundInProgress(raw, n, pointIds)
+    const attempt = read(draftKey(account, id, n)) ?? ''
+    if (!round || round.phase === 'read') continue
+    if (now - at > PHOTO_FOR_MS) round.photo = null
+    if (!attempt.trim() && !round.photo && !Object.values(round.marks).some(m => m > 0)) continue
+    if (!newest || at > newest.at) newest = { round, attempt, at }
+  }
+  return { round: newest, keys: theirs }
 }

@@ -37,6 +37,7 @@
 .topic-countdown { margin-top: 10px; font-size: 20px; line-height: 1.3; font-weight: 600; color: var(--sc); }
 .topic-facts { margin-top: 6px; font-size: 15px; color: var(--dim); }
 .topic-go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.topic-left { margin-top: 10px; font-size: 14.5px; color: var(--stage-cooling); }
 .topic-go .pill { min-width: 220px; }
 
 /* Renaming in place. */

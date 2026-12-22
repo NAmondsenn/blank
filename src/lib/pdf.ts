@@ -112,9 +112,23 @@ export async function readSlides(file: File, onProgress: (done: number, total: n
   }
 }
 
-// Rendering for display: one open document per file, pictures cached by page and width.
+// Rendering for display: one open document, pictures cached by page and width. A page shows one PDF at a time, so opening
+// another lets go of the last one and its pictures.
 const docs = new Map<string, Promise<Doc>>()
 const pictures = new Map<string, Promise<string>>()
+
+function letGoOfOthers(file: string) {
+  for (const [name, doc] of docs) {
+    if (name === file) continue
+    docs.delete(name)
+    doc.then(d => d.loadingTask.destroy()).catch(() => { /* it never opened */ })
+  }
+  for (const [key, picture] of pictures) {
+    if (key.startsWith(`${file}:`)) continue
+    pictures.delete(key)
+    picture.then(url => URL.revokeObjectURL(url)).catch(() => { /* it was never drawn */ })
+  }
+}
 
 export function slideImage(file: string, index: number, width: number): Promise<string> {
   const key = `${file}:${index}:${width}`
@@ -123,6 +137,7 @@ export function slideImage(file: string, index: number, width: number): Promise<
     p = (async () => {
       let d = docs.get(file)
       if (!d) {
+        letGoOfOthers(file)
         const opening = load(`/api/files/${file}`).promise
         docs.set(file, opening)
         // A load that fails (a blip on a bus) is forgotten, so the next slide tries again.
