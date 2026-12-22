@@ -586,6 +586,18 @@ test("a sample's rows count against its 10 MB together with its files", async t 
   assert.deepEqual(fs.readdirSync(blank.filesDir), [])
 })
 
+test("a sample's rows may take 3 MB of its room, however much of it is free", async t => {
+  const blank = await startBlank({ BLANK_PREVIEW: '1' })
+  t.after(() => blank.stop())
+  const cookie = await sampleSignIn(blank)
+  const subjectId = (await api(blank, cookie, 'GET', '/home')).json.subjects[0].id
+  const blocks = Array.from({ length: 225 }, () => ({ type: 'para', text: 'x'.repeat(4000) }))
+  const note = () => api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Big', content: { blocks } })
+  for (let i = 0; i < 3; i++) assert.equal((await note()).status, 201)
+  const full = await note()
+  assert.deepEqual([full.status, full.json], [507, { error: 'The sample can keep up to 3 MB of notes and topics. Remove a topic to make room.' }])
+})
+
 test("a sample's sittings take room too, so starting and finishing them over and over fills it and is refused with the sentence", async t => {
   const blank = await startBlank({ BLANK_PREVIEW: '1', BLANK_SAMPLE_FILES_LIMIT_BYTES: String(90 * 1024) })
   t.after(() => blank.stop())

@@ -19,6 +19,8 @@ const MAKE_ROOM = 'Remove a PDF or a topic with photos to make room.'
 const DAY = 24 * 60 * 60 * 1000
 // The most files a sample keeps, so tiny ones can't fill the folder.
 const SAMPLE_FILES = 200
+// The most a sample's rows may take of its room: what a page has to read of them holds up everyone else.
+const SAMPLE_ROWS = 3 * MB
 /** What a row takes beyond the text written into it (its numbers, keys and indexes), counted for each of a sample's rows. */
 export const ROW_BYTES = 100
 // A sample's room holds its rows and its files, so either of these makes room (a note can't be removed).
@@ -170,8 +172,9 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
      */
     roomForRows(account, bytes) {
       if (!account?.sample) return null
-      const kept = rowBytes(account.id) + used(account.id).bytes + (arriving.get(account.id) ?? 0)
-      if (kept + bytes <= sampleLimit) return null
+      const rows = rowBytes(account.id) + bytes
+      if (rows > SAMPLE_ROWS) return `The sample can keep up to ${describeSize(SAMPLE_ROWS)} of notes and topics. Remove a topic to make room.`
+      if (rows + used(account.id).bytes + (arriving.get(account.id) ?? 0) <= sampleLimit) return null
       return sampleFull(sampleLimit)
     },
 

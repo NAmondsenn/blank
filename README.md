@@ -396,7 +396,7 @@ Back up `/var/lib/blank`: `blank.db` with `blank.db-wal` and `blank.db-shm`, `fl
 
 #### Storage and the file limits
 
-Each account may keep 1 GB of files (`BLANK_FILES_LIMIT_BYTES`): PDFs, photos of written pages and the pictures in notes. A sample account may keep 10 MB (`BLANK_SAMPLE_FILES_LIMIT_BYTES`), its rows included, and 200 files, and the admin has no limit. Uploads still arriving count too, so two at once can't both pass the limit. Over it, a new file is refused: "There isn't room for this in your 1 GB for files. Remove a PDF or a topic with photos to make room."
+Each account may keep 1 GB of files (`BLANK_FILES_LIMIT_BYTES`): PDFs, photos of written pages and the pictures in notes. A sample account may keep 10 MB (`BLANK_SAMPLE_FILES_LIMIT_BYTES`), its rows included (up to 3 MB of it), and 200 files, and the admin has no limit. Uploads still arriving count too, so two at once can't both pass the limit. Over it, a new file is refused: "There isn't room for this in your 1 GB for files. Remove a PDF or a topic with photos to make room."
 
 While the disk holding `/var/lib/blank` has less than 1 GB free (`BLANK_MIN_FREE_BYTES`), nobody but the admin adds a file ("The server is short of space, so new files can't be added right now.") or saves a change ("The server is short of space, so changes can't be saved right now."). Signing out and removing things still work.
 
