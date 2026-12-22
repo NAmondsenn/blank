@@ -1,9 +1,10 @@
-// Uploaded files: room for them, and removing the ones nothing uses any more. Following the rules Notes and GetFlashed use. Each account may keep up to its limit in files (BLANK_FILES_LIMIT_BYTES, 1 GB; a sample
-// account BLANK_SAMPLE_FILES_LIMIT_BYTES, 25 MB; the admin no limit), and its uploads still arriving count too, so two at
-// once can't both slip under it. Nobody but the admin adds a file that would leave the disk the files go to with less
+// Uploaded files: room for them, and removing the ones nothing uses any more. Following the rules Notes and GetFlashed
+// use. Each account may keep up to its limit in files (BLANK_FILES_LIMIT_BYTES, 1 GB; a sample account
+// BLANK_SAMPLE_FILES_LIMIT_BYTES, 10 MB, and at most SAMPLE_FILES of them; the admin no limit), and its uploads still
+// arriving count too, so two at once can't both slip under it. Nobody but the admin adds a file that would leave the disk the files go to with less
 // than BLANK_MIN_FREE_BYTES free (1 GB), counting everyone's uploads still arriving, so the database and everything else
 // on that disk keep their room. Rows are bounded too: at that minimum nobody but the admin saves any change,
-// and a sample's rows count against its 25 MB with its files, since anyone with the preview's link can make one: what is
+// and a sample's rows count against its 10 MB with its files, since anyone with the preview's link can make one: what is
 // written into them, and ROW_BYTES for each row of any kind, sittings included.
 import { readdirSync, statSync, statfsSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
@@ -16,6 +17,8 @@ const SHORT_OF_SPACE = "The server is short of space, so new files can't be adde
 const SHORT_FOR_CHANGES = "The server is short of space, so changes can't be saved right now."
 const MAKE_ROOM = 'Remove a PDF or a topic with photos to make room.'
 const DAY = 24 * 60 * 60 * 1000
+// The most files a sample keeps, so tiny ones can't fill the folder.
+const SAMPLE_FILES = 200
 /** What a row takes beyond the text written into it (its numbers, keys and indexes), counted for each of a sample's rows. */
 export const ROW_BYTES = 100
 // A sample's room holds its rows and its files, so either of these makes room (a note can't be removed).
@@ -38,27 +41,30 @@ export function describeSize(bytes) {
  *   statfs?: (folder: string) => { bavail: number, bsize: number } }} options sizes in bytes; `db` (from openDb) is for
  *   removing files; `statfs` is for the tests
  */
-export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit = 25 * MB, minFree = GB, statfs = statfsSync }) {
+export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit = 10 * MB, minFree = GB, statfs = statfsSync }) {
   // Bytes of the uploads under way: each account's, and everyone's together (the admin's included).
   const arriving = new Map()
   let arrivingAll = 0
   let warned = false
 
-  /** The bytes of the account's files in the folder (another account's never count). */
+  /** The account's files in the folder (another account's never count): how many, and their bytes. */
   function used(accountId) {
+    const kept = { files: 0, bytes: 0 }
     let names
     try { names = readdirSync(filesDir) } catch (err) {
-      if (err.code === 'ENOENT') return 0
+      if (err.code === 'ENOENT') return kept
       throw err
     }
-    let total = 0
     for (const name of names) {
       if (!isOwnFile(name, accountId)) continue
-      try { total += statSync(path.join(filesDir, name)).size } catch (err) {
+      try {
+        kept.bytes += statSync(path.join(filesDir, name)).size
+        kept.files += 1
+      } catch (err) {
         if (err.code !== 'ENOENT') throw err
       }
     }
-    return total
+    return kept
   }
 
   // Free space that can't be read counts as plenty, so a quirk of the disk can't stop every upload; the limits still hold.
@@ -109,7 +115,11 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
       if (!isAdmin(account)) {
         if (freeBytes() - arrivingAll - size < minFree) return { status: 507, refused: SHORT_OF_SPACE }
         const limit = account.sample ? sampleLimit : userLimit
-        const kept = used(account.id) + (account.sample ? rowBytes(account.id) : 0)
+        const { files, bytes } = used(account.id)
+        if (account.sample && files >= SAMPLE_FILES) {
+          return { status: 507, refused: `The sample can keep up to ${SAMPLE_FILES} files. Remove a topic or a PDF to make room.` }
+        }
+        const kept = bytes + (account.sample ? rowBytes(account.id) : 0)
         if (kept + (arriving.get(account.id) ?? 0) + size > limit) {
           return { status: 507, refused: account.sample ? sampleFull(limit) : `There isn't room for this in your ${describeSize(limit)} for files. ${MAKE_ROOM}` }
         }
@@ -146,7 +156,7 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
      */
     roomForRows(account, bytes) {
       if (!account?.sample) return null
-      const kept = rowBytes(account.id) + used(account.id) + (arriving.get(account.id) ?? 0)
+      const kept = rowBytes(account.id) + used(account.id).bytes + (arriving.get(account.id) ?? 0)
       if (kept + bytes <= sampleLimit) return null
       return sampleFull(sampleLimit)
     },

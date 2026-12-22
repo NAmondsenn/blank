@@ -98,7 +98,7 @@ test('an address that reaches past the build folder, cannot be decoded or holds 
   assert.notEqual(await tricked.text(), 'not for visitors')
   assert.equal(tricked.status, 404)
 
-  for (const address of ['/%E0', '/topic/%E0%A4%A', '/%00', '/a%00.js']) {
+  for (const address of ['/%E0', '/topic/%E0%A4%A', '/%00', '/a%00.js', '//', '//x:99999999/']) {
     const res = await fetch(blank.base + address)
     assert.equal(res.status, 400, address)
     assert.deepEqual(await res.json(), { error: 'That address could not be read.' }, address)
@@ -136,6 +136,8 @@ test('every kind of reply carries the security headers, frames are refused, and 
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff', kind)
     assert.equal(res.headers.get('referrer-policy'), 'same-origin', kind)
     assert.equal(res.headers.get('x-frame-options'), 'DENY', kind)
+    assert.equal(res.headers.get('cross-origin-opener-policy'), 'same-origin', kind)
+    assert.equal(res.headers.get('cross-origin-resource-policy'), ['json', 'file', 'API error'].includes(kind) ? 'same-origin' : null, kind)
     assert.equal(res.headers.get('strict-transport-security'), null, `${kind}: no HSTS over plain HTTP`)
   }
   const overHttps = await fetch(`${blank.base}/api/me`, { headers: { 'X-Forwarded-Proto': 'https' } })

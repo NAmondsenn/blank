@@ -225,8 +225,20 @@ export function openDb(dataDir) {
   const file = join(dataDir, 'blank.db')
   ownerOnly(file)
   const db = new DatabaseSync(file)
-  db.exec('pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;')
+  // What is deleted is written over, not only let go of (secure_delete), and its space can go back to the disk (shrink).
+  db.exec('pragma busy_timeout = 3000; pragma secure_delete = on;')
+  shrinkable(db)
+  db.exec('pragma journal_mode = wal; pragma foreign_keys = on;')
   return ready(db)
+}
+
+/** A database file that keeps the space of deleted rows is written afresh once, so that `shrink` can give it back. */
+function shrinkable(db) {
+  const INCREMENTAL = 2
+  if (db.prepare('pragma auto_vacuum').get().auto_vacuum === INCREMENTAL) return
+  try { db.exec('pragma auto_vacuum = incremental; vacuum;') } catch (err) {
+    console.error(`The database could not be written afresh (${err?.code ?? err?.message}); it works as it is, and the next start tries again.`)
+  }
 }
 
 /** A database in memory with the same tables, gone once closed: the visitors' made-up sky (preview.mjs). */
@@ -252,6 +264,8 @@ function ready(db) {
     all: (sql, ...p) => prep(sql).all(...p),
     get: (sql, ...p) => prep(sql).get(...p),
     run: (sql, ...p) => prep(sql).run(...p),
+    /** Gives the space of deleted rows back to the disk, the write-ahead log's too. */
+    shrink() { db.exec('pragma incremental_vacuum; pragma wal_checkpoint(truncate);') },
     // One transaction; a tx inside another joins it.
     tx(fn) {
       if (depth) return fn()

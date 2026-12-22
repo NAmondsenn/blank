@@ -1,7 +1,8 @@
 // The cookie, origin, address and rate-limit helpers, without a server.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isHttps, cookiesOf, setCookie, sameOrigin, rateLimit, takeAll, addressOf, rateKey } from '../server/http.mjs'
+import { PassThrough } from 'node:stream'
+import { isHttps, cookiesOf, setCookie, sameOrigin, rateLimit, takeAll, addressOf, rateKey, inFlight, bodyOf } from '../server/http.mjs'
 import { quickest } from './testing/timing.mjs'
 
 const req = (headers = {}) => ({ headers })
@@ -179,4 +180,36 @@ test('rateKey can count an IPv6 visitor by their /56 instead, the usual size of 
   assert.equal(rateKey('198.51.100.7', 56), '198.51.100.7')
   assert.equal(rateKey('::ffff:198.51.100.7', 56), '198.51.100.7')
   assert.equal(rateKey('unknown', 56), 'unknown')
+})
+
+test('inFlight gives out so many places by key, and each back once', () => {
+  const places = inFlight()
+  const first = places.enter('a', 2)
+  const second = places.enter('a', 2)
+  assert.equal(places.enter('a', 2), null)
+  assert.ok(places.enter('b', 2), 'another key has its own')
+  first()
+  first() // a second call gives nothing more back
+  assert.ok(places.enter('a', 2))
+  assert.equal(places.enter('a', 2), null)
+  second()
+  assert.ok(places.enter('a', 2))
+})
+
+test('bodyOf reads a body whole, refuses one that is too long, and ends one that never finishes', async () => {
+  const sent = (...chunks) => {
+    const stream = new PassThrough()
+    for (const c of chunks) stream.write(c)
+    return stream
+  }
+  const whole = sent('ab', 'cd')
+  whole.end()
+  assert.equal((await bodyOf(whole, { limit: 4, ms: 1000 })).toString(), 'abcd')
+  const long = sent('ab', 'cd', 'e', 'fgh')
+  long.end()
+  await assert.rejects(bodyOf(long, { limit: 4, ms: 1000 }), e => e.status === 413)
+  assert.ok(long.readableEnded, 'read to its end, so the refusal can be sent')
+  const slow = sent('ab')
+  await assert.rejects(bodyOf(slow, { limit: 4, ms: 30 }), e => e.status === 408)
+  assert.ok(slow.destroyed, 'the connection is ended')
 })

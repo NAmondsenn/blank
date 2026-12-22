@@ -1,4 +1,4 @@
-// Room for uploaded files: each account's limit (1 GB, a sample 25 MB, the admin none) and the free-disk guard (under
+// Room for uploaded files: each account's limit (1 GB, a sample 10 MB and 200 files, the admin none) and the free-disk guard (under
 // 1 GB free, nobody but the admin adds files). Units with small limits and a made-up disk, then the upload route on the
 // real server with the limits set small.
 import { test } from 'node:test'
@@ -87,13 +87,25 @@ test('a sample account has the smaller limit, and the admin has none', t => {
   assert.equal(storage.reserve(ADMIN, 10 * GB).refused, undefined)
 })
 
-test('the limits are 1 GB for an account and 25 MB for a sample unless given', t => {
+test('the limits are 1 GB for an account and 10 MB for a sample unless given', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blank-storage-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const storage = openStorage({ filesDir: dir, dataDir: dir, adminId: ADMIN_ID, statfs: () => ({ bavail: 100 * GB, bsize: 1 }) })
   assert.equal(storage.reserve(USER, GB + 1).refused, `There isn't room for this in your 1 GB for files. ${MAKE_ROOM}`)
-  assert.equal(storage.reserve(SAMPLE, 25 * MB + 1).refused, SAMPLE_FULL('25 MB'))
+  assert.equal(storage.reserve(SAMPLE, 10 * MB + 1).refused, SAMPLE_FULL('10 MB'))
   assert.equal(storage.reserve(USER, GB).refused, undefined)
+})
+
+test("a sample keeps up to 200 files, so tiny ones can't fill the folder; an account's are bounded by their bytes only", t => {
+  const { storage, write } = setup(t, { sampleLimit: MB, userLimit: MB })
+  for (let i = 0; i < 199; i++) { write(SAMPLE.id, 5); write(USER.id, 5) }
+  const last = storage.reserve(SAMPLE, 5)
+  assert.equal(last.refused, undefined, 'the 200th')
+  last.release()
+  write(SAMPLE.id, 5)
+  write(USER.id, 5)
+  assert.deepEqual(storage.reserve(SAMPLE, 5), { status: 507, refused: 'The sample can keep up to 200 files. Remove a topic or a PDF to make room.' })
+  assert.equal(storage.reserve(USER, 5).refused, undefined)
 })
 
 test('with under the minimum free on the disk the files go to, nobody but the admin adds files', t => {
@@ -523,7 +535,7 @@ test('at the free-space minimum every change by anyone but the admin is refused 
   assert.equal((await api(blank, user, 'POST', '/logout', {})).status, 200)
 })
 
-test("a sample's rows count against its 25 MB together with its files", async t => {
+test("a sample's rows count against its 10 MB together with its files", async t => {
   const blank = await startBlank({ BLANK_PREVIEW: '1', BLANK_SAMPLE_FILES_LIMIT_BYTES: '300000' })
   t.after(() => blank.stop())
   const cookie = await sampleSignIn(blank)

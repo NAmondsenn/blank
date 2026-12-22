@@ -14,6 +14,7 @@ import './testing/warnings.mjs'
 const DAY = 24 * 60 * 60 * 1000
 const B64_43 = /^[A-Za-z0-9_-]{43}$/
 const sha = text => crypto.createHash('sha256').update(text).digest('hex')
+const TOKEN = '/internal/connect/token'
 
 let tidal
 let shared // one server for the tests that need nothing of their own
@@ -409,6 +410,30 @@ test('a wrong state, a missing or damaged flow cookie, or a reused code fails, w
   failed(await callback(shared, { code: '', state: d.state, cookie: d.flow }), 'an empty code')
   failed(await callback(shared, { code: 'x'.repeat(500), state: d.state, cookie: d.flow }), 'a code that is too long')
   failed(await callback(shared, { code: dCode, state: '', cookie: d.flow }), 'an empty state')
+})
+
+test('a sign-in cookie carries one sign-in back from Tidal: its state is used up, and Tidal is not asked again', async () => {
+  const id = tidal.addAccount({ username: 'twice' }).id
+  const { state, challenge, flow } = await begin(shared)
+  const back = () => callback(shared, { code: tidal.issueCode(id, challenge), state, cookie: flow })
+  assert.ok(givesSession(await back()))
+  const asked = tidal.calls(TOKEN)
+  const again = await back()
+  assert.equal(again.headers.get('location'), '/?signin=failed')
+  assert.ok(!givesSession(again))
+  assert.equal(tidal.calls(TOKEN), asked)
+})
+
+test('coming back from Tidal is limited by address, so made-up codes are not passed on for ever', async () => {
+  const headers = { 'cf-connecting-ip': visitor() }
+  const went = []
+  for (let i = 0; i < 31; i++) {
+    // Each starts from another address, so only the way back is counted.
+    const { state, flow } = await begin(shared)
+    went.push((await callback(shared, { code: 'A'.repeat(43), state, cookie: flow, headers })).headers.get('location'))
+  }
+  assert.deepEqual([...new Set(went.slice(0, 30))], ['/?signin=failed'])
+  assert.equal(went[30], '/?signin=failed&reason=busy')
 })
 
 test('a code started in one browser cannot be pushed into another', async () => {
@@ -928,19 +953,19 @@ test("across everyone, at most 60 samples are made in an hour, and a press refus
   assert.equal(db.prepare('select count(*) as n from accounts where sample = 1').get().n, 60)
 })
 
-test('while 500 sample accounts are live there is no room for more', async t => {
+test('while 100 sample accounts are live there is no room for more', async t => {
   const blank = await withBlank(t, { BLANK_PREVIEW: '1' })
   const press = as => api(blank, null, 'POST', '/preview/sample', {}, { 'cf-connecting-ip': as })
   const db = await blank.db()
   const live = () => db.prepare('select count(*) as n from accounts where sample = 1').get().n
-  db.prepare(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 500)
+  db.prepare(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 100)
     insert into accounts (sample, username, display_name, status, role, created) select 1, 'sample', 'Sample', 'approved', 'user', ? from n`).run(Date.now())
-  assert.equal(live(), 500)
+  assert.equal(live(), 100)
   const full = await press('198.51.100.22')
   assert.equal(full.status, 503)
   assert.deepEqual(full.json, { error: 'The sample is full right now. Try again later.' })
   assert.equal(cookiesSet(full).blank_session, undefined)
-  assert.equal(live(), 500)
+  assert.equal(live(), 100)
   db.prepare('delete from accounts where id = (select max(id) from accounts where sample = 1)').run()
   assert.equal((await press('198.51.100.22')).status, 200, 'a refusal for room did not use up the visitor\'s allowance')
 })

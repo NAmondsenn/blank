@@ -2,7 +2,7 @@
 // sample account's stars sit at the mockup's places and stages whatever day of the week it is seeded.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { weekFigures, brightFigures, nextExam, novaUnseen } from '../server/stats.mjs'
@@ -232,6 +232,38 @@ test('stops owed on the sitting rows of an older file become stops owed on their
       'the sitting that goes on keeps its timer')
     db.raw.close()
   }
+})
+
+test("deleted rows leave nothing readable in the database's files, and their space goes back to the disk", () => {
+  const dir = freshDir()
+  const db = openDb(dir)
+  const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
+  const subject = Number(db.run(`insert into subjects (account_id, code, name, colour) values (?, 'S', 'S', '#7c9cff')`, owner).lastInsertRowid)
+  const secret = 'SECRETWORDS'
+  for (let i = 0; i < 40; i++) {
+    db.run(`insert into sources (account_id, subject_id, kind, title, content, created, updated) values (?, ?, 'note', 'N', ?, 1, 1)`, owner, subject, JSON.stringify({ blocks: [secret.repeat(2000)] }))
+  }
+  db.shrink()
+  const size = () => statSync(join(dir, 'blank.db')).size
+  const full = size()
+  db.run('delete from sources')
+  db.shrink()
+  assert.ok(size() < full / 4, `${full} to ${size()} bytes`)
+  for (const name of ['blank.db', 'blank.db-wal']) assert.ok(!readFileSync(join(dir, name)).includes(secret), name)
+  db.raw.close()
+})
+
+test('a database from before its space could be given back is written afresh once, with every row', () => {
+  const dir = freshDir()
+  const db = openDb(dir)
+  db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`)
+  db.raw.exec('pragma auto_vacuum = none; vacuum;')
+  assert.equal(db.raw.prepare('pragma auto_vacuum').get().auto_vacuum, 0)
+  db.raw.close()
+  const again = openDb(dir)
+  assert.equal(again.raw.prepare('pragma auto_vacuum').get().auto_vacuum, 2)
+  assert.equal(again.get('select username from accounts').username, 'a')
+  again.raw.close()
 })
 
 test('a subject crowded with stars, as an older sky could be, places its next one just past them', () => {

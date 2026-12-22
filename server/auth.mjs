@@ -70,7 +70,19 @@ export function openFlowKey(dataDir) {
 
 /** The flow cookie's value: base64url(JSON {state, verifier, exp}) + '.' + base64url(HMAC-SHA256(key, that first part)). */
 export function flowCookie(key) {
+  // The states used already, until their cookies run out, oldest first.
+  const spent = new Map()
   return {
+    /** Uses the state up, so its cookie carries one sign-in back from Tidal and no more: false when it was used before. */
+    spend(state, now) {
+      for (const [s, until] of spent) {
+        if (until > now) break
+        spent.delete(s)
+      }
+      if (spent.has(state)) return false
+      spent.set(state, now + FLOW_MS)
+      return true
+    },
     make({ state, verifier }, now) {
       const payload = b64(JSON.stringify({ state, verifier, exp: now + FLOW_MS }))
       return `${payload}.${b64(mac(key, payload))}`
@@ -160,11 +172,11 @@ export async function within(promise, ms) {
   }
 }
 
-/** GET /auth/callback?code&state. ctx: { config, flow, client, accounts, now? } */
+/** GET /auth/callback?code&state. ctx: { config, flow, callbackLimit, client, accounts, now? } */
 export async function authCallback(req, res, ctx) {
   const { config, flow, client, accounts } = ctx
   const now = (ctx.now ?? Date.now)()
-  // The flow cookie is single use whatever happens next.
+  // The flow cookie is single use whatever happens next: the browser drops it, and its state is used up (flow.spend).
   const { flow: flowName, flowPath } = names(req)
   const clear = setCookie(req, flowName, '', { path: flowPath, maxAgeSecs: 0 })
   const fail = why => {
@@ -180,6 +192,11 @@ export async function authCallback(req, res, ctx) {
   if (typeof state !== 'string' || !sameText(state, saved.state)) return fail('the state did not match')
   if (typeof code !== 'string' || !CODE.test(code)) return fail('the code was missing or malformed')
   if (!config.tidalUrl || !config.appKey) return fail('Tidal is not set up')
+  if (!ctx.callbackLimit.take(rateKey(addressOf(req)), now)) {
+    console.log('Sign-in failed: too many from one address.')
+    return redirect(res, '/?signin=failed&reason=busy', [clear])
+  }
+  if (!flow.spend(state, now)) return fail('that sign-in had been used already')
 
   let reply
   try {

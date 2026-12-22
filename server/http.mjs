@@ -138,6 +138,52 @@ export function rateLimit({ windowMs, max }) {
 }
 
 /**
+ * How many requests are being answered at once, by key. `enter(key, most)` takes a place and returns the function that
+ * gives it back (once, however often it is called), or null when `most` are taken.
+ */
+export function inFlight() {
+  const taken = new Map()
+  return {
+    enter(key, most) {
+      const n = taken.get(key) ?? 0
+      if (n >= most) return null
+      taken.set(key, n + 1)
+      let left = false
+      return () => {
+        if (left) return
+        left = true
+        const rest = taken.get(key) - 1
+        if (rest > 0) taken.set(key, rest)
+        else taken.delete(key)
+      }
+    },
+  }
+}
+
+/**
+ * The request's whole body. One past `limit` bytes throws an error with `status` 413; the rest of it is read and let go
+ * first, as a refusal sent while the body is still coming would be lost with the connection. One that has not all come
+ * within `ms` ends the connection (`status` 408), so bodies that never finish can't be piled up in memory.
+ */
+export async function bodyOf(req, { limit, ms }) {
+  const refusal = (status, message) => Object.assign(new Error(message), { status })
+  let chunks = []
+  let size = 0
+  const late = setTimeout(() => req.destroy(refusal(408, 'That took too long to arrive.')), ms)
+  try {
+    for await (const c of req) {
+      size += c.length
+      if (size > limit) chunks = []
+      else chunks.push(c)
+    }
+  } finally {
+    clearTimeout(late)
+  }
+  if (size > limit) throw refusal(413, 'That is too much to send at once.')
+  return Buffer.concat(chunks)
+}
+
+/**
  * Takes from every limit in `pairs` ([limit, key] each) at `now`, or from none: each is asked for room first, so a take
  * refused by one uses nothing of the others. Returns -1 when all were taken, else the index of the first without room.
  */

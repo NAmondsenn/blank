@@ -79,7 +79,7 @@ export function readConfig(env) {
     // Room for uploaded files (storage.mjs): each account's, a sample account's, and the free space the data folder's disk
     // keeps for everything else. Settings so that tests can use small numbers.
     filesLimitBytes: bytesFrom(env, 'BLANK_FILES_LIMIT_BYTES', GB),
-    sampleFilesLimitBytes: bytesFrom(env, 'BLANK_SAMPLE_FILES_LIMIT_BYTES', 25 * MB),
+    sampleFilesLimitBytes: bytesFrom(env, 'BLANK_SAMPLE_FILES_LIMIT_BYTES', 10 * MB),
     minFreeBytes: bytesFrom(env, 'BLANK_MIN_FREE_BYTES', GB),
   }
 }

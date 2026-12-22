@@ -9,7 +9,7 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { readConfig } from './config.mjs'
 import { openDb } from './db.mjs'
-import { addressOf, isHttps, rateKey, rateLimit, sameOrigin, takeAll } from './http.mjs'
+import { LOOPBACK, addressOf, bodyOf, inFlight, isHttps, rateKey, rateLimit, sameOrigin, takeAll } from './http.mjs'
 import { tidalClient } from './tidal-client.mjs'
 import { openAccounts, isOwnFile, newFileName, pictureFileName } from './accounts.mjs'
 import { openFlowKey, flowCookie, authStart, authCallback, sessionFor, sessionToken, sessionCookie, clearSessionCookie, googleOffer, within } from './auth.mjs'
@@ -43,8 +43,12 @@ const DIST = config.distDir
 const FILES = join(DATA, 'files')
 const MAX_UPLOAD = 60 * 1024 * 1024
 const MAX_JSON = 4 * 1024 * 1024
-// The most sample accounts there may be at once: anyone can press the button, and each is about 80 kB of rows.
-const SAMPLE_MAX = 500
+const MAX_SAMPLE_JSON = 1024 * 1024
+// How long a JSON body may take to arrive.
+const BODY_MS = 60_000
+// The most sample accounts there may be at once: anyone can press the button. Each is about 80 kB of rows and may grow to
+// its room (10 MB unless set), so all of them together stay within about 1 GB.
+const SAMPLE_MAX = 100
 
 let db
 let flow
@@ -69,12 +73,23 @@ const storage = openStorage({
 const preview = previewCache({ compute: previewData })
 // In 15 minutes, each visitor may start 30 sign-ins (an IPv6 visitor counted by their /64) and make 5 sample accounts (an
 // IPv6 visitor counted by their /56, a home line's usual size). See rateKey. Across everyone, at most 60 sample accounts
-// are made in an hour, so however many addresses are used, filling the sample's 500 takes over eight hours. That bounds
-// the harm, not stops it: someone who keeps at it can still keep the sample busy for others.
+// are made in an hour. That bounds the harm, not stops it: someone who keeps at it can still keep the sample busy for
+// others. Coming back from Tidal is limited as starting is, so nobody can have Blank ask Tidal about made-up codes for ever.
 const startLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
+const callbackLimit = rateLimit({ windowMs: 15 * 60_000, max: 30 })
 const sampleLimit = rateLimit({ windowMs: 15 * 60_000, max: 5 })
 const samplesAll = rateLimit({ windowMs: 60 * 60_000, max: 60 })
-const authContext = { config, flow, limit: startLimit, client, accounts }
+const authContext = { config, flow, limit: startLimit, callbackLimit, client, accounts }
+// One process answers everyone, so nobody may have too much of it at a time. An account may have AT_ONCE requests being
+// answered, a sample SAMPLE_AT_ONCE and all the samples together SAMPLES_AT_ONCE, a place kept until the reply is over (one
+// nobody reads counts too); and a visitor's samples may make 300 requests in 5 minutes. Files are left out: a page may
+// show many pictures at once, and they stream from the disk. A visitor on this machine (or behind a proxy that doesn't say
+// who is asking) has no such count, since they would all be one.
+const AT_ONCE = 16
+const SAMPLE_AT_ONCE = 6
+const SAMPLES_AT_ONCE = 24
+const places = inFlight()
+const sampleUse = rateLimit({ windowMs: 5 * 60_000, max: 300 })
 const googleOffered = googleOffer({ client, enabled: Boolean(config.tidalUrl) })
 
 /** A refusal: its status and its sentence, and `extra` fields sent beside the sentence ({ sent } for cards part-sent). */
@@ -86,15 +101,33 @@ const now = () => Date.now()
 
 // ---------- helpers ----------
 
-async function readBody(req, limit) {
-  const chunks = []
-  let size = 0
-  for await (const c of req) {
-    size += c.length
-    if (size > limit) throw new HttpError(413, 'That is too much to send at once.')
-    chunks.push(c)
+// The requests whose account is a sample's: their bodies may be MAX_SAMPLE_JSON long.
+const fromSample = new WeakSet()
+
+async function readBody(req) {
+  try { return await bodyOf(req, { limit: fromSample.has(req) ? MAX_SAMPLE_JSON : MAX_JSON, ms: BODY_MS }) } catch (e) {
+    throw e.status ? new HttpError(e.status, e.message) : e
   }
-  return Buffer.concat(chunks)
+}
+
+/** Takes the account's place among the requests being answered until the reply is over, or refuses (429). */
+function takePlace(req, res, account) {
+  const busy = () => new HttpError(429, 'That is a lot at once. Try again in a moment.')
+  if (account.sample) {
+    const from = addressOf(req)
+    if (!LOOPBACK.has(from) && !sampleUse.take(rateKey(from, 56), now())) throw busy()
+  }
+  const mine = places.enter(account.id, account.sample ? SAMPLE_AT_ONCE : AT_ONCE)
+  if (!mine) throw busy()
+  const all = account.sample ? places.enter('samples', SAMPLES_AT_ONCE) : () => {}
+  if (!all) {
+    mine()
+    throw busy()
+  }
+  res.once('close', () => {
+    mine()
+    all()
+  })
 }
 
 /** A request's JSON body, which is always an object (an empty body is an empty one): null, a list or a bare value is a
@@ -102,7 +135,7 @@ async function readBody(req, limit) {
 async function readJson(req) {
   if (!(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'Expected JSON.')
   let body
-  try { body = JSON.parse((await readBody(req, MAX_JSON)).toString('utf8') || '{}') } catch (e) {
+  try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}') } catch (e) {
     if (e instanceof HttpError) throw e
     throw new HttpError(400, 'That JSON could not be read.')
   }
@@ -178,6 +211,8 @@ const ROUNDS_MAX = 200
 const SAMPLE_SITTINGS = 1000
 const SAMPLE_ROUNDS = 5000
 const POINTS_MAX = 2000
+// A point's heading, and a key fact's, is kept to this many characters.
+const HEADING_MAX = 300
 const CARDS_AT_ONCE = 200
 // A sample's cards are kept here, up to this many; everyone else's go to GetFlashed through Tidal.
 const SAMPLE_CARDS = 200
@@ -213,17 +248,20 @@ function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.i
 }
 
 // Key facts are marked inside notes; a subject's key facts are every marked block in its notes (not the old copy of a note
-// kept for its topics: retired). Only notes with a mark are read, and a picture is a file's address, not its bytes.
+// kept for its topics: retired). Only notes with a mark are read, and a picture is a file's address, not its bytes. A
+// heading goes with every fact under it, so it is cut as a point's is; and the list stops one past what a topic can hold,
+// which is enough for New topic to say there are too many.
 function keyFacts(accountId, subjectId) {
   const facts = []
   for (const s of db.all(`select * from sources where account_id = ? and subject_id = ? and kind = 'note' and retired = 0
     and instr(content, '"keyFact":true') > 0 order by title`, accountId, subjectId)) {
     const { blocks = [] } = JSON.parse(s.content)
     let heading = s.title
-    blocks.forEach((b, i) => {
-      if (b.type === 'heading') heading = b.text
+    for (const [i, b] of blocks.entries()) {
+      if (b.type === 'heading') heading = b.text.slice(0, HEADING_MAX)
       if (b.keyFact) facts.push({ key: `${s.id}:${i}`, text: b.text || '', image: b.src || null, note: s.title, heading })
-    })
+      if (facts.length > POINTS_MAX) return facts
+    }
   }
   return facts
 }
@@ -232,11 +270,11 @@ function keyFacts(accountId, subjectId) {
 
 const routes = []
 // opts.auth: false for a route anyone may use. opts.room: false for a change that needs no room on the disk (signing
-// out) or asks for its own (an upload).
+// out) or asks for its own (an upload). opts.place: false for one that takes no place among those being answered (a file).
 const route = (method, pattern, handler, opts = {}) => {
   const keys = []
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)' }) + '$')
-  routes.push({ method, re, keys, handler, auth: opts.auth !== false, room: opts.room !== false })
+  routes.push({ method, re, keys, handler, auth: opts.auth !== false, room: opts.room !== false, place: opts.place !== false })
 }
 
 // Who is signed in (type Me). A check with Tidal that is due is waited for (up to 5 seconds), so someone approved or
@@ -878,7 +916,7 @@ route('GET', '/api/files/:name', async (req, res, { account, params }) => {
     'Content-Type': type,
     'Cache-Control': type === 'application/pdf' ? 'private, max-age=31536000, immutable' : 'no-store',
   })
-})
+}, { place: false })
 
 // A point's picture is an address (a note's picture is one of the account's files, /api/files/<name>), kept up to 300
 // characters. A picture's bytes (a data: address) are never kept in a point: the page sends the note's address for it.
@@ -894,7 +932,7 @@ function checkPoints(points) {
     return {
       id,
       text: String(p.text || '').slice(0, 4000),
-      heading: String(p.heading || '').slice(0, 300),
+      heading: String(p.heading || '').slice(0, HEADING_MAX),
       kind: p.kind === 'whole' ? 'whole' : 'text',
       ...(p.slide != null ? { slide: int(p.slide) } : {}),
       ...(p.image && !String(p.image).startsWith('data:') ? { image: String(p.image).slice(0, 300) } : {}),
@@ -1267,6 +1305,8 @@ const SECURITY = {
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
   // For browsers too old for frame-ancestors.
   'X-Frame-Options': 'DENY',
+  // No other site's window keeps a hold on Blank's.
+  'Cross-Origin-Opener-Policy': 'same-origin',
 }
 // Over HTTPS, the browser is told to come back only over HTTPS for a year, so no request of its ever reaches Blank in
 // the clear, where the cookies' __Host- names can't be used.
@@ -1306,6 +1346,8 @@ async function handle(req, res, url) {
     const m = url.pathname.match(r.re)
     if (!m) continue
     const account = r.auth ? approved(req, res) : null
+    if (account?.sample) fromSample.add(req)
+    if (account && r.place) takePlace(req, res, account)
     // Every change but a removal waits for room on the disk; the admin's never does.
     if (r.room && (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH')) {
       const refused = storage.roomForChanges(Boolean(account?.admin))
@@ -1323,8 +1365,12 @@ async function handle(req, res, url) {
 const server = createServer(async (req, res) => {
   for (const [k, v] of Object.entries(SECURITY)) res.setHeader(k, v)
   if (isHttps(req)) res.setHeader('Strict-Transport-Security', HSTS)
+  // What an account is sent is for this site's pages only, whatever a browser is asked to load it as.
+  if (req.url.startsWith('/api/')) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
   try {
-    await handle(req, res, new URL(req.url, 'http://local'))
+    let url
+    try { url = new URL(req.url, 'http://local') } catch { throw new HttpError(400, BAD_ADDRESS) }
+    await handle(req, res, url)
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500
     if (status === 500) console.error(e)
@@ -1345,4 +1391,9 @@ startSampleSweep({ accounts })
 startIdleSweep({ db, timer })
 repeat(() => storage.removeUnnamed(now()), 60_000, 60 * 60_000, 'A sweep of unused files')
 
+// The space of what the sweeps and the pages removed goes back to the disk, hourly.
+repeat(() => db.shrink(), 5 * 60_000, 60 * 60_000, 'Giving space back')
+
+// A connection on which nothing moves for this long is closed, so replies nobody reads can't be held for ever.
+server.timeout = 2 * 60_000
 server.listen(config.port, config.host, () => console.log(`blank on http://${config.host}:${config.port}${PREVIEW ? ' (preview)' : ''}`))
