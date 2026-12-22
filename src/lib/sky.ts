@@ -106,7 +106,8 @@ function sideBox(it: LabelItem, side: LabelSide, z: number, gap: number): Box {
 
 /** Places star labels so that none overlap: the selected star first, then dying stars, supernovas, red giants and the
  * rest (the list's order within each). Each tries below its star, then above, right and left, and takes the first side
- * clear of the labels placed so far, the obstacles and the bounds; a label that fits nowhere is left out, and shows
+ * clear of the labels placed so far, every obstacle and the bounds, or failing that the first that covers no more than
+ * one star, less urgent than its own; a label that fits nowhere is left out, and shows
  * once zoomed in far enough. The selected star's label always shows. Returns the shown labels by star id. */
 export function placeLabels(items: readonly LabelItem[], opts: LabelOptions): Map<number, PlacedLabel> {
   const { z, selected = null, gap = 0, space = 0, obstacles = [], bounds = null } = opts
@@ -117,15 +118,14 @@ export function placeLabels(items: readonly LabelItem[], opts: LabelOptions): Ma
   const taken: Box[] = []
   for (const it of order) {
     const mine = rank(it)
-    const kept = obstacles.filter(o => o.stage === undefined || stageRank(o.stage) <= mine)
-    let pick: PlacedLabel | null = null
-    for (const side of SIDES) {
-      const box = sideBox(it, side, z, gap)
-      const room = grow(box, apart)
-      if (taken.some(t => hits(t, room)) || kept.some(o => hits(o, box)) || (bounds && !within(box, bounds))) continue
-      pick = { side, box }
-      break
+    const free = SIDES.map(side => ({ side, box: sideBox(it, side, z, gap) }))
+      .filter(({ box }) => !taken.some(t => hits(t, grow(box, apart))) && (!bounds || within(box, bounds)))
+    /** How many stars it would cover there, or null where it may not go. */
+    const covers = (box: Box) => {
+      const under = obstacles.filter(o => hits(o, box))
+      return under.some(o => o.stage === undefined || stageRank(o.stage) <= mine) ? null : under.length
     }
+    let pick: PlacedLabel | null = free.find(({ box }) => covers(box) === 0) ?? free.find(({ box }) => covers(box) === 1) ?? null
     if (!pick && it.id === selected) {
       // Nothing is placed before it, so only obstacles or the bounds can be in the way: keep to the bounds if it can.
       const side = SIDES.find(s => !bounds || within(sideBox(it, s, z, gap), bounds)) ?? 'below'
@@ -145,6 +145,20 @@ export const LABEL_R: Record<Stage, number> = { new: 36, shining: 26, cooling: 2
 
 /** The bright middle of each mark, in the plane: other stars' labels keep off it, and a tap there picks the star. */
 export const CORE_R: Record<Stage, number> = { new: 16, shining: 10, cooling: 9, giant: 26, dying: 32, nova: 28, remnant: 24 }
+
+/** How each mark holds its size as the sky is zoomed out, so a wide sky is stars and not only the lines between them:
+ * below the zoom `from` it shrinks no further on screen, until it is `most` times its size in the plane, where it would
+ * near its neighbours (stars are at least 130 apart). `label` and `core` are LABEL_R and CORE_R for it then, in pixels.
+ * skymap.css draws it so (.sm-mark). */
+export const HOLD: Record<Stage, { from: number; most: number; label: number; core: number }> = {
+  new: { from: 0.85, most: 4.4, label: 9, core: 7 },
+  shining: { from: 0.5, most: 2, label: 11, core: 9 },
+  cooling: { from: 0.65, most: 2.8, label: 10, core: 8 },
+  giant: { from: 0.42, most: 2, label: 11, core: 9 },
+  dying: { from: 0.38, most: 1.8, label: 23, core: 10 },
+  nova: { from: 0.36, most: 1.6, label: 32, core: 9 },
+  remnant: { from: 0.28, most: 1.2, label: 13, core: 6 },
+}
 
 /** The radius in pixels of the ring round a picked star; skymap.css draws it the same (.sm-sel). */
 export const ringPx = (stage: Stage, z: number) => Math.max(30, LABEL_R[stage] * z + 10)
@@ -207,8 +221,10 @@ export function skyLabels(input: {
   now: number
   avoid?: readonly Box[]
   tags?: TagMode
+  /** With 'urgent', these stars instead of every dying one and supernova. */
+  only?: ReadonlySet<number> | null
 }): { labels: Map<number, StarLabel>; names: SkyName[] } {
-  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [], tags = 'full' } = input
+  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [], tags = 'full', only = null } = input
   const labels = new Map<number, StarLabel>()
   const names: SkyName[] = []
   if (mode === 'none') return { labels, names }
@@ -227,7 +243,7 @@ export function skyLabels(input: {
       const c = ringPx(stage, z) / z
       cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c })
     } else {
-      const c = Math.max(CORE_R[stage], 6 / z)
+      const c = Math.max(CORE_R[stage], HOLD[stage].core / z)
       cores.push({ x: s.x - c, y: s.y - c, w: 2 * c, h: 2 * c, stage })
     }
   }
@@ -242,10 +258,12 @@ export function skyLabels(input: {
     let right: number
     let bottom: number
     if (own.length) {
-      left = Math.min(...own.map(s => s.x - LABEL_R[s.star.stage]))
-      top = Math.min(...own.map(s => s.y - LABEL_R[s.star.stage]))
-      right = Math.max(...own.map(s => s.x + LABEL_R[s.star.stage]))
-      bottom = Math.max(...own.map(s => s.y + LABEL_R[s.star.stage]))
+      // Past each mark, though not past the faint rings of a dying star and a supernova: they would push a name off a small map.
+      const reach = (s: LabelStar) => Math.min(LABEL_R[s.star.stage], LABEL_R.remnant)
+      left = Math.min(...own.map(s => s.x - reach(s)))
+      top = Math.min(...own.map(s => s.y - reach(s)))
+      right = Math.max(...own.map(s => s.x + reach(s)))
+      bottom = Math.max(...own.map(s => s.y + reach(s)))
     } else if (sub.sky && sub.sky.r) {
       left = sub.sky.cx - sub.sky.r * 0.6
       top = sub.sky.cy - sub.sky.r * 0.6
@@ -290,7 +308,7 @@ export function skyLabels(input: {
   const items: (LabelItem & { lines: number; sub: string })[] = []
   for (const s of stars) {
     const stage = s.star.stage
-    const named = s.id === selected || (shown(s.subjectId) && (mode === 'urgent' ? stage === 'dying' || stage === 'nova' : mode === 'all' || focus != null))
+    const named = s.id === selected || (shown(s.subjectId) && (mode === 'urgent' ? (only ? only.has(s.id) : stage === 'dying' || stage === 'nova') : mode === 'all' || focus != null))
     if (!named) continue
     const sub = stage === 'dying' || stage === 'nova' ? countdownText(s.star, now, { short: true }) : ''
     const nameW = measure(s.name, 600, type.name)
@@ -298,7 +316,7 @@ export function skyLabels(input: {
     const w = Math.ceil(Math.min(type.maxW, Math.max(nameW, sub ? measure(sub, 500, type.sub) : 0))) + 4
     const h = lines * type.nameLine + (sub ? type.subLine : 0)
     // The picked star's label keeps outside its ring, even as the ring swells by 8%.
-    const r = s.id === selected ? (ringPx(stage, z) + 6) / z : LABEL_R[stage]
+    const r = s.id === selected ? (ringPx(stage, z) + 6) / z : Math.max(LABEL_R[stage], HOLD[stage].label / z)
     const tie = stage === 'dying' || stage === 'giant' || stage === 'nova' ? soonest(s.star) : 0
     items.push({ id: s.id, x: s.x, y: s.y, r, w, h, stage, tie, lines, sub })
   }

@@ -48,11 +48,14 @@
    constellation again each frame while the camera eases. */
 .sm-dim { opacity: 0.36; }
 .sm-dim :is(.st-tw, .st-breathe, .st-unstable, .st-shock, .st-flash, .st-drift) { animation-play-state: paused; }
+/* A star's mark shrinks with the sky down to a zoom of its own (lib/sky.ts HOLD), then keeps its size on screen. */
+.sm-mark { transform: scale(clamp(1, calc(var(--from) / var(--line-z, var(--cam-z))), var(--most))); }
 /* Solid lines 1.4 px wide at any zoom (look A): drawn for the zoom the camera settles at (--line-z, set by the map only
-   once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. */
+   once it stops), so while it moves they scale with the world and snap sharp at the end, as the stars do. Quieter in a
+   wide sky, where there are many and the stars should lead. */
 .sm-lines {
   fill: none;
-  stroke-opacity: 0.5;
+  stroke-opacity: clamp(0.3, calc(0.18 + 0.4 * var(--line-z, var(--cam-z))), 0.5);
   stroke-width: calc(1.4px / var(--line-z, var(--cam-z)));
   stroke-linecap: round;
 }
@@ -63,6 +66,8 @@
 .sm-star {
   --ink: #eef0ff;
   --ink-sub: var(--ink);
+  /* How far its label and its focus ring keep, on screen: its mark holds its size in a wide sky, and so do they. */
+  --away: max(calc(var(--r) * var(--cam-z) * 1px), calc(var(--least) * 1px));
   position: absolute;
   left: 0;
   top: 0;
@@ -86,8 +91,8 @@ div.sm-star { pointer-events: none; }
   position: absolute;
   left: 50%;
   top: 50%;
-  width: calc(2 * max(6px, var(--r) * var(--cam-z) * 1px + 1px));
-  height: calc(2 * max(6px, var(--r) * var(--cam-z) * 1px + 1px));
+  width: calc(2 * (var(--away) + 1px));
+  height: calc(2 * (var(--away) + 1px));
   border: 2px solid #fff;
   border-radius: 50%;
   box-shadow: 0 0 0 2px rgba(5, 6, 26, 0.75);
@@ -102,7 +107,7 @@ div.sm-star { pointer-events: none; }
 .sm-star[data-stage='new'] { --ink: #8d86a8; }
 
 .sm-label {
-  --off: calc(var(--r) * var(--cam-z) * 1px + 4px);
+  --off: calc(var(--away) + 4px);
   position: absolute;
   left: 50%;
   top: 50%;

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
-import { CORE_R, LABEL_R, PLANE, constellationLines, skyBounds, lineZoom, mapKeyTarget, nextStar, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
+import { CORE_R, HOLD, LABEL_R, PLANE, constellationLines, skyBounds, lineZoom, mapKeyTarget, nextStar, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
 import type { Box, CameraMode, Inset, LabelMode, LabelType, Point, TagMode } from '../../lib/sky'
 import { useSize } from '../../lib/hooks'
 import { StarMark } from './Star'
@@ -28,6 +28,8 @@ type Props = {
   /** all: every star's label that fits (the focused constellation's only, when there is one); urgent: dying stars and
    * supernovas; focus: the focused constellation's; none. The selected star's label always shows. */
   labels?: SkyLabels
+  /** With urgent: only these stars, by id, for a map that would be all names (Tonight's window). */
+  named?: ReadonlySet<number> | null
   /** fit-all frames every star whatever the focus; fit-focus the focused constellation (every star without one), no
    * closer than focusZoom times the whole sky; fill frames every star, its mark and its name, as large as they go, so
    * a small sky fills the map and it widens as topics are added; fixed shows the plane. fill and fixed can't be moved. */
@@ -104,7 +106,7 @@ function useFontLoaded(type: LabelType): number {
 }
 
 export function SkyMap({
-  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, minFit, fitAgain, interactive = true, still = false,
+  stars, subjects, focus = null, selected = null, labels = 'all', named = null, camera = 'fit-focus', focusZoom, minFit, fitAgain, interactive = true, still = false,
   labelScale = 1, tags = 'full', onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
 }: Props) {
   // The same inset as a new object each render would place the labels again each render: keep it while it is equal.
@@ -198,9 +200,14 @@ export function SkyMap({
           return (
             <g key={id} className={focusId != null && id !== focusId ? 'sm-con sm-dim' : 'sm-con'}>
               {path && <path className="sm-lines" d={path} stroke={colour} />}
-              {sorted.map(s => (
-                <StarMark key={s.id} stage={s.star.stage} x={s.x} y={s.y} fade={s.star.fade} life={s.star.life} seed={s.id} />
-              ))}
+              {sorted.map(s => {
+                const { from, most } = HOLD[s.star.stage]
+                return (
+                  <g key={s.id} className="sm-mark" style={{ '--from': from, '--most': most, transformOrigin: `${s.x}px ${s.y}px` } as CSSProperties}>
+                    <StarMark stage={s.star.stage} x={s.x} y={s.y} fade={s.star.fade} life={s.star.life} seed={s.id} />
+                  </g>
+                )
+              })}
             </g>
           )
         })}
@@ -213,8 +220,8 @@ export function SkyMap({
   const layout = useMemo(() => {
     void fontLoaded // measured again once the font is in
     if (!settled || !size) return { labels: new Map(), names: [] }
-    return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid, tags })
-  }, [settled, size, labels, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid, tags])
+    return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid, tags, only: named })
+  }, [settled, size, labels, named, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid, tags])
 
   // Buttons in reading order, constellation by constellation (the focused one first): the order a screen reader reads
   // them in. Tab reaches one of those in front (`reachable`), the map's keys the rest.
@@ -251,7 +258,7 @@ export function SkyMap({
         {p.sub && <small>{p.sub}</small>}
       </span>
     )
-    const look = { '--x': s.x, '--y': s.y, '--r': LABEL_R[s.star.stage], '--hit': CORE_R[s.star.stage] * 2 } as CSSProperties
+    const look = { '--x': s.x, '--y': s.y, '--r': LABEL_R[s.star.stage], '--least': HOLD[s.star.stage].label, '--hit': CORE_R[s.star.stage] * 2 } as CSSProperties
     if (!interactive) return text ? <div key={s.id} className="sm-star" data-stage={s.star.stage} style={look} aria-hidden="true">{text}</div> : null
     const shadowed = focusId != null && s.subjectId !== focusId
     return (

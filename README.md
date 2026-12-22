@@ -58,7 +58,7 @@ A sitting is one go at a topic: as many rounds as you like, each read, blanked, 
 
 ### Tonight
 
-- **Your sky tonight.** A window that frames every star there is, so a few fill it and it widens as topics are added. Up to 20 topics each star is named, and above that the dying ones and the supernovas. Beside it are the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight."
+- **Your sky tonight.** A window that frames every star there is, so a few fill it and it widens as topics are added. Up to 20 topics each star is named, and above that the ones named beside it: the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight."
 - **One button** for what to do: *Carry on* a sitting left open, or else the star to do next, such as *Heal* and its name. That is the most urgent star, or with none, the latest remnant, then the faintest star still lit, then one not lit yet.
 - **Four figures.** *Next exam*: how far off, its name, when and where, from Tidal, until it is over. *Still bright*: how many stars are bright, how many are in trouble, dying or lost, and which goes first. *Revising this week*: the time, the sittings, and whether Tidal counted them. *Healed this week*: how many, and the last one healed.
 - **The supernova moment.** A star that has gone supernova in the last 14 days, unseen, is shown once, with *Reignite it* and *Not now*.
@@ -66,7 +66,7 @@ A sitting is one go at a topic: as many rounds as you like, each read, blanked, 
 
 ### The sky
 
-- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. A constellation grows outwards from the middle of its region and keeps a wide gap from the others. The sky has no edge: it grows as topics are added, a big one opens on the constellation of the star to do next, and a drag shows the rest. Chips choose one constellation, or *All*, which shows the whole sky at once.
+- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. A constellation grows outwards from the middle of its region and keeps a wide gap from the others. The sky has no edge: it grows as topics are added, a big one opens on the constellation of the star to do next, and a drag shows the rest. Chips choose one constellation, or *All*, which shows the whole sky at once: zoomed out, the stars keep their size on screen and the names that would cover them step back.
 - **Cards.** A star's card has its stage, its subject, how long it stays bright or when it goes supernova, its last score, when it was last tested, its points and rounds so far, its button and *Open the topic*. A constellation's card has its next exam, how its stars stand, the ones that need you and a button for the one to do; with nothing picked, the sky's card says the same for every subject. *Key* shows what each stage means.
 - **Moving around.** Drag, pinch, the wheel, the zoom buttons, or + and -. With the keyboard, the arrows move to the nearest star that way, Page Up and Page Down to the previous and next, Home and End to the first and last, and Escape closes a card.
 

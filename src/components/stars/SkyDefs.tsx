@@ -32,7 +32,8 @@ export function SkyDefs() {
           <path d={sparkle(14, 0.26)} fill="#ffd77a" />
         </g>
         <g id="st-dust-cloud">
-          <circle r="8" fill="#141638" stroke="#a69bd6" strokeWidth="1.7" strokeDasharray="2.6 3" />
+          <circle r="8" fill="#141638" stroke="#a69bd6" strokeWidth="1.5" strokeDasharray="2.6 3" />
+          <path d={sparkle(5.2, 0.3)} fill="#c9c1ee" />
         </g>
 
         {/* the small icons for lists and the key */}
@@ -50,7 +51,7 @@ export function SkyDefs() {
           <circle r="3" fill="#fff" />
         </symbol>
         <symbol id="st-i-remnant" viewBox="-13 -13 26 26"><circle r="10" fill="none" stroke="#e7a6d2" strokeWidth="1.5" strokeDasharray="2 3" /></symbol>
-        <symbol id="st-i-new" viewBox="-13 -13 26 26"><circle r="7" fill="none" stroke="#a69bd6" strokeWidth="1.4" strokeDasharray="2 2.4" /></symbol>
+        <symbol id="st-i-new" viewBox="-13 -13 26 26"><circle r="8" fill="none" stroke="#a69bd6" strokeWidth="1.4" strokeDasharray="2.2 2.6" /><path d={sparkle(4.8, 0.3)} fill="#c9c1ee" /></symbol>
       </defs>
     </svg>
   )

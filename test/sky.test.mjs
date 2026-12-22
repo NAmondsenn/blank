@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, skyBounds, stageLabel, verbFor, aboutDays, agoText,
   countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
-  cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, viewAnnouncement, needYouText, scaleLabels,
+  cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, HOLD, LABEL_R, viewAnnouncement, needYouText, scaleLabels,
   lineZoom, LIFE_ORDER, stageMeans, stageToDo, sparkle,
 } from '../src/lib/sky.ts'
 import { placeStar, subjectSlot } from '../server/sky.mjs'
@@ -144,16 +144,20 @@ test("labels keep off obstacles such as a constellation's name", () => {
   assert.equal(placed.get(1).side, 'above')
 })
 
-test('a label may cover the middle of a star less urgent than its own, never one as urgent or more', () => {
+test('a label keeps off every star it can, and covers only one less urgent than its own when no side is clear', () => {
   // Just below the star, where its label would go, sits the middle of another star.
   const middle = stage => ({ x: 490, y: 420, w: 20, h: 20, stage })
   const dying = { id: 1, x: 500, y: 400, r: 20, w: 100, h: 20, stage: 'dying' }
   const shining = { ...dying, stage: 'shining' }
-  assert.equal(placeLabels([dying], { z: 1, obstacles: [middle('shining')] }).get(1).side, 'below')
-  assert.equal(placeLabels([dying], { z: 1, obstacles: [middle('giant')] }).get(1).side, 'below')
-  assert.equal(placeLabels([dying], { z: 1, obstacles: [middle('dying')] }).get(1).side, 'above')
-  assert.equal(placeLabels([shining], { z: 1, obstacles: [middle('dying')] }).get(1).side, 'above')
-  assert.equal(placeLabels([shining], { z: 1, obstacles: [middle('new')] }).get(1).side, 'above')
+  // With another side clear, it goes there, whatever the star.
+  for (const stage of ['shining', 'giant', 'dying']) assert.equal(placeLabels([dying], { z: 1, obstacles: [middle(stage)] }).get(1).side, 'above', stage)
+  // With a star on every side, it covers one less urgent; where none is, or it would cover more than one, it is left out.
+  const round = stage => [middle(stage), { ...middle(stage), y: 360 }, { ...middle(stage), x: 530, y: 390 }, { ...middle(stage), x: 450, y: 390 }]
+  assert.equal(placeLabels([dying], { z: 1, obstacles: round('shining') }).get(1).side, 'below')
+  assert.equal(placeLabels([dying], { z: 1, obstacles: [...round('dying').slice(0, 1), ...round('giant').slice(1)] }).get(1).side, 'above')
+  assert.equal(placeLabels([dying], { z: 1, obstacles: round('shining').flatMap(o => [o, { ...o, x: o.x + 25 }]) }).size, 0, 'two under every side')
+  assert.equal(placeLabels([dying], { z: 1, obstacles: round('dying') }).size, 0)
+  assert.equal(placeLabels([shining], { z: 1, obstacles: round('new') }).size, 0)
   // What has no stage (a constellation's name) is kept clear by every label.
   assert.equal(placeLabels([dying], { z: 1, obstacles: [{ x: 490, y: 420, w: 20, h: 20 }] }).get(1).side, 'above')
 })
@@ -880,4 +884,21 @@ test('each stage says in plain words what it means and what to do about it', () 
 test("a star's sparkle is look A's flat four-point shape: points r out, sides curving in to r * k", () => {
   assert.equal(sparkle(20, 0.22), 'M0 -20Q4.4 -4.4 20 0Q4.4 4.4 0 20Q-4.4 4.4 -20 0Q-4.4 -4.4 0 -20Z')
   assert.equal(sparkle(11, 0.3), 'M0 -11Q3.3 -3.3 11 0Q3.3 3.3 0 11Q-3.3 3.3 -11 0Q-3.3 -3.3 0 -11Z', 'no float noise in the path')
+})
+
+test("in a wide sky every mark holds a size on screen, and its name keeps clear of it", () => {
+  for (const [stage, { from, most, label, core }] of Object.entries(HOLD)) {
+    assert.ok(from > 0 && from < 1 && most >= 1, stage)
+    assert.ok(label >= core, stage)
+    // Held at its largest, a mark's middle stays short of halfway to the nearest star it can have, 130 away.
+    assert.ok(CORE_R[stage] * most <= 71, `${stage}: ${CORE_R[stage] * most}`)
+  }
+  const star = { id: 1, subjectId: 1, name: 'Heaps', x: 0, y: 0, star: { stage: 'shining', life: 0.9, lifeDays: 8 } }
+  const at = z => skyLabels({
+    stars: [star], subjects: [], focus: null, selected: null, mode: 'all', cam: { tx: 300, ty: 200, z }, view: { w: 600, h: 400 },
+    type: { name: 14, nameLine: 17, sub: 12, subLine: 15, maxW: 190, code: 15, codeLine: 19, full: 12.5, fullLine: 16, tagW: 260 },
+    measure: text => text.length * 7, now: 0, tags: 'none',
+  }).labels.get(1)
+  near(at(1).box.y, LABEL_R.shining + 4, 1e-9)
+  near(at(0.2).box.y * 0.2, HOLD.shining.label + 4, 1e-9) // further out than its size in the sky would put it: 5.2 px
 })

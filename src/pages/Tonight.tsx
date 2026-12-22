@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
@@ -24,7 +24,7 @@ import './tonight.css'
 const NAMED = 3
 /** The window's labels, as large as stars-home draws them. */
 const WINDOW_LABELS = 1.3
-/** Up to this many topics the window names every star; above it, only the dying ones and the supernovas. */
+/** Up to this many topics the window names every star; above it, only those the list beside it names. */
 const NAME_ALL = 20
 /** Side by side (from 1100 px), the words overlap the window's left edge by 24 px (stars-home): the window frames its
  * sky clear of them, with a little room. */
@@ -109,6 +109,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProp
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
   const next = nextStar(stars)
+  const named = useMemo(() => new Set(needYou(data?.stars ?? []).slice(0, NAMED).map(s => s.id)), [data])
   const sideBySide = useMedia('(min-width: 1100px)')
   return (
     <>
@@ -128,6 +129,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProp
                 stars={stars}
                 subjects={subjects}
                 labels={stars.length <= NAME_ALL ? 'all' : 'urgent'}
+                named={named}
                 camera="fill"
                 labelScale={WINDOW_LABELS}
                 tags="code"
