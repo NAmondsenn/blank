@@ -58,7 +58,7 @@ A sitting is one go at a topic: as many rounds as you like, each read, blanked, 
 
 ### Tonight
 
-- **Your sky tonight.** A window on the sky with the dying stars and supernovas named, and beside it the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight."
+- **Your sky tonight.** A window on the sky that fills itself with the stars there are and widens as topics are added, with every star named up to 20 topics and the dying stars and supernovas named above that, and beside it the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight."
 - **One button** for what to do: *Carry on* a sitting left open, or else the star to do next, such as *Heal* and its name. That is the most urgent star, or with none, the latest remnant, then the faintest star still lit, then one not lit yet.
 - **Four figures.** *Next exam*: how far off, its name, when and where, from Tidal. *Still bright*: how many stars are bright, how many are in trouble, dying or lost, and which goes first. *Revising this week*: the time, the sittings, and whether Tidal counted them. *Healed this week*: how many, and the last one healed.
 - **The supernova moment.** A star that has gone supernova in the last 14 days, unseen, is shown once, with *Reignite it* and *Not now*.
@@ -67,7 +67,7 @@ A sitting is one go at a topic: as many rounds as you like, each read, blanked, 
 
 ### The sky
 
-- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. A constellation grows outwards from the middle of its region and keeps a wide gap from the others. The sky has no edge: it grows as topics are added, opens on its middle, and a drag shows the rest. Chips choose all constellations or one.
+- **Constellations.** Each subject has a region of the sky, and each of its topics a star there, placed once and never moved. A constellation grows outwards from the middle of its region and keeps a wide gap from the others. The sky has no edge: it grows as topics are added, a big one opens on the constellation of the star to do next, and a drag shows the rest. Chips choose all constellations or one.
 - **Cards.** A star's card has its stage, its subject, how long it stays bright or when it goes supernova, its last score, when it was last tested, its points and rounds so far, its button and *Open the topic*. A constellation's card has its next exam, how its stars stand, the ones that need you and a button for the one to do; with nothing picked, the sky's card says the same for every subject. *Key* shows what each stage means.
 - **Moving around.** Drag, pinch, the wheel, the zoom buttons, or + and -. With the keyboard, the arrows move to the nearest star that way, Page Up and Page Down to the previous and next, Home and End to the first and last, and Escape closes a card.
 
@@ -221,7 +221,7 @@ Open Blank at the address Tidal has for it (`TIDAL_BLANK_URL`): the sign-in come
 
 ### Working on the page
 
-The page is in `src/`. `public/` holds the files copied into `dist/` as they are: the icon, PDF.js's data in `pdfjs/`, and two example pictures in `demo/`. To change the page, run the server in one terminal and Vite's dev server in another:
+The page is in `src/`. `public/` holds the files copied into `dist/` as they are: the icons, the web app manifest and PDF.js's data in `pdfjs/`. To change the page, run the server in one terminal and Vite's dev server in another:
 
 ```bash
 npm run dev
@@ -434,7 +434,7 @@ A few tests skip themselves where the machine can't do what they check: connecti
 | `src/components/` | The night sky, the stars, the constellations, the cards and the heal and supernova moments (`stars/`); the material as a sitting shows it, slides drawn from PDFs, and tidying points |
 | `src/lib/` | The API client, the router, reading PDFs, making points, the sitting's rules, the sky's layout and words, Tonight's figures, notes from Notes, the types and helpers |
 | `src/styles/` | The design tokens and the page's frame |
-| `public/` | Files copied into `dist/` as they are: the icon, PDF.js's data (`pdfjs/`) and two example pictures (`demo/`) |
+| `public/` | Files copied into `dist/` as they are: the icons, the web app manifest and PDF.js's data (`pdfjs/`) |
 | `dist/` | The built page, made by `npm run build` (git ignores it) |
 | `vite.config.ts`, `tsconfig.json` | The build and the dev server's proxy; the type checks |
 | `server/server.mjs` | The server: the routes, uploads and files, the page, and the start-up |

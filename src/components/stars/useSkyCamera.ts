@@ -26,7 +26,7 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, home, foc
   size: Size | null
   inset: Inset
   mode: CameraMode
-  /** Every star, and the points to frame for the focus (its stars, or its region while it has none). */
+  /** Every star (with fill, their marks), and the points to frame for the focus (its stars, or its region while it has none). */
   all: readonly Point[]
   focus: readonly Point[]
   /** Where a sky too big to show whole at minFit opens when nothing is in focus: the constellation of the star to do next. */
@@ -87,13 +87,14 @@ export function useSkyCamera({ rootRef, size, inset, mode, all, focus, home, foc
   // Frame again when what is framed changes (easing there) or the map's size does (at once). With fit-all the focus is
   // not part of it: bringing a constellation forward dims the others where they are. A fixed map shows the plane,
   // whatever the stars. Nothing moves when the camera is already there, so no ease runs for nothing.
-  const fitKey = mode === 'fixed' ? `fixed|${bounds.x},${bounds.y},${bounds.w},${bounds.h}` : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}|${key(home)}`
+  const fitKey = mode === 'fixed' ? 'fixed' : `${mode}|${key(all)}|${mode === 'fit-focus' ? key(focus) : ''}|${key(home)}`
   const fitted = useRef<{ key: string; w: number; h: number } | null>(null)
   // The last fit, for a moment: the page's panels may change size because of the same change (a phone's sheet), and
   // the fit is then done again for them. A gesture ends that moment.
   const lastFit = useRef<{ at: number; inset: Inset } | null>(null)
   const targetFor = (sz: Size, ins: Inset) => cameraTarget(mode, all, focus, sz, ins, {
-    margin: sz.w < 600 ? 28 : 72, maxZ: Math.min(limitsRef.current.max, 1.1), minZ: minFit, focusZoom, bounds: boundsRef.current, home,
+    margin: mode === 'fill' ? 44 : sz.w < 600 ? 28 : 72, // fill: a line of a name, as the marks are framed already
+    maxZ: Math.min(limitsRef.current.max, mode === 'fill' ? 1.6 : 1.1), minZ: minFit, focusZoom, home, still: !movable,
   })
   useLayoutEffect(() => {
     if (!size) return

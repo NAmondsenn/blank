@@ -434,6 +434,35 @@ test('with minZ, fit-all shows the middle of a sky too big for it, and brings a 
   near(cameraTarget('fit-all', [{ x: 0, y: 0 }, { x: 400, y: 200 }], [], view, undefined, { minZ: 0.7 }).z, 2.5, 1e-9)
 })
 
+test('fill frames every point as large as it goes, whatever is in focus or at home, and widens as points are added', () => {
+  const view = { w: 1000, h: 500 }
+  const few = [{ x: 1800, y: 500 }, { x: 2200, y: 700 }]
+  const cam = cameraTarget('fill', few, [], view, undefined, { margin: 50, maxZ: 1.6 })
+  near(cam.z, 1.6, 1e-9) // 400 x 200 in 900 x 400 would be 2, past the closest it comes
+  near(2000 * cam.z + cam.tx, 500, 1e-9) // its middle in the map's middle
+  near(600 * cam.z + cam.ty, 250, 1e-9)
+  const more = [...few, { x: 200, y: 500 }]
+  near(cameraTarget('fill', more, [], view, undefined, { margin: 50, maxZ: 1.6 }).z, 900 / 2000, 1e-9)
+  assert.deepEqual(cameraTarget('fill', more, few, view, undefined, { margin: 50, maxZ: 1.6, home: few }), cameraTarget('fill', more, [], view, undefined, { margin: 50, maxZ: 1.6 }))
+})
+
+test('a sky that nearly fits at minZ is shown whole with its margin, not cropped to it', () => {
+  const view = { w: 1000, h: 500 }
+  const nearly = [{ x: 0, y: 0 }, { x: 1500, y: 600 }] // fits at 1000 / 1500 = 0.667 of a wanted 0.7
+  near(cameraTarget('fit-all', nearly, [], view, undefined, { minZ: 0.7 }).z, 1000 / 1500, 1e-9)
+  const big = [{ x: 0, y: 0 }, { x: 1700, y: 600 }] // 0.588: too far out
+  near(cameraTarget('fit-all', big, [], view, undefined, { minZ: 0.7 }).z, 0.7, 1e-9)
+})
+
+test('a map that can be moved is slid to show more sky beside a part of it; one that can not keeps that part in the middle', () => {
+  const view = { w: 1000, h: 500 }
+  const all = [{ x: 0, y: 0 }, { x: 4000, y: 400 }]
+  const edge = [{ x: 3800, y: 100 }, { x: 4000, y: 300 }]
+  const middle = cam => (500 - cam.tx) / cam.z
+  assert.ok(middle(cameraTarget('fit-focus', all, edge, view, undefined, {})) < 3900)
+  near(middle(cameraTarget('fit-focus', all, edge, view, undefined, { still: true })), 3900, 1e-6)
+})
+
 test('a sky too big to show whole opens on its home, the constellation of the star to do next; one that fits ignores it', () => {
   const all = [{ x: 0, y: 0 }, { x: 4000, y: 2000 }, { x: 3700, y: 1700 }, { x: 3900, y: 1900 }]
   const home = [{ x: 3700, y: 1700 }, { x: 3900, y: 1900 }]

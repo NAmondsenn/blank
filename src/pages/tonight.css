@@ -42,7 +42,7 @@
 .tn-waiting-said { color: var(--stage-shining); font-weight: 600; }
 .tn-waiting-error { color: #ff9a7a; }
 
-/* The window: the whole sky, 1.6 wide to 1 high, from just under the words to the page's edge. It starts below the
+/* The window: every star there is, framed to fill it, 1.6 wide to 1 high, from just under the words to the page's edge. It starts below the
    header (the mockup tucks it up under it, but a constellation in the sky's top corner would then meet the avatar). */
 .tn-sky {
   position: relative;
@@ -88,6 +88,14 @@
   /* With nothing needing attention, the one quiet line sits under the words, not floating halfway down. */
   .tn-calm { margin-top: 28px; }
   .tn-go { margin-top: auto; }
+}
+
+/* A short screen, as a small laptop's: the window gives up its 1.6 shape so the button shows without scrolling. */
+@media (min-width: 1100px) and (max-height: 780px) {
+  .tn-hero { min-height: max(520px, calc(100vh - 104px)); min-height: max(520px, calc(100dvh - 104px)); }
+  .tn-lead { padding-top: 20px; }
+  .tn-need { padding: 24px 0 14px; }
+  .tn-window { aspect-ratio: auto; min-height: 400px; }
 }
 
 /* ---------- below a wide screen (from 1100 px): the window goes under the words, full width ---------- */

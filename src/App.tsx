@@ -111,11 +111,11 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
 
   const section = sectionOf(path)
   let page
-  if (section === 'sky') page = <SkyPage path={path} tidalUrl={me.tidalUrl} />
+  if (section === 'sky') page = <SkyPage path={path} />
   else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} />
   else if (section === 'new') page = <NewTopic key={path} path={path} sample={isSample(me.account)} />
-  else if (section === 'topics') page = <TopicsPage tidalUrl={me.tidalUrl} />
-  else page = <TonightPage tidalUrl={me.tidalUrl} />
+  else if (section === 'topics') page = <TopicsPage />
+  else page = <TonightPage />
 
   return (
     <div className="app" data-section={section ?? undefined}>

@@ -29,7 +29,8 @@ type Props = {
    * supernovas; focus: the focused constellation's; none. The selected star's label always shows. */
   labels?: SkyLabels
   /** fit-all frames every star whatever the focus; fit-focus the focused constellation (every star without one), no
-   * closer than focusZoom times the whole sky; fixed shows the whole sky and never moves. */
+   * closer than focusZoom times the whole sky; fill frames every star, its mark and its name, as large as they go, so
+   * a small sky fills the map and it widens as topics are added; fixed shows the plane. fill and fixed can't be moved. */
   camera?: SkyCamera
   /** For fit-focus: how much closer than the whole sky the camera may go, so the neighbours stay in view. */
   focusZoom?: number
@@ -111,7 +112,7 @@ export function SkyMap({
   const zoomRef = useRef<HTMLDivElement>(null)
   const size = useSize(rootRef)
   const uid = useId().replace(/[^\w-]/g, '')
-  const movable = interactive && camera !== 'fixed' && !still
+  const movable = interactive && camera !== 'fixed' && camera !== 'fill' && !still
   const base = size && size.w < 600 ? NARROW : WIDE
   const type = useMemo(() => (labelScale === 1 ? base : scaleLabels(base, labelScale)), [base, labelScale])
   const fontLoaded = useFontLoaded(type)
@@ -130,6 +131,12 @@ export function SkyMap({
     return sky && sky.r ? [{ x: sky.cx - sky.r * 0.6, y: sky.cy - sky.r * 0.6 }, { x: sky.cx + sky.r * 0.6, y: sky.cy + sky.r * 0.6 }] : []
   }, [focusId, stars, subjectById])
 
+  // What it frames for the whole sky: the stars, or to fill the map each star's mark with the room its name keeps to.
+  const all = useMemo<Point[]>(() => camera !== 'fill' ? stars : stars.flatMap(s => {
+    const r = LABEL_R[s.star.stage]
+    return [{ x: s.x - r, y: s.y - r }, { x: s.x + r, y: s.y + r }]
+  }), [camera, stars])
+
   // The zoom control's box on the map, which labels and a picked star keep clear of.
   const [zoomBox, setZoomBox] = useState<Box | null>(null)
   const avoid = useMemo(() => (zoomBox ? [zoomBox] : []), [zoomBox])
@@ -143,7 +150,7 @@ export function SkyMap({
     const next = nextStar(stars)
     return next ? stars.filter(s => s.subjectId === next.subjectId) : []
   }, [stars])
-  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all: stars, focus: focusPoints, home: homePoints, focusZoom, minFit, bounds, movable, avoid })
+  const view = useSkyCamera({ rootRef, size, inset, mode: camera, all, focus: focusPoints, home: homePoints, focusZoom, minFit, bounds, movable, avoid })
   const { cam, settled, limits } = view
   // The lines' width follows the camera only once it settles (pages I1): while it moves, the world is a layer the
   // compositor carries and nothing in it is drawn again each frame. Kept from render to render, as React allows.

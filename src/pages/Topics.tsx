@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { Link } from '../lib/router'
-import { NO_SUBJECTS, SKY_INTRO, skyCountText } from '../lib/sky'
+import { SKY_INTRO, skyCountText } from '../lib/sky'
 import type { SkyData } from '../lib/types'
 import { Constellations } from '../components/stars/Constellations'
 import './topics.css'
 
 // Every topic, as Tonight's constellation columns in full: three across on a wide screen, one on a phone. A
 // constellation's header opens the sky on it, a star's row the sky on that star, the others shadowed.
-// With no stars it invites the first; with no subject yet, it points to Tidal, where subjects come from.
+// With no stars it invites the first (New topic adds a first subject too).
 
-export function TopicsPage({ tidalUrl }: { tidalUrl: string }) {
+export function TopicsPage() {
   const [data, setData] = useState<SkyData | null>(null)
   const [error, setError] = useState('')
   const load = useCallback(() => {
@@ -36,14 +36,7 @@ export function TopicsPage({ tidalUrl }: { tidalUrl: string }) {
       {data && !stars.length && (
         <div className="tp-empty">
           <p>{SKY_INTRO}</p>
-          {subjects.length > 0 ? (
-            <Link className="pill" to="/new">Add your first topic</Link>
-          ) : (
-            <>
-              <p>{NO_SUBJECTS}</p>
-              {tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}
-            </>
-          )}
+          <Link className="pill" to="/new">Add your first topic</Link>
         </div>
       )}
       {data && subjects.length > 0 && <Constellations subjects={subjects} stars={stars} level={2} />}

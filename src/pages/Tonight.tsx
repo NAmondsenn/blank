@@ -3,7 +3,7 @@ import type { CSSProperties, Ref } from 'react'
 import { api, errorCount, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { useMedia, useScrollFade, useSize } from '../lib/hooks'
-import { NO_SUBJECTS, SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
+import { SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
 import { brightFigure, chipText, examFigure, healedFigure, leftText, momentStar, needLine, urgentSubject, waitingSentText, waitingText, weekFigure } from '../lib/tonight'
 import type { HomeData, SkyStar, Subject } from '../lib/types'
 import { Figure } from '../components/stars/Figure'
@@ -18,13 +18,14 @@ import './tonight.css'
 // four figures, each with room round it. The topics by constellation are on the topics page and the sky,
 // not here (the page felt cramped, too much at once).
 // Every star, constellation and figure here opens the sky shadowed down to what was tapped. A star the user
-// hasn't seen go supernova takes the whole screen first. With nothing yet, each part says what to do; with no subject
-// in Tidal yet, the way on is Tidal (a topic needs a subject).
+// hasn't seen go supernova takes the whole screen first. With nothing yet, each part says what to do.
 
 /** How many of the stars that need attention are named; the rest are a link away. */
 const NAMED = 3
 /** The window's labels, as large as stars-home draws them. */
 const WINDOW_LABELS = 1.3
+/** Up to this many topics the window names every star; above it, only the dying ones and the supernovas. */
+const NAME_ALL = 20
 /** Side by side (from 1100 px), the words overlap the window's left edge by 24 px (stars-home): the window frames its
  * sky clear of them, with a little room. */
 const UNDER_WORDS = { top: 0, right: 0, bottom: 0, left: 32 }
@@ -34,7 +35,7 @@ const inSky = (s: SkyStar) => `/sky?subject=${s.subjectId}&star=${s.id}`
 
 type Loaded = { home: HomeData; at: number }
 
-export function TonightPage({ tidalUrl }: { tidalUrl: string }) {
+export function TonightPage() {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [error, setError] = useState('')
   const lastLoad = useRef(0)
@@ -83,7 +84,7 @@ export function TonightPage({ tidalUrl }: { tidalUrl: string }) {
     if (s) navigate(inSky(s))
   }
 
-  const props = { data, error, onRetry: load, now, onPick: pick, headingRef, tidalUrl }
+  const props = { data, error, onRetry: load, now, onPick: pick, headingRef }
   return (
     <main className="tn">
       <div className="tn-night" aria-hidden="true"><NightSky /></div>
@@ -100,12 +101,11 @@ type PageProps = {
   now: number
   onPick: (id: number) => void
   headingRef: Ref<HTMLHeadingElement>
-  tidalUrl: string
 }
 
 /** stars-home: the words and the stars that need attention on the left, the sky's window on the right, then the figures.
  * Below a wide screen the window goes under the words. */
-function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }: PageProps) {
+function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
   const next = nextStar(stars)
@@ -128,8 +128,8 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
               <SkyMap
                 stars={stars}
                 subjects={subjects}
-                labels="urgent"
-                camera="fixed"
+                labels={stars.length <= NAME_ALL ? 'all' : 'urgent'}
+                camera="fill"
                 labelScale={WINDOW_LABELS}
                 tags="code"
                 inset={sideBySide ? UNDER_WORDS : NO_INSET}
@@ -137,7 +137,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
                 label="Tonight's sky: your topics as stars"
               />
             )}
-            {data && !stars.length && <EmptySky hasSubjects={subjects.length > 0} tidalUrl={tidalUrl} />}
+            {data && !stars.length && <EmptySky />}
           </div>
           {stars.length > 0 && (
             <Link className="pill-glass tn-expand" to="/sky"><ExpandIcon />Expand the sky</Link>
@@ -151,7 +151,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }
 
 /** stars-phone: the most urgent constellation framed at the top, the constellations as chips along its lower edge
  * then on a sheet the stars that need attention and the figures two by two. */
-function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl }: PageProps) {
+function PhoneTonight({ data, error, onRetry, now, onPick, headingRef }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
   const next = nextStar(stars)
@@ -166,7 +166,7 @@ function PhoneTonight({ data, error, onRetry, now, onPick, headingRef, tidalUrl 
       </header>
       <div className="tn-view">
         {stars.length > 0 && <PhoneHero stars={stars} subjects={subjects} onPick={onPick} />}
-        {data && !stars.length && <EmptySky hasSubjects={subjects.length > 0} tidalUrl={tidalUrl} line />}
+        {data && !stars.length && <EmptySky line />}
       </div>
       <div className="tn-sheet">
         {stars.length > 0 && <NeedList stars={stars} subjects={subjects} now={now} phone />}
@@ -331,22 +331,13 @@ function Chips({ subjects, stars, current, navRef }: { subjects: Subject[]; star
   )
 }
 
-/** An empty sky, as an invitation: light the first star, or, with no subject to put one in yet, add one in Tidal. */
-function EmptySky({ hasSubjects, tidalUrl, line = false }: { hasSubjects: boolean; tidalUrl: string; line?: boolean }) {
+/** An empty sky, as an invitation to light the first star (New topic adds a first subject too). */
+function EmptySky({ line = false }: { line?: boolean }) {
   return (
     <div className="tn-empty">
       <h2>Nothing in your sky yet</h2>
-      {hasSubjects ? (
-        <>
-          {line && <p>{SKY_INTRO}</p>}
-          <Link className="pill" to="/new">Add your first topic</Link>
-        </>
-      ) : (
-        <>
-          <p>{NO_SUBJECTS}</p>
-          {tidalUrl && <a className="pill" href={tidalUrl}>Open Tidal</a>}
-        </>
-      )}
+      {line && <p>{SKY_INTRO}</p>}
+      <Link className="pill" to="/new">Add your first topic</Link>
     </div>
   )
 }

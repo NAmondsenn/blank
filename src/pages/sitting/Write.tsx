@@ -5,14 +5,12 @@ import { api, errorText } from '../../lib/api'
 import { clock } from '../../lib/format'
 import { hintsFor } from '../../lib/points'
 import { wordCount } from '../../lib/sitting'
-import { StarMark } from '../../components/stars/Star'
 import { useCountdown } from './Controls'
 import type { Sitting } from './useSitting'
 
-// Step 3, write: a quiet sky with the star dimmed at the top and one large borderless page, saved as the user types; or on
-// paper, the time on paper counting up, or a countdown the user can set (only on screen: the clock keeps going), and a photo
-// of the page if the user likes. A round with hints shows its headings as faint labels above; a round on the missed points
-// shows where they were from.
+// Step 3, write: a quiet sky and one large page, saved as the user types; or on paper, the time on paper counting up, or a
+// countdown the user can set (only on screen: the clock keeps going), and a photo of the page if the user likes. A round
+// with hints shows its headings as faint labels above; a round on the missed points shows where they were from.
 
 /** The write step and its dock, which both make room for the on-screen keyboard while it is up. */
 export function Writing({ s }: { s: Sitting }) {
@@ -34,17 +32,12 @@ function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
   // Room below the page for the keyboard, so the last line can always be scrolled clear of it and the dock.
   return (
     <main className="sit-main sit-write" style={{ '--kb': `${keyboard}px` } as CSSProperties}>
-      {mode === 'typed'
-        ? (
-          <header className="sit-write-head">
-            <SkyStar s={s} />
-            <div>
-              <h2 className="sit-step">Write it down</h2>
-              <p className="sit-lead">Everything you remember about {data.topic.name}, in any order. You mark it next.</p>
-            </div>
-          </header>
-        )
-        : <SkyStar s={s} />}
+      {mode === 'typed' && (
+        <header className="sit-write-head">
+          <h2 className="sit-step">Write it down</h2>
+          <p className="sit-lead">Everything you remember about {data.topic.name}, in any order. You mark it next.</p>
+        </header>
+      )}
       {(hints.length > 0 || kind === 'missed') && (
         <div className="sit-hints">
           <p className="sit-hints-say">{kind === 'missed' ? (hints.length ? `${missed}, from` : missed) : 'Hints'}</p>
@@ -53,18 +46,6 @@ function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
       )}
       {mode === 'typed' ? <Sheet s={s} /> : <Paper s={s} />}
     </main>
-  )
-}
-
-/** The topic's star, dimmed, waiting at the top of the page. */
-function SkyStar({ s }: { s: Sitting }) {
-  const { star, topic } = s.data
-  return (
-    <div className="sit-skystar" aria-hidden="true">
-      <svg viewBox="-90 -90 180 180" focusable="false">
-        <StarMark stage={star.stage} x={0} y={0} life={star.life} fade={star.fade} seed={topic.id} />
-      </svg>
-    </div>
   )
 }
 
