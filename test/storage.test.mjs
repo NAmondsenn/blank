@@ -274,6 +274,37 @@ test('the hourly sweep removes the files no row names once they are a day old, a
   assert.equal(storage.removeUnnamed(NOW), 0, 'a second sweep finds nothing more')
 })
 
+test('a folder of thousands is swept in one pass over the rows, not one for each file', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blank-sweep-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const filesDir = path.join(dir, 'files')
+  fs.mkdirSync(filesDir)
+  const db = openDb(dir)
+  const storage = openStorage({ filesDir, adminId: ADMIN_ID, db, minFree: 0 })
+  const me = Number(db.run(`insert into accounts (tidal_id, username, display_name, status, created) values ('1b2c3d4e-0000-4000-8000-000000000001', 'm', 'M', 'approved', 1)`).lastInsertRowid)
+  const subject = Number(db.run(`insert into subjects (account_id, code, name, colour) values (?, 'S', 'S', '#7c9cff')`, me).lastInsertRowid)
+  const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
+  const write = name => { fs.writeFileSync(path.join(filesDir, name), 'x'); fs.utimesSync(path.join(filesDir, name), old, old); return name }
+  db.tx(() => {
+    for (let i = 0; i < 100; i++) {
+      const topic = Number(db.run(`insert into topics (account_id, subject_id, source_kind, name, selection, points, created, updated) values (?, ?, 'keyfacts', 'T', 'null', ?, 1, 1)`,
+        me, subject, JSON.stringify([{ id: 'a', text: 'x'.repeat(5000), heading: '', kind: 'text' }])).lastInsertRowid)
+      const sitting = Number(db.run('insert into sittings (account_id, topic_id, started) values (?, ?, 1)', me, topic).lastInsertRowid)
+      for (let n = 1; n <= 20; n++) {
+        db.run(`insert into rounds (sitting_id, n, kind, mode, photo, results, got, total, created) values (?, ?, 'full', 'paper', ?, '{}', 0, 1, 1)`, sitting, n, write(newFileName(me, '.jpg')))
+      }
+    }
+  })
+  const unnamed = write(newFileName(me, '.jpg'))
+  const from = performance.now()
+  assert.equal(storage.removeUnnamed(Date.now()), 1)
+  const took = performance.now() - from
+  assert.ok(!fs.existsSync(path.join(filesDir, unnamed)))
+  assert.equal(fs.readdirSync(filesDir).length, 2000)
+  assert.ok(took < 1500, `${took.toFixed(0)} ms`)
+  db.raw.close()
+})
+
 test('the upload route keeps to the limits: refused with the reason, and nothing left behind', async t => {
   const tidal = await startFakeTidal()
   t.after(() => tidal.close())

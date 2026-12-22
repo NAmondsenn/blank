@@ -60,7 +60,6 @@ export type HomeData = SkyData & {
     biggest: { name: string; from: Stage; to: Stage } | null
   }
   novaUnseen: number[]
-  suggestions: Suggestion[]
   /** The sitting to carry on: the open one someone was at last, within 12 hours. */
   open: { topicId: number; name: string } | null
   /** Cards a Tidal account kept in Blank before cards went through Tidal, not yet sent to GetFlashed; 0 for a sample. */
@@ -217,8 +216,6 @@ export type NotesListItem = {
 export type NotesNote = { id: string; title: string; updatedAt: number | string | null; blocks: Block[]; subjectId: number | null }
 
 export type KeyFact = { key: string; text: string; image: string | null; note: string; heading: string }
-
-export type Suggestion = { kind: 'exam' | 'weak' | 'stale' | 'new'; topicId: number; subjectId: number; title: string; detail?: string }
 
 export type RoundKind = 'full' | 'missed' | 'hints'
 export type Mode = 'typed' | 'paper'

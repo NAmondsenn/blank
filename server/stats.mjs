@@ -1,6 +1,5 @@
-// Scores, suggestions and the home page's figures. Only full rounds without hints feed a topic's scores; the first full
-// round of a sitting is the "cold" score, the honest measure of what was remembered, and is what latest, the chart and
-// the suggestions use.
+// Scores and the home page's figures. Only full rounds without hints feed a topic's scores; the first full round of a
+// sitting is the "cold" score, the honest measure of what was remembered, and is what latest and the chart use.
 import { LIVING, STAGES, sittingEffect, sittingScore } from './stars.mjs'
 
 const DAY = 86_400_000
@@ -52,61 +51,6 @@ export function mostMissed(points, rounds, limit = 5) {
     .slice(0, limit)
 }
 
-const WEAK = 0.6
-const STALE_DAYS = 14
-const EXAM_SOON_DAYS = 35
-
-function plural(n, w) { return `${n} ${w}${n === 1 ? '' : 's'}` }
-
-function ago(days) {
-  if (days >= 14) return `${Math.floor(days / 7)} weeks`
-  if (days >= 7) return 'a week'
-  return plural(days, 'day')
-}
-
-// A few gentle pointers, most useful first. Each points at one topic so a tap starts it. An exam's days are counted by
-// the local day, as nextExam counts them (an exam date is the local day it falls on).
-export function suggestions(subjects, topics, now = Date.now()) {
-  const out = []
-  const midnight = dayStart(now)
-  const dayOf = date => {
-    const [y, m, d] = date.split('-').map(Number)
-    return new Date(y, m - 1, d).getTime()
-  }
-  const bySubject = new Map(subjects.map(s => [s.id, s]))
-  const weakestIn = subjectId => topics
-    .filter(t => t.subjectId === subjectId)
-    .sort((a, b) => (a.stats.latest ?? -1) - (b.stats.latest ?? -1))[0]
-
-  for (const s of subjects) {
-    if (!s.examDate) continue
-    const days = Math.round((dayOf(s.examDate) - midnight) / DAY)
-    if (days < 0 || days > EXAM_SOON_DAYS) continue
-    const t = weakestIn(s.id)
-    if (!t) continue
-    out.push({ kind: 'exam', topicId: t.id, subjectId: s.id, weight: 100 - days,
-      title: days === 0 ? `${s.code} exam today` : `${s.code} exam in ${plural(days, 'day')}`,
-      detail: `Start with ${t.name}` })
-  }
-  for (const t of topics) {
-    if (t.stats.latest != null && t.stats.latest < WEAK) {
-      out.push({ kind: 'weak', topicId: t.id, subjectId: t.subjectId, weight: 60 + (WEAK - t.stats.latest) * 50,
-        title: `${t.name} ${Math.round(t.stats.latest * 100)}% last time`, detail: bySubject.get(t.subjectId)?.code })
-    } else if (t.stats.daysSince != null && t.stats.daysSince >= STALE_DAYS) {
-      out.push({ kind: 'stale', topicId: t.id, subjectId: t.subjectId, weight: 40 + Math.min(t.stats.daysSince, 40) / 2,
-        title: `${t.name} not tested for ${ago(t.stats.daysSince)}`, detail: bySubject.get(t.subjectId)?.code })
-    } else if (t.stats.lastTested == null) {
-      out.push({ kind: 'new', topicId: t.id, subjectId: t.subjectId, weight: 30,
-        title: `${t.name} never tested`, detail: bySubject.get(t.subjectId)?.code })
-    }
-  }
-  const used = new Set()
-  return out
-    .sort((a, b) => b.weight - a.weight)
-    .filter(s => (used.has(s.topicId) ? false : used.add(s.topicId)))
-    .slice(0, 4)
-}
-
 // ---------- the home page's figures ----------
 // Days and weeks are local time: the server runs on Europe/London, and "this week" starts on Monday at 00:00.
 
@@ -130,11 +74,23 @@ export function localDate(at) {
 
 export const todayLabel = now => new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 
-// The soonest exam (coursework aside) from today on, with how many days away it is (0 today, 1 tomorrow).
+/** How long an exam is taken to last when Tidal has no length for it, in minutes. */
+const EXAM_MIN = 180
+
+/** When an exam is over: after its length; one at midnight (no time of day given) at the end of its day. */
+function overAt(exam) {
+  if (exam.at !== dayStart(exam.at)) return exam.at + (exam.durationMin ?? EXAM_MIN) * 60_000
+  const day = new Date(exam.at)
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime()
+}
+
+/** The exams (coursework aside) not over yet, soonest first. */
+export const examsAhead = (exams, now) => exams.filter(e => e.kind === 'exam' && overAt(e) > now).sort((a, b) => a.at - b.at)
+
+// The soonest exam not over yet, with how many days away it is (0 today, 1 tomorrow).
 export function nextExam(exams, now) {
-  const today = dayStart(now)
-  const next = exams.filter(e => e.kind === 'exam' && e.at >= today).sort((a, b) => a.at - b.at)[0]
-  return next ? { ...next, days: Math.round((dayStart(next.at) - today) / DAY) } : null
+  const next = examsAhead(exams, now)[0]
+  return next ? { ...next, days: Math.max(0, Math.round((dayStart(next.at) - dayStart(now)) / DAY)) } : null
 }
 
 // How the sky stands. Shining and cooling stars are bright, red giants and dying stars in trouble, supernovas and
@@ -152,10 +108,10 @@ export function brightFigures(stars) {
 // This week's revising: time, sittings and subjects, the longest sitting, whether Tidal counted that time, and the stars
 // healed. A sitting belongs to the week it ended in (one still open, to the week of its last round), and counts once it
 // has a round or some time. inTidal: whether Tidal counted 'all', 'some' or 'none' of the time of the week's finished
-// sittings. One still open has Tidal's live word, not how it will finish, and one finished with no time adds nothing to
-// count, so neither has a say.
+// sittings, or null with none to say it of. One still open has Tidal's live word, not how it will finish, and one finished
+// with no time adds nothing to count, so neither has a say.
 // topics: [{ id, name, subjectId, sittings: [{ ended, seconds, tidal, rounds: [], score }] }], ended as stored (null while
-// open), score as stars.mjs reads a sitting.
+// open, its seconds then the page's clock so far), score as stars.mjs reads a sitting.
 export function weekFigures(topics, now) {
   const from = weekStart(now)
   const done = []
@@ -169,7 +125,7 @@ export function weekFigures(topics, now) {
   const longest = done.reduce((a, x) => (x.s.seconds > 0 && (!a || x.s.seconds >= a.s.seconds) ? x : a), null)
   const timed = done.filter(x => x.s.ended != null && x.s.seconds > 0)
   const counted = timed.filter(x => x.s.tidal === 'counted').length
-  const inTidal = counted && counted === timed.length ? 'all' : counted ? 'some' : 'none'
+  const inTidal = !timed.length ? null : counted === timed.length ? 'all' : counted ? 'some' : 'none'
 
   const heals = []
   for (const { t, s, end } of done) {

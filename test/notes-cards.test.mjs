@@ -396,7 +396,9 @@ test('a note may hold pictures: PNG, JPEG, GIF or WebP written into it, up to 40
 
 test("a sample's pictures count against its room with its files and rows", async () => {
   const sampleSubject = (await call('GET', '/home', undefined, sample)).json.subjects[0].id
-  const r = await call('POST', '/sources', { subjectId: sampleSubject, kind: 'note', title: 'Big', content: { blocks: [{ type: 'image', src: bigPng(2_500_000) }] } }, sample)
+  const note = fill => call('POST', '/sources', { subjectId: sampleSubject, kind: 'note', title: 'Big', content: { blocks: [{ type: 'image', src: bigPng(700_000, fill) }] } }, sample)
+  for (const fill of [1, 2]) assert.equal((await note(fill)).status, 201)
+  const r = await note(3)
   assert.deepEqual([r.status, r.json], [507, { error: "There isn't room for this in the sample's 2 MB. Remove a topic or a PDF to make room." }])
 })
 

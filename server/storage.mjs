@@ -27,6 +27,8 @@ const sampleFull = limit => `There isn't room for this in the sample's ${describ
 // A note's picture is kept the same way (accounts.mjs pictureFileName).
 const UPLOAD = /^(\d+)-[a-f0-9]{24}\.(pdf|jpg|png|gif|webp)$/
 const ARRIVING = /^\d+-[a-f0-9]{24}\.(pdf|jpg|png|gif|webp)\.part$/
+// The uploads named anywhere in a row's text.
+const NAMED = /\d+-[a-f0-9]{24}\.(?:pdf|jpg|png|gif|webp)/g
 
 /** A size for a message to a person: 1073741824 is "1 GB", 25 MiB "25 MB", and anything under 1 KB is in bytes. */
 export function describeSize(bytes) {
@@ -106,6 +108,18 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
       db.get('select 1 from topics where account_id = ? and (instr(points, ?) > 0 or instr(selection, ?) > 0) limit 1', accountId, name, name))
   }
 
+  /** Every upload a row names, gathered in one read of the rows, so a folder of thousands is swept in one pass. A row only
+   * ever names its own account's files (each is checked as it is written), so the names alone will do. */
+  function allInUse() {
+    const names = new Set()
+    for (const { photo } of db.raw.prepare('select photo from rounds where photo is not null').iterate()) names.add(photo)
+    for (const { text } of db.raw.prepare(`select content as text from sources
+      union all select points from topics union all select selection from topics`).iterate()) {
+      for (const [name] of text.matchAll(NAMED)) names.add(name)
+    }
+    return names
+  }
+
   return {
     /**
      * Makes room for an upload of `size` bytes by `account` (its row): { release() } to call once the upload is over,
@@ -173,19 +187,23 @@ export function openStorage({ filesDir, adminId, db, userLimit = GB, sampleLimit
         if (err.code === 'ENOENT') return 0
         throw err
       }
-      let removed = 0
-      for (const name of names) {
-        const upload = UPLOAD.exec(name)
-        if (!upload && !ARRIVING.test(name)) continue
-        const file = path.join(filesDir, name)
-        try {
-          if (statSync(file).mtimeMs > at - DAY) continue
-          if (upload && inUse(Number(upload[1]), name)) continue
-          unlinkSync(file)
-          removed += 1
-        } catch (err) {
-          if (err.code !== 'ENOENT') console.error(`A file that nothing uses could not be removed (${err.code ?? err.message}).`)
+      const failed = err => { if (err.code !== 'ENOENT') console.error(`A file that nothing uses could not be removed (${err.code ?? err.message}).`) }
+      const old = names.filter(name => {
+        if (!UPLOAD.test(name) && !ARRIVING.test(name)) return false
+        try { return statSync(path.join(filesDir, name)).mtimeMs <= at - DAY } catch (err) {
+          failed(err)
+          return false
         }
+      })
+      if (!old.length) return 0
+      const kept = allInUse()
+      let removed = 0
+      for (const name of old) {
+        if (kept.has(name)) continue
+        try {
+          unlinkSync(path.join(filesDir, name))
+          removed += 1
+        } catch (err) { failed(err) }
       }
       return removed
     },

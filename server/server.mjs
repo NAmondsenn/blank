@@ -18,7 +18,7 @@ import { repeat } from './repeat.mjs'
 import { openStudySync, openSittingTimer } from './tidal-sync.mjs'
 import { previewData, previewCache } from './preview.mjs'
 import { ROW_BYTES, openStorage } from './storage.mjs'
-import { topicStats, mostMissed, suggestions, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
+import { topicStats, mostMissed, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample, addSampleSubject } from './seed.mjs'
@@ -339,7 +339,7 @@ route('GET', '/api/home', async (req, res, { account }) => {
   if (account.sample) week.inTidal = null
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
-    week, healed, novaUnseen: novaUnseen(topics, at), suggestions: suggestions(subjects, topics, at), open: latestOpenSitting(db, account.id, at),
+    week, healed, novaUnseen: novaUnseen(topics, at), open: latestOpenSitting(db, account.id, at),
     cardsWaiting: waitingCards(account),
   })
 })
@@ -1077,6 +1077,8 @@ route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }
 
 // A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.
 // The sitting and its star are looked up again once the body has arrived: the star may have been deleted meanwhile (a 404).
+// `n` (optional) is the number the page expects it to have: the same round sent again, because the answer to the first was
+// lost on the way, is answered as the first was and not kept twice, even once the sitting has ended.
 // A sitting keeps up to 200 rounds, and a sample up to 5,000 in all (a 507 with a sentence; the admin has no cap).
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
   const held = own('sittings', params.id, account.id)
@@ -1084,14 +1086,6 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   const s = sameSitting(held, account.id)
   const t = db.get('select points from topics where id = ? and account_id = ?', s.topic_id, account.id)
   if (!t) throw new HttpError(404, 'Not found.')
-  if (s.ended != null) throw new HttpError(409, 'This sitting has already ended.')
-  if (!account.admin && db.get('select count(*) as n from rounds where sitting_id = ?', s.id).n >= ROUNDS_MAX) {
-    throw new HttpError(507, `A sitting can have up to ${ROUNDS_MAX} rounds. Finish this one and start another.`)
-  }
-  const cap = capFor(account, Infinity, SAMPLE_ROUNDS)
-  if (cap < Infinity && db.get('select count(*) as n from rounds r join sittings x on x.id = r.sitting_id where x.account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} rounds. Delete a topic to make room.`)
-  }
   const pointIds = new Set(JSON.parse(t.points).map(p => p.id))
   const kind = ['full', 'missed', 'hints'].includes(b.kind) ? b.kind : null
   const mode = ['typed', 'paper'].includes(b.mode) ? b.mode : null
@@ -1113,6 +1107,20 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
   const attempt = String(b.attempt || '').slice(0, 100_000)
   const marks = JSON.stringify(results)
+  if (b.n !== undefined) {
+    if (!isCount(b.n)) throw new HttpError(400, "Expected the round's number.")
+    const kept = db.get('select n, got, total from rounds where sitting_id = ? and n = ? and kind = ? and mode = ? and attempt = ? and results = ?',
+      s.id, b.n, kind, mode, attempt, marks)
+    if (kept) return send(res, 201, kept)
+  }
+  if (s.ended != null) throw new HttpError(409, 'This sitting has already ended.')
+  if (!account.admin && db.get('select count(*) as n from rounds where sitting_id = ?', s.id).n >= ROUNDS_MAX) {
+    throw new HttpError(507, `A sitting can have up to ${ROUNDS_MAX} rounds. Finish this one and start another.`)
+  }
+  const cap = capFor(account, Infinity, SAMPLE_ROUNDS)
+  if (cap < Infinity && db.get('select count(*) as n from rounds r join sittings x on x.id = r.sitting_id where x.account_id = ?', account.id).n >= cap) {
+    throw new HttpError(507, `The sample can keep up to ${fmt(cap)} rounds. Delete a topic to make room.`)
+  }
   roomForRows(account, ROW_BYTES + bytesOf(attempt, marks))
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
   db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -23,7 +23,7 @@ test('left out, the settings mean a local server on 8795 with Tidal off and no p
   assert.equal(config.tidalPublicUrl, '')
   assert.equal(config.appKey, '')
   assert.equal(config.preview, false)
-  assert.deepEqual([config.filesLimitBytes, config.sampleFilesLimitBytes, config.minFreeBytes], [GB, 25 * 1024 ** 2, GB])
+  assert.deepEqual([config.filesLimitBytes, config.sampleFilesLimitBytes, config.minFreeBytes], [GB, 10 * 1024 ** 2, GB])
   // An empty value is the same as one left out.
   const empty = readConfig({ TIDAL_ADMIN_ACCOUNT_ID: ADMIN, BLANK_DATA: '', BLANK_DIST: '', PORT: '', HOST: '', BLANK_PREVIEW: '', ...Object.fromEntries(LIMITS.map(name => [name, ''])) })
   assert.equal(empty.dataDir, path.join(REPO, 'data'))
@@ -31,7 +31,7 @@ test('left out, the settings mean a local server on 8795 with Tidal off and no p
   assert.equal(empty.port, 8795)
   assert.equal(empty.host, '127.0.0.1')
   assert.equal(empty.preview, false)
-  assert.deepEqual([empty.filesLimitBytes, empty.sampleFilesLimitBytes, empty.minFreeBytes], [GB, 25 * 1024 ** 2, GB])
+  assert.deepEqual([empty.filesLimitBytes, empty.sampleFilesLimitBytes, empty.minFreeBytes], [GB, 10 * 1024 ** 2, GB])
 })
 
 test('the limits on files are whole numbers of bytes, 0 included', () => {

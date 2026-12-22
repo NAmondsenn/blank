@@ -114,7 +114,6 @@ test('the sample home: every star at its mockup stage, the next exam, the figure
   assert.equal(home.week.longest.seconds, 2880)
   assert.equal(home.healed.count, 3)
   assert.ok(!home.healed.names.includes('D-Day'))
-  assert.ok(Array.isArray(home.suggestions))
 })
 
 test('the sky lists the subjects with their regions and every star', async () => {
@@ -168,6 +167,29 @@ test('a full sitting with every point got heals D-Day', async () => {
   assert.equal(home.healed.count, 4)
   assert.equal(home.healed.last.name, 'D-Day')
   assert.equal(home.week.inTidal, null, 'nor once a sample has finished a sitting')
+})
+
+test('a round sent again with its number, its first answer lost, is answered as the first and kept once', async () => {
+  const star = starNamed((await call('GET', '/api/sky')).body.stars, 'Black holes')
+  const points = (await call('GET', `/api/topics/${star.id}`)).body.topic.points
+  const sitting = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
+  const results = Object.fromEntries(points.map((p, i) => [p.id, i ? 1 : 0]))
+  const round = (n, extra = {}) => call('POST', `/api/sittings/${sitting}/rounds`, { kind: 'full', mode: 'typed', attempt: 'What I wrote', results, n, ...extra })
+  const kept = () => sqlite.prepare('select n from rounds where sitting_id = ? order by n').all(sitting).map(r => r.n)
+  const first = await round(1)
+  assert.deepEqual([first.status, first.body], [201, { n: 1, got: points.length - 1, total: points.length }])
+  assert.deepEqual((await round(1)).body, first.body)
+  assert.deepEqual(kept(), [1])
+  // Another round under a number taken meanwhile (the sitting open on two devices) is a round of its own.
+  assert.equal((await round(1, { attempt: 'Something else' })).body.n, 2)
+  assert.equal((await round(3)).body.n, 3, 'the same words again, as the next round')
+  assert.deepEqual(kept(), [1, 2, 3])
+  assert.equal((await round('1')).status, 400)
+  // Even once the sitting has ended.
+  assert.equal((await call('POST', `/api/sittings/${sitting}/end`, { seconds: 60 })).status, 200)
+  assert.deepEqual([(await round(3)).status, (await round(4)).status], [201, 409])
+  assert.deepEqual(kept(), [1, 2, 3])
+  sqlite.prepare('delete from sittings where id = ?').run(sitting)
 })
 
 test('finishing a sitting again changes nothing, and a finished sitting takes no more rounds', async () => {
@@ -397,7 +419,6 @@ test('another account can neither read nor change your stars, and its own empty 
   assert.equal(home.healed.last, null)
   assert.equal(home.healed.biggest, null)
   assert.deepEqual(home.novaUnseen, [])
-  assert.deepEqual(home.suggestions, [])
   assert.equal((await asOther('GET', '/api/sky')).body.stars.length, 0)
 })
 

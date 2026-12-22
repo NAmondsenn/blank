@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { topicStats, suggestions, mostMissed, sittingSummary, weekFigures } from '../server/stats.mjs'
+import { topicStats, mostMissed, sittingSummary, weekFigures, nextExam } from '../server/stats.mjs'
 import { sittingScore } from '../server/stars.mjs'
 
 process.env.TZ = 'Europe/London'
@@ -37,27 +37,25 @@ test('a topic never tested has no scores', () => {
   assert.equal(s.lastTested, null)
 })
 
-test('suggestions: a near exam points at the weakest topic, then weak, stale and new topics, one per topic', () => {
-  const today = new Date(Date.UTC(2026, 11, 14))
-  const subjects = [{ id: 1, code: 'CSC2032', examDate: '2027-01-08' }, { id: 2, code: 'CSC2033', examDate: null }]
-  const t = (id, subjectId, latest, daysSince, name) => ({ id, subjectId, name, stats: { latest, daysSince, lastTested: daysSince == null ? null : 1 } })
-  const topics = [t(1, 1, 0.9, 1, 'Big-O'), t(2, 1, 0.45, 3, 'Dijkstra'), t(3, 2, 0.8, 20, 'Scrum'), t(4, 2, null, null, 'Git')]
-  const out = suggestions(subjects, topics, today)
-  assert.equal(out[0].title, 'CSC2032 exam in 25 days')
-  assert.equal(out[0].topicId, 2)
-  assert.deepEqual(out.map(s => s.topicId), [2, 3, 4])
-  assert.equal(out[1].title, 'Scrum not tested for 2 weeks')
-  assert.equal(out[2].title, 'Git never tested')
-})
-
-test("suggestions count an exam's days by the local day, as Tonight does, in summer time too", () => {
-  // Half past midnight on 10 June in London is still 9 June in UTC.
-  const today = new Date(2026, 5, 10, 0, 30)
-  const topics = [{ id: 7, subjectId: 1, name: 'Graphs', stats: { latest: 0.9, daysSince: 1, lastTested: 1 } }]
-  const exam = examDate => suggestions([{ id: 1, code: 'CSC2032', examDate }], topics, today)[0].title
-  assert.equal(exam('2026-06-11'), 'CSC2032 exam in 1 day')
-  assert.equal(exam('2026-06-10'), 'CSC2032 exam today')
-  assert.equal(exam('2026-07-15'), 'CSC2032 exam in 35 days')
+test('the next exam is the soonest not over yet: past its length, or three hours with none, it gives way to the next', () => {
+  process.env.TZ = 'Europe/London'
+  const at = (d, h, m = 0) => new Date(2027, 0, d, h, m).getTime()
+  const exams = [
+    { id: 1, kind: 'exam', subjectId: 1, at: at(13, 9, 30), durationMin: 113 },
+    { id: 2, kind: 'coursework', subjectId: 1, at: at(13, 12), durationMin: null },
+    { id: 3, kind: 'exam', subjectId: 1, at: at(14, 14), durationMin: null },
+    { id: 4, kind: 'exam', subjectId: 2, at: at(16, 0), durationMin: null }, // midnight: no time of day
+  ]
+  const next = now => { const e = nextExam(exams, now); return e && [e.id, e.days] }
+  assert.deepEqual(next(at(12, 20)), [1, 1])
+  assert.deepEqual(next(at(13, 11, 22)), [1, 0], 'while it is on')
+  assert.deepEqual(next(at(13, 11, 23)), [3, 1], 'over')
+  assert.deepEqual(next(at(14, 16, 59)), [3, 0])
+  assert.deepEqual(next(at(14, 17)), [4, 2])
+  assert.deepEqual(next(at(16, 23, 59)), [4, 0], 'one with no time of day lasts its day')
+  assert.equal(next(at(17, 0)), null)
+  // One that runs past midnight is still today's while it is on.
+  assert.deepEqual([nextExam([{ id: 9, kind: 'exam', at: at(20, 23), durationMin: 120 }], at(21, 0, 30)).days], [0])
 })
 
 test('most missed counts partly as half a miss', () => {
@@ -81,12 +79,12 @@ test("the week's time says whether Tidal counted it: all of this week's sittings
   assert.equal(inTidal(sitting('counted', HOUR), sitting('counted', 2 * HOUR)), 'all')
   assert.equal(inTidal(sitting('counted', HOUR), sitting('off', 2 * HOUR)), 'some')
   assert.equal(inTidal(sitting('off', HOUR), sitting(null, 2 * HOUR)), 'none')
-  assert.equal(inTidal(), 'none')
+  assert.equal(inTidal(), null, 'nothing to say it of')
   // Only this week's sittings: one last week that Tidal didn't count changes nothing.
   assert.equal(inTidal(sitting('off', 8 * 24 * HOUR), sitting('counted', HOUR)), 'all')
 })
 
-test("a sitting still open, or finished with no time, says nothing of whether Tidal counted the week (Task 5's M1)", () => {
+test("a sitting still open, or finished with no time, says nothing of whether Tidal counted the week", () => {
   process.env.TZ = 'Europe/London'
   const now = new Date(2026, 11, 16, 12, 0).getTime() // Wednesday 16 December, noon
   const HOUR = 3_600_000
@@ -109,6 +107,7 @@ test("a sitting still open, or finished with no time, says nothing of whether Ti
   assert.equal(week(done('counted', 2 * HOUR), done('off', HOUR, 0)).inTidal, 'all', 'a finish with no time adds nothing to count')
   assert.equal(week(done('off', 2 * HOUR), open('counting', HOUR)).inTidal, 'none')
   assert.equal(week(done('counted', 3 * HOUR), done('off', 2 * HOUR), open('counting', HOUR)).inTidal, 'some')
+  assert.equal(week(open('counting', HOUR)).inTidal, null, "the week's only sitting is still open")
   // The open sitting still counts as one of the week's sittings, as before.
   assert.equal(week(done('counted', 2 * HOUR), open('counting', HOUR)).sittings, 2)
 })

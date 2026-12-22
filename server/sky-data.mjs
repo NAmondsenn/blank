@@ -4,7 +4,7 @@
 // here knows about HTTP.
 import { subjectSlot, placeStar, lowestFreeSlot } from './sky.mjs'
 import { starState, sittingScore } from './stars.mjs'
-import { topicStats, dayStart, localDate } from './stats.mjs'
+import { examsAhead, localDate } from './stats.mjs'
 
 const group = (rows, key) => {
   const m = new Map()
@@ -57,8 +57,7 @@ export function ensureSky(db, accountId) {
 // of the subject's next exam, coursework aside.
 export function subjectsOf(db, accountId, at) {
   ensureSky(db, accountId)
-  const next = new Map(db.all(`select subject_id, min(at) as at from exams where account_id = ? and kind = 'exam' and at >= ?
-    group by subject_id`, accountId, dayStart(at)).map(e => [e.subject_id, e.at]))
+  const next = new Map(examsAhead(examsOf(db, accountId), at).reverse().map(e => [e.subjectId, e.at])) // the soonest set last
   return db.all(`select * from subjects where account_id = ? and not (${STARLESS_GONE}) order by code`, accountId).map(s => ({
     id: s.id, code: s.code, name: s.name, colour: s.colour, examDate: next.has(s.id) ? localDate(next.get(s.id)) : null,
     gone: Boolean(s.gone), sky: { cx: s.sky_cx, cy: s.sky_cy, r: s.sky_r },
@@ -86,12 +85,12 @@ export function topicHistory(db, accountId, topicId) {
 
 // Every topic of the account whose subject is there, with its sittings and the star they make at `at`, in three
 // queries and without the heavy columns (points, attempts, marks, photos). Each topic:
-// { id, subjectId, name, x, y, pointCount, novaSeenAt, sittings: [{ id, started, ended, seconds, tidal, rounds, score }], star, stats }
-// A sitting's ended is as stored, null while it is open. Its tidal is what Tidal said last ('counted' or 'off' once
+// { id, subjectId, name, x, y, pointCount, novaSeenAt, sittings: [{ id, started, ended, seconds, tidal, rounds, score }], star }
+// A sitting's ended is as stored, null while it is open, when its seconds are the page's clock so far. Its tidal is what Tidal said last ('counted' or 'off' once
 // finished; null when it never asked).
 export function accountTopics(db, accountId, at) {
   ensureSky(db, accountId)
-  const sittings = group(db.all('select id, topic_id, started, ended, seconds, tidal from sittings where account_id = ? order by started', accountId), s => s.topic_id)
+  const sittings = group(db.all('select id, topic_id, started, ended, seconds, elapsed, tidal from sittings where account_id = ? order by started', accountId), s => s.topic_id)
   const bySitting = group(db.all(`select r.sitting_id, r.n, r.kind, r.got, r.total, r.created from rounds r join sittings s on s.id = r.sitting_id
     where s.account_id = ? order by r.sitting_id, r.n`, accountId), r => r.sitting_id)
   // A star's number of points is kept with them (point_count), so the sky never parses every star's points to count them.
@@ -102,11 +101,11 @@ export function accountTopics(db, accountId, at) {
     const rows = sittings.get(t.id) || []
     const timeline = rows.map(s => {
       const rounds = bySitting.get(s.id) || []
-      return { id: s.id, started: s.started, ended: s.ended, seconds: s.seconds, tidal: s.tidal, rounds, score: sittingScore(s, rounds) }
+      return { id: s.id, started: s.started, ended: s.ended, seconds: s.ended == null ? s.elapsed : s.seconds, tidal: s.tidal, rounds, score: sittingScore(s, rounds) }
     })
     return {
       id: t.id, subjectId: t.subject_id, name: t.name, x: t.sky_x, y: t.sky_y, pointCount: t.point_count, novaSeenAt: t.nova_seen_at,
-      sittings: timeline, star: starState(timeline.map(s => s.score), at), stats: topicStats(t, rows, bySitting, at),
+      sittings: timeline, star: starState(timeline.map(s => s.score), at),
     }
   })
 }

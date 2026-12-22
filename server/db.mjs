@@ -120,6 +120,7 @@ create index if not exists topics_account on topics(account_id);
 create index if not exists sittings_topic on sittings(topic_id);
 create index if not exists sittings_account on sittings(account_id);
 create index if not exists rounds_sitting on rounds(sitting_id);
+create index if not exists rounds_photo on rounds(photo) where photo is not null;
 create index if not exists exams_account on exams(account_id);
 create index if not exists sessions_account on sessions(account_id);
 `
