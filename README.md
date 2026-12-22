@@ -58,7 +58,7 @@ A sitting is one go at a topic: as many rounds as you like, each read, blanked, 
 
 ### Tonight
 
-- **Your sky tonight.** A window that frames every star there is, so a few fill it and it widens as topics are added. Up to 20 topics each star is named, and above that the ones named beside it: the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight."
+- **Your sky tonight.** A window that frames every star there is, so a few fill it and it widens as topics are added. Beside it are the stars that need you (the dying ones, the supernovas and the red giants): "N stars need you", the first three by name with how long each has left, or "Nothing needs you tonight." Up to 20 topics the window names every star, and above that those three.
 - **One button** for what to do: *Carry on* a sitting left open, or else the star to do next, such as *Heal* and its name. That is the most urgent star, or with none, the latest remnant, then the faintest star still lit, then one not lit yet.
 - **Four figures.** *Next exam*: how far off, its name, when and where, from Tidal, until it is over. *Still bright*: how many stars are bright, how many are in trouble, dying or lost, and which goes first. *Revising this week*: the time, the sittings, and whether Tidal counted them. *Healed this week*: how many, and the last one healed.
 - **The supernova moment.** A star that has gone supernova in the last 14 days, unseen, is shown once, with *Reignite it* and *Not now*.
