@@ -234,9 +234,9 @@ test('a first full sitting lights a new star; hint rounds alone change nothing',
   assert.equal(end.body.healed, false)
 })
 
-test('a template becomes a topic, and rounds are checked and scored', async () => {
+test('a note becomes a topic, and rounds are checked and scored', async () => {
   const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
-  const src = await call('POST', '/api/sources', { subjectId, kind: 'template', title: 'Hashing', content: { prompts: [{ prompt: 'Properties', answer: 'Pre-image resistance.' }] } })
+  const src = await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'Hashing', content: { blocks: [{ type: 'bullet', depth: 0, text: 'Pre-image resistance.' }] } })
   assert.equal(src.status, 201)
   const points = [{ id: 'p0', text: 'Pre-image resistance.', heading: 'Properties' }, { id: 'p1', text: 'Collision resistance.', heading: 'Properties' }]
   const topic = await call('POST', '/api/topics', { subjectId, sourceId: src.body.id, name: 'Hashing', selection: null, points })
@@ -310,7 +310,7 @@ test('a note keeps to its caps, 2,000 lines of up to 4,000 characters and no pic
 
 test("a star's source must be one of its own subject's", async () => {
   const [mine, another] = (await call('GET', '/api/home')).body.subjects
-  const source = await call('POST', '/api/sources', { subjectId: mine.id, kind: 'template', title: 'Elsewhere', content: { prompts: [{ prompt: 'P', answer: 'An answer.' }] } })
+  const source = await call('POST', '/api/sources', { subjectId: mine.id, kind: 'note', title: 'Elsewhere', content: { blocks: [{ type: 'bullet', depth: 0, text: 'An answer.' }] } })
   assert.equal(source.status, 201)
   const star = subjectId => call('POST', '/api/topics', { subjectId, sourceId: source.body.id, name: 'Mixed', selection: null, points: [{ id: 'a', text: 'An answer.' }] })
   const wrong = await star(another.id)
@@ -483,15 +483,15 @@ test('the caps say so in their own words: a topic of 2,001 points, and 201 cards
   assert.deepEqual((await cards(0)).body, { error: 'There are no cards to send.' })
 })
 
-test('a null where a point, a prompt, a block or a card belongs is a 400 with a sentence, not a 500', async () => {
+test('a null where a point, a block or a card belongs is a 400 with a sentence, not a 500', async () => {
   const subjectId = await subjectOf()
   const point = { id: 'a', text: 'A point' }
   const star = await call('POST', '/api/topics', { subjectId, name: 'Nulls', selection: null, points: [point, null] })
   assert.deepEqual([star.status, star.body], [400, { error: 'A point could not be read.' }])
   const made = (await call('POST', '/api/topics', { subjectId, name: 'Nulls', selection: null, points: [point] })).body
   assert.deepEqual((await call('PUT', `/api/topics/${made.id}`, { points: [null] })).body, { error: 'A point could not be read.' })
-  const template = await call('POST', '/api/sources', { subjectId, kind: 'template', title: 'T', content: { prompts: [{ prompt: 'Q', answer: 'A' }, null] } })
-  assert.deepEqual([template.status, template.body], [400, { error: 'That template could not be read.' }])
+  const other = await call('POST', '/api/sources', { subjectId, kind: 'template', title: 'T', content: { prompts: [] } })
+  assert.deepEqual([other.status, other.body], [400, { error: 'That kind of source is unknown.' }])
   const note = await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'N', content: { blocks: [null] } })
   assert.deepEqual([note.status, note.body], [400, { error: 'That note could not be read.' }])
   const cards = await call('POST', '/api/cards', { subjectId, cards: [{ front: 'Front', back: 'Back' }, null] })

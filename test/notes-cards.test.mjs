@@ -464,42 +464,6 @@ test('a subject deleted in Tidal says so when cards are sent to it', async () =>
   assert.deepEqual([r.status, r.json], [404, { error: 'That subject was removed in Tidal.' }])
 })
 
-test('cards a Tidal account kept in Blank before now wait on Tonight, and go to GetFlashed when sent', async t => {
-  t.after(() => { tidal.flashcardsState = null; tidal.flashcardsDownAfter = null })
-  const other = tidal.addAccount().id
-  const kept = tidal.addSubject(other, { name: 'CSC3002 Kept' }).id
-  const gone = tidal.addSubject(other, { name: 'CSC3003 Gone' }).id
-  const session = await signInAs(blank, tidal, other)
-  const subjects = (await call('GET', '/home', undefined, session)).json.subjects
-  const me = db.prepare('select id from accounts where tidal_id = ?').get(other).id
-  const keptId = subjects.find(s => s.code === 'CSC3002').id
-  const goneId = subjects.find(s => s.code === 'CSC3003').id
-  const insert = db.prepare('insert into cards (account_id, subject_id, front, back, created) values (?, ?, ?, ?, 1)')
-  for (let i = 0; i < 60; i++) insert.run(me, keptId, `Kept ${i}`, 'Back')
-  insert.run(me, goneId, 'Gone', 'Back')
-  db.prepare('update subjects set gone = 1 where id = ?').run(goneId)
-  assert.equal((await call('GET', '/home', undefined, session)).json.cardsWaiting, 60)
-  assert.equal((await call('GET', '/home', undefined, sample)).json.cardsWaiting, 0)
-
-  // No deck yet: nothing goes and nothing is lost.
-  const none = await call('POST', '/cards/waiting', {}, session)
-  assert.deepEqual([none.status, none.json], [409, { error: NO_DECK, sent: 0, left: 60 }])
-  tidal.linkDeck(other, kept)
-  // GetFlashed stops after the first call: those that went leave Blank, the rest wait.
-  tidal.flashcardsDownAfter = 1
-  const part = await call('POST', '/cards/waiting', {}, session)
-  assert.deepEqual([part.status, part.json], [502, { error: `50 of the waiting cards reached GetFlashed before it stopped. ${FLASHCARDS_DOWN}`, sent: 50, left: 10 }])
-  tidal.flashcardsDownAfter = null
-  tidal.flashcardsState = null
-  const rest = await call('POST', '/cards/waiting', {}, session)
-  assert.deepEqual([rest.status, rest.json], [200, { sent: 10, left: 0 }])
-  assert.deepEqual(tidal.cards.filter(c => c.accountId === other).map(c => c.front), Array.from({ length: 60 }, (_, i) => `Kept ${i}`))
-  // A removed subject's card stays in Blank, not offered.
-  assert.equal(db.prepare('select count(*) as n from cards where account_id = ?').get(me).n, 1)
-  assert.equal((await call('GET', '/home', undefined, session)).json.cardsWaiting, 0)
-  assert.equal((await call('POST', '/cards/waiting', {}, sample)).status, 409)
-})
-
 test('the sample keeps its cards here and never asks Tidal', async () => {
   const before = tidal.calls('/internal/cards')
   const sampleSubject = (await call('GET', '/home', undefined, sample)).json.subjects[0]

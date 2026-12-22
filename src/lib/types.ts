@@ -62,8 +62,6 @@ export type HomeData = SkyData & {
   novaUnseen: number[]
   /** The sitting to carry on: the open one someone was at last, within 12 hours. */
   open: { topicId: number; name: string } | null
-  /** Cards a Tidal account kept in Blank before cards went through Tidal, not yet sent to GetFlashed; 0 for a sample. */
-  cardsWaiting: number
 }
 
 /** GET /api/me, never cached. A sample account's id is `sample-<number>`. */
@@ -99,7 +97,7 @@ export type Stats = {
   history: { at: number; cold: number; best: number }[]
 }
 
-export type SourceKind = 'note' | 'pdf' | 'template' | 'keyfacts'
+export type SourceKind = 'note' | 'pdf' | 'keyfacts'
 
 export type TopicSummary = {
   id: number
@@ -195,11 +193,10 @@ export type NoteOrigin = { app: 'notes'; id: string; updatedAt: number | string 
 /** origin: 'notes' for a note copied from Notes (refreshed from Notes, never edited in Blank). */
 export type Source =
   | { id: number; subjectId: number; kind: 'note'; title: string; updated: number; origin?: 'notes'; content: { blocks: Block[]; origin?: NoteOrigin } }
-  | { id: number; subjectId: number; kind: 'template'; title: string; updated: number; content: { prompts: { prompt: string; answer: string }[] } }
   | { id: number; subjectId: number; kind: 'pdf'; title: string; updated: number; content: { file: string; slides: Slide[] } }
 
 export type SourceListItem = {
-  id: number; subjectId: number; kind: 'note' | 'pdf' | 'template'; title: string; updated: number; meta: Record<string, number>; origin?: 'notes'
+  id: number; subjectId: number; kind: 'note' | 'pdf'; title: string; updated: number; meta: Record<string, number>; origin?: 'notes'
 }
 
 /** GET /api/notes: a note in Notes, newest first. subjectId: the subject Tidal links its notebook to, or null. */

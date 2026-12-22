@@ -46,7 +46,6 @@ function defaults({ tidal, dataDir, distDir, port }) {
     BLANK_DATA: dataDir,
     BLANK_DIST: distDir,
     BLANK_PREVIEW: undefined,
-    BLANK_INSECURE_COOKIE: undefined,
     BLANK_FILES_LIMIT_BYTES: undefined,
     BLANK_SAMPLE_FILES_LIMIT_BYTES: undefined,
     BLANK_MIN_FREE_BYTES: '0',

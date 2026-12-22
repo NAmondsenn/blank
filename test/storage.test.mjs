@@ -395,7 +395,7 @@ test('removing a star removes the photos only it used; a source goes once no sta
   assert.equal((await api(blank, cookie, 'DELETE', `/sources/${copy}`)).status, 200)
   assert.deepEqual(files(), [])
 
-  // A note or a template says what it is.
+  // A note says which topics use it.
   const note = (await api(blank, cookie, 'GET', '/sources')).json.sources.find(s => s.title === 'Lesson 5: Turning points')
   assert.deepEqual((await api(blank, cookie, 'DELETE', `/sources/${note.id}`)).json, { error: 'This note is used by 2 topics: D-Day and Stalingrad. Delete those topics first to remove the note.' })
 })
@@ -417,7 +417,7 @@ const FILLER_SITTING = 'insert into sittings (account_id, topic_id, started, end
 const FILLER_ROUND = `insert into rounds (sitting_id, n, kind, mode, results, got, total, created) values (?, 0, 'hints', 'typed', '{}', 0, 1, 1)`
 const cardsOf = n => Array.from({ length: n }, (_, i) => ({ front: `Front ${i}`, back: `Back ${i}` }))
 
-test("a sample's 101st star is refused with a sentence, as are its 51st PDF, note or template, a sitting's 201st round and its 201st card", async t => {
+test("a sample's 101st star is refused with a sentence, as are its 51st PDF or note, a sitting's 201st round and its 201st card", async t => {
   const blank = await startBlank({ BLANK_PREVIEW: '1' })
   t.after(() => blank.stop())
   const cookie = await sampleSignIn(blank)
@@ -512,7 +512,7 @@ test('only a sample has a cap on sittings and rounds: an account and the admin s
 })
 
 // A Tidal account's cards go to GetFlashed through Tidal (test/notes-cards.test.mjs), so Blank keeps none and has no cap on them.
-test('everyone but the admin keeps to the caps: 1,000 stars and 500 PDFs, notes and templates', async t => {
+test('everyone but the admin keeps to the caps: 1,000 stars and 500 PDFs and notes', async t => {
   const tidal = await startFakeTidal()
   t.after(() => tidal.close())
   tidal.addAccount({ id: ADMIN_ID, username: 'nathaniel' })

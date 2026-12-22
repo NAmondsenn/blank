@@ -21,37 +21,16 @@ const dirs = []
 const freshDir = () => { const d = mkdtempSync(join(tmpdir(), 'blank-data-')); dirs.push(d); return d }
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) })
 
-test('an older database file opens, gains the new columns and the exams table, and keeps its rows', () => {
+test('the database opens again with its rows, for its owner only', () => {
   const dir = freshDir()
-  const old = new DatabaseSync(join(dir, 'blank.db'))
-  old.exec(`
-    create table accounts (id integer primary key, username text not null unique collate nocase, display_name text not null, created integer not null);
-    create table subjects (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-      code text not null, name text not null, colour text not null, exam_date text);
-    create table topics (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-      subject_id integer not null references subjects(id) on delete cascade, source_id integer, source_kind text not null,
-      name text not null, selection text not null, points text not null, created integer not null, updated integer not null);
-    insert into accounts values (1, 'nathaniel', 'Nathaniel', 1);
-    insert into subjects values (1, 1, 'CSC2031', 'Security Programming', '#f472b6', '2027-01-14');
-    insert into topics values (1, 1, 1, null, 'keyfacts', 'Hashing', 'null', '[{"id":"a","text":"x"}]', 1, 1);`)
-  old.close()
-
-  for (let i = 0; i < 2; i++) {
-    const db = openDb(dir)
-    const columns = table => db.all(`pragma table_info(${table})`).map(c => c.name)
-    for (const c of ['slot', 'sky_cx', 'sky_cy', 'sky_r', 'gone', 'tidal_id']) assert.ok(columns('subjects').includes(c), c)
-    for (const c of ['sky_x', 'sky_y', 'nova_seen_at']) assert.ok(columns('topics').includes(c), c)
-    for (const c of ['duration_min', 'tidal_id']) assert.ok(columns('exams').includes(c), c)
-    for (const c of ['item_count', 'notes_id']) assert.ok(columns('sources').includes(c), c)
-    for (const c of ['tidal', 'tidal_started', 'tidal_activity_at', 'left_at']) assert.ok(columns('sittings').includes(c), c)
-    const subject = db.get('select * from subjects where id = 1')
-    assert.equal(subject.code, 'CSC2031')
-    assert.equal(subject.slot, null)
-    assert.equal(subject.gone, 0)
-    assert.equal(subject.tidal_id, null)
-    assert.equal(db.get('select name, sky_x from topics where id = 1').name, 'Hashing')
-    db.raw.close()
-  }
+  const db = openDb(dir)
+  const id = Number(db.run(`insert into accounts (username, display_name, created) values ('a', 'A', 1)`).lastInsertRowid)
+  db.run('delete from accounts where id = ?', id)
+  db.raw.close()
+  const again = openDb(dir)
+  assert.equal(Number(again.run(`insert into accounts (username, display_name, created) values ('b', 'B', 1)`).lastInsertRowid), id + 1, "a number is never given out twice")
+  again.raw.close()
+  assert.equal(statSync(join(dir, 'blank.db')).mode & 0o777, 0o600)
 })
 
 test("an account's subjects and exams are known by Tidal's id once each; other accounts and Blank's own rows don't clash", () => {
@@ -68,76 +47,6 @@ test("an account's subjects and exams are known by Tidal's id once each; other a
     add(a, null)
   }
   db.raw.close()
-})
-
-// The preview's database as the first preview left it: accounts by username, and sessions that hold the raw token.
-const FIRST_PREVIEW = `
-  pragma foreign_keys = on;
-  create table accounts (id integer primary key, username text not null unique collate nocase, display_name text not null, created integer not null);
-  create table login_sessions (token text primary key, account_id integer not null references accounts(id) on delete cascade,
-    created integer not null, last_used integer not null);
-  create table subjects (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-    code text not null, name text not null, colour text not null, exam_date text);
-  create table sources (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-    subject_id integer not null references subjects(id) on delete cascade, kind text not null check (kind in ('note', 'pdf', 'template')),
-    title text not null, content text not null, created integer not null, updated integer not null);
-  create table topics (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-    subject_id integer not null references subjects(id) on delete cascade, source_id integer references sources(id) on delete set null,
-    source_kind text not null, name text not null, selection text not null, points text not null, created integer not null, updated integer not null);
-  create table sittings (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-    topic_id integer not null references topics(id) on delete cascade, started integer not null, ended integer, target integer, seconds integer not null default 0);
-  create table rounds (id integer primary key, sitting_id integer not null references sittings(id) on delete cascade, n integer not null,
-    kind text not null check (kind in ('full', 'missed', 'hints')), mode text not null check (mode in ('typed', 'paper')), attempt text not null default '',
-    photo text, results text not null, got real not null, total integer not null, created integer not null);
-  create table cards (id integer primary key, account_id integer not null references accounts(id) on delete cascade, subject_id integer not null,
-    front text not null, back text not null, created integer not null);
-  insert into accounts values (1, 'nathaniel', 'Nathaniel', 1797254609678), (2, 'guest', 'Guest', 1797254609679);
-  insert into login_sessions values ('${'t'.repeat(43)}', 1, 1, 1), ('${'u'.repeat(43)}', 2, 1, 1);
-  insert into subjects values (1, 1, 'CSC2031', 'Security Programming', '#f472b6', '2027-01-14'), (2, 2, 'CSC2032', 'Algorithms', '#45e6cf', null);
-  insert into topics values (1, 1, 1, null, 'keyfacts', 'Hashing', 'null', '[{"id":"a","text":"x"}]', 1, 1),
-    (2, 2, 2, null, 'keyfacts', 'Sorting', 'null', '[{"id":"a","text":"y"}]', 1, 1);
-  insert into sittings values (1, 1, 1, 10, 20, null, 10), (2, 2, 2, 10, 20, null, 10);
-  insert into rounds values (1, 1, 1, 'full', 'typed', '', null, '{"a":1}', 1, 1, 15), (2, 2, 1, 'full', 'typed', '', null, '{"a":0}', 0, 1, 15);`
-
-test("the first preview's database opens: its accounts stay, with no Tidal id, and its raw-token sessions go", () => {
-  const dir = freshDir()
-  const old = new DatabaseSync(join(dir, 'blank.db'))
-  old.exec(FIRST_PREVIEW)
-  old.close()
-
-  for (let i = 0; i < 2; i++) {
-    const db = openDb(dir)
-    const tables = db.all(`select name from sqlite_master where type = 'table'`).map(t => t.name)
-    assert.ok(!tables.includes('login_sessions'), 'the raw tokens are gone')
-    assert.ok(!tables.some(name => name.startsWith('accounts_')), 'nothing is left over from the rebuild')
-    assert.equal(db.get('select count(*) as n from sessions').n, 0)
-    const columns = db.all('pragma table_info(accounts)').map(c => c.name)
-    for (const c of ['tidal_id', 'sample', 'username', 'display_name', 'status', 'role', 'grant', 'checked_at', 'ended_reason', 'ended_at', 'deleted_at', 'created']) {
-      assert.ok(columns.includes(c), c)
-    }
-    const accounts = db.all('select id, tidal_id, sample, username, display_name, "grant", created from accounts order by id')
-    assert.deepEqual(accounts.map(a => [a.id, a.tidal_id, a.sample, a.username, a.display_name, a.grant, a.created]), [
-      [1, null, 0, 'nathaniel', 'Nathaniel', null, 1797254609678],
-      [2, null, 0, 'guest', 'Guest', null, 1797254609679],
-    ])
-    assert.equal(db.get('select count(*) as n from rounds').n, 2)
-    assert.deepEqual(db.all('pragma foreign_key_check'), [])
-    assert.equal(db.get('pragma integrity_check').integrity_check, 'ok')
-    db.raw.close()
-  }
-
-  const db = openDb(dir)
-  // The other tables point at the rebuilt accounts: an account's rows go with it, and a row for no account is refused.
-  assert.throws(() => db.run(`insert into subjects (account_id, code, name, colour) values (99, 'X', 'X', '#ffffff')`), /FOREIGN KEY/)
-  db.run('delete from accounts where id = 2')
-  assert.deepEqual(['subjects', 'topics', 'sittings'].map(table => db.get(`select count(*) as n from ${table} where account_id = 2`).n), [0, 0, 0])
-  assert.equal(db.get('select count(*) as n from rounds').n, 1)
-  assert.equal(db.get('select count(*) as n from topics where account_id = 1').n, 1)
-  // Usernames are Tidal's now, so two accounts may share one; and a new account never takes the number of one that has gone.
-  const id = Number(db.run(`insert into accounts (username, display_name, created) values ('nathaniel', 'Someone else', 3)`).lastInsertRowid)
-  assert.equal(id, 3)
-  db.raw.close()
-  assert.equal(statSync(join(dir, 'blank.db')).mode & 0o777, 0o600)
 })
 
 test("a topic's history is read for its own account only", () => {
@@ -166,56 +75,26 @@ test("a topic's history reads only what the pages use: never a round's attempt o
   db.raw.close()
 })
 
-test('topics and sources keep their counts, filled in once for an older file however often it opens, and the sky reads the kept count', () => {
-  const dir = freshDir()
-  const old = new DatabaseSync(join(dir, 'blank.db'))
-  old.exec(`
-    create table accounts (id integer primary key, username text not null unique collate nocase, display_name text not null, created integer not null);
-    create table subjects (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-      code text not null, name text not null, colour text not null, exam_date text);
-    create table sources (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-      subject_id integer not null references subjects(id) on delete cascade, kind text not null check (kind in ('note', 'pdf', 'template')),
-      title text not null, content text not null, created integer not null, updated integer not null);
-    create table topics (id integer primary key, account_id integer not null references accounts(id) on delete cascade,
-      subject_id integer not null references subjects(id) on delete cascade, source_id integer, source_kind text not null,
-      name text not null, selection text not null, points text not null, created integer not null, updated integer not null);
-    insert into accounts values (1, 'nathaniel', 'Nathaniel', 1);
-    insert into subjects values (1, 1, 'CSC2031', 'Security Programming', '#f472b6', null);
-    insert into sources values (1, 1, 1, 'pdf', 'Slides', '{"file":"1-aaaaaaaaaaaaaaaaaaaaaaaa.pdf","slides":[{},{}]}', 1, 1);
-    insert into sources values (2, 1, 1, 'template', 'Template', '{"prompts":[{},{},{}]}', 1, 1);
-    insert into sources values (3, 1, 1, 'note', 'Notes', '{"blocks":[{},{},{},{}]}', 1, 1);
-    insert into sources values (4, 1, 1, 'note', 'Broken', 'not JSON', 1, 1);
-    insert into topics values (1, 1, 1, null, 'keyfacts', 'Hashing', 'null', '[{"id":"a"},{"id":"b"},{"id":"c"}]', 1, 1);
-    insert into topics values (2, 1, 1, null, 'keyfacts', 'Broken', 'null', 'not JSON', 1, 1);`)
-  old.close()
-
-  for (let i = 0; i < 2; i++) {
-    const db = openDb(dir)
-    assert.deepEqual(db.all('select id, point_count from topics order by id').map(r => [r.id, r.point_count]), [[1, 3], [2, 0]])
-    assert.deepEqual(db.all('select id, item_count from sources order by id').map(r => [r.id, r.item_count]), [[1, 2], [2, 3], [3, 4], [4, 0]])
-    db.raw.close()
-  }
-  const db = openDb(dir)
-  db.run('delete from topics where id = 2')
-  db.run('update topics set point_count = 99 where id = 1')
-  assert.equal(accountTopics(db, 1, Date.now()).find(t => t.id === 1).pointCount, 99, 'the kept count, not the points parsed')
-
+test('topics and sources keep their counts with them, and the sky reads the kept count', () => {
+  const db = openDb(freshDir())
   const owner = Number(db.run(`insert into accounts (username, display_name, created) values ('s', 'S', 1)`).lastInsertRowid)
   seedSample(db, owner, Date.now())
   assert.equal(db.get('select count(*) as n from topics where account_id = ? and point_count = json_array_length(points)', owner).n,
-    db.get('select count(*) as n from topics where account_id = ?', owner).n, "the sample's stars keep their counts")
-  assert.equal(db.get(`select count(*) as n from sources where account_id = ? and item_count = coalesce(json_array_length(content, '$.blocks'), json_array_length(content, '$.prompts'))`, owner).n,
-    db.get('select count(*) as n from sources where account_id = ?', owner).n, "the sample's notes and templates keep their counts")
+    db.get('select count(*) as n from topics where account_id = ?', owner).n, "the sample's stars")
+  assert.equal(db.get(`select count(*) as n from sources where account_id = ? and item_count = json_array_length(content, '$.blocks')`, owner).n,
+    db.get('select count(*) as n from sources where account_id = ?', owner).n, "the sample's notes")
+  const star = db.get('select id from topics where account_id = ? limit 1', owner).id
+  db.run('update topics set point_count = 99 where id = ?', star)
+  assert.equal(accountTopics(db, owner, Date.now()).find(t => t.id === star).pointCount, 99, 'the kept count, not the points parsed')
   db.raw.close()
 })
 
-test('stops owed on the sitting rows of an older file become stops owed on their subjects, once, however often it opens', () => {
+test("a stop of Tidal's timer cut short by a restart becomes a stop owed on its subject, once, however often the file opens", () => {
   const dir = freshDir()
   openDb(dir).raw.close()
-  // The file as it was before owed_stops: finished sittings that still own Tidal's timer, their stops owed.
+  // Finished sittings that still have Tidal's timer: the server went down before their stops were made.
   const old = new DatabaseSync(join(dir, 'blank.db'))
   old.exec(`
-    drop table owed_stops;
     insert into accounts (id, username, display_name, created) values (1, 'nathaniel', 'Nathaniel', 1);
     insert into subjects (id, account_id, code, name, colour, tidal_id) values (1, 1, 'CSC2032', 'Algorithms', '#45e6cf', 'tidal-subject'),
       (2, 1, 'OWN1001', '', '#ffffff', null);

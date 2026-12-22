@@ -242,15 +242,3 @@ export function chipText(stars: readonly { star: StarState }[]): string {
   if (!n) return 'Nothing needs you'
   return n === 1 ? '1 needs you' : `${n} need you`
 }
-
-// ---------- cards kept in Blank ----------
-
-/** Cards made in Blank before cards went through Tidal, still kept here and not yet in GetFlashed: what Tonight says. */
-export const waitingText = (n: number) =>
-  `${many(n, 'card', 'cards')} you made in Blank ${n === 1 ? "hasn't" : "haven't"} reached GetFlashed yet.`
-
-/** What a send of the waiting cards says once it went: how many went, and any still left (a subject with no deck). */
-export function waitingSentText(sent: number, left: number): string {
-  const went = sent ? `${many(sent, 'card', 'cards')} sent to GetFlashed.` : 'No cards were sent.'
-  return left ? `${went} ${many(left, 'card is', 'cards are')} still waiting.` : went
-}

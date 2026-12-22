@@ -188,7 +188,7 @@ function openSubject(id, accountId) {
 }
 
 // What a source's count counts, by kind.
-const COUNTED = { pdf: 'slides', template: 'prompts', note: 'blocks' }
+const COUNTED = { pdf: 'slides', note: 'blocks' }
 const itemsIn = (kind, content) => (Array.isArray(content[COUNTED[kind]]) ? content[COUNTED[kind]].length : 0)
 
 /** A source as the pages read it; `full` with its content. Without, its count is the kept one (item_count), so a list
@@ -340,7 +340,6 @@ route('GET', '/api/home', async (req, res, { account }) => {
   send(res, 200, {
     subjects, stars, today: todayLabel(at), nextExam: nextExam(examsOf(db, account.id), at), bright: brightFigures(stars),
     week, healed, novaUnseen: novaUnseen(topics, at), open: latestOpenSitting(db, account.id, at),
-    cardsWaiting: waitingCards(account),
   })
 })
 
@@ -557,12 +556,7 @@ function dropRetired(accountId, id) {
 // A PDF source names one of the account's own uploads, so its pages can be served to the account that made it.
 function checkSourceContent(kind, content, accountId) {
   if (!content || typeof content !== 'object') throw new HttpError(400, 'The source has no content.')
-  if (kind === 'template') {
-    if (!Array.isArray(content.prompts) || content.prompts.length > 200 || !content.prompts.every(isObject)) {
-      throw new HttpError(400, 'That template could not be read.')
-    }
-    content.prompts = content.prompts.map(p => ({ prompt: String(p.prompt || '').slice(0, 300), answer: String(p.answer || '').slice(0, 4000) }))
-  } else if (kind === 'pdf') {
+  if (kind === 'pdf') {
     if (!isOwnFile(content.file, accountId, '.pdf')) throw new HttpError(400, 'That file could not be found.')
     if (!Array.isArray(content.slides) || content.slides.length > 600) throw new HttpError(400, 'Those slides could not be read.')
   } else if (kind === 'note') {
@@ -612,7 +606,6 @@ route('PUT', '/api/sources/:id', async (req, res, { account, params }) => {
 
 // A source goes once no star is made from it, and its PDF or its pictures with it once nothing of the account names
 // those files. A note in use says which topics use it (the first three by name).
-const SOURCE_WORD = { pdf: 'PDF', note: 'note', template: 'template' }
 route('DELETE', '/api/sources/:id', (req, res, { account, params }) => {
   const s = listedSource(params.id, account.id)
   const stars = db.get('select count(*) as n from topics where source_id = ? and account_id = ?', s.id, account.id).n
@@ -622,7 +615,7 @@ route('DELETE', '/api/sources/:id', (req, res, { account, params }) => {
     const listed = more ? `${names.join(', ')} and ${more} more` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
     throw new HttpError(409, `This note is used by ${stars} ${stars === 1 ? 'topic' : 'topics'}: ${listed}. Delete ${stars === 1 ? 'that topic' : 'those topics'} first to remove the note.`)
   }
-  if (stars) throw new HttpError(409, `This ${SOURCE_WORD[s.kind] ?? 'source'} is used by ${stars} ${stars === 1 ? 'topic' : 'topics'}.`)
+  if (stars) throw new HttpError(409, `This PDF is used by ${stars} ${stars === 1 ? 'topic' : 'topics'}.`)
   db.run('delete from sources where id = ? and account_id = ?', s.id, account.id)
   storage.removeUnused(account.id, filesIn(s.kind, s.content))
   send(res, 200, { ok: true })
@@ -1228,48 +1221,6 @@ async function cardsThroughTidal(account, held, cards) {
   return sent
 }
 
-// Cards a Tidal account sent before they went to GetFlashed were kept in Blank (until 18 December). They wait here until
-// sent (Tonight offers it): each subject's go through Tidal as new cards do, and each that went leaves Blank. Those of a
-// subject removed in Tidal stay. One send at a time for an account, so none is sent twice.
-const sendingWaiting = new Set()
-route('POST', '/api/cards/waiting', async (req, res, { account }) => {
-  if (account.sample) throw new HttpError(409, 'The sample keeps its cards in Blank.')
-  if (sendingWaiting.has(account.id)) throw new HttpError(409, 'Those cards are being sent already.')
-  sendingWaiting.add(account.id)
-  let sent = 0
-  try {
-    const rows = db.all('select c.id, c.subject_id, c.front, c.back from cards c join subjects s on s.id = c.subject_id where c.account_id = ? and s.gone = 0 order by c.id', account.id)
-    const bySubject = Map.groupBy(rows, r => r.subject_id)
-    for (const [subjectId, cards] of bySubject) {
-      const subject = db.get('select * from subjects where id = ? and account_id = ?', subjectId, account.id)
-      let went
-      try {
-        went = await cardsThroughTidal(account, subject, cards.map(c => ({ front: c.front, back: c.back })))
-      } catch (e) {
-        const part = e instanceof HttpError ? e.extra?.sent ?? 0 : 0
-        removeWaiting(account.id, cards.slice(0, part))
-        sent += part
-        if (!(e instanceof HttpError)) throw e
-        throw new HttpError(e.status, sent ? `${sent} of the waiting cards reached GetFlashed before it stopped. ${e.message.replace(/^\d+ of the \d+ cards reached GetFlashed before it stopped\. /, '')}` : e.message,
-          { sent, left: waitingCards(account) })
-      }
-      removeWaiting(account.id, cards.slice(0, went))
-      sent += went
-    }
-  } finally {
-    sendingWaiting.delete(account.id)
-  }
-  send(res, 200, { sent, left: waitingCards(account) })
-})
-
-function removeWaiting(accountId, cards) {
-  db.tx(() => { for (const c of cards) db.run('delete from cards where id = ? and account_id = ?', c.id, accountId) })
-}
-
-/** How many cards wait to go to GetFlashed: a Tidal account's kept in Blank (none for a sample, whose cards stay here). */
-const waitingCards = account => (account.sample ? 0
-  : db.get('select count(*) as n from cards c join subjects s on s.id = c.subject_id where c.account_id = ? and s.gone = 0', account.id).n)
-
 // ---------- static page ----------
 
 const TYPES = {
@@ -1387,7 +1338,6 @@ const server = createServer(async (req, res) => {
   }
 })
 
-if (process.env.BLANK_INSECURE_COOKIE) console.warn('BLANK_INSECURE_COOKIE is no longer used: cookies are Secure whenever the request came over HTTPS.')
 if (!config.tidalUrl || !config.tidalPublicUrl || !config.appKey) {
   console.warn('Tidal is not set up (TIDAL_URL, TIDAL_PUBLIC_URL and TIDAL_APP_KEY), so nobody can sign in.')
 }

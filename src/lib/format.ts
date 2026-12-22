@@ -6,4 +6,4 @@ export function clock(seconds: number) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`
 }
 
-export const SOURCE_LABEL: Record<string, string> = { note: 'Note', pdf: 'Slides', template: 'Template', keyfacts: 'Key facts' }
+export const SOURCE_LABEL: Record<string, string> = { note: 'Note', pdf: 'Slides', keyfacts: 'Key facts' }

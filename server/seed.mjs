@@ -1,7 +1,7 @@
 // The sample sky: a made-up account with three school subjects (World War II, Artificial Intelligence and The Solar System,
-// the same as GetFlashed's sample), their exams, notes and templates, and 28 topics as stars at the Stars mockup's places. Each star's
-// sittings are worked back from the stage it should be in, relative to when it is seeded, so the sky reads the same whenever that is. Live, subjects and exams come from Tidal and notes from Notes;
-// only the sample account gets any of this.
+// the same as GetFlashed's sample), their exams and notes, and 28 topics as stars at the Stars mockup's places. Each star's
+// sittings are worked back from the stage it should be in, relative to when it is seeded, so the sky reads the same
+// whenever that is. Only the sample account gets any of this: everyone else's subjects and exams come from Tidal.
 import { DAY, starState, sittingScore } from './stars.mjs'
 import { sampleSlot } from './sky.mjs'
 import { weekStart } from './stats.mjs'
@@ -292,8 +292,8 @@ const NOTES = {
   ],
 }
 
-// [title, subject, [prompt, answer]...]
-const TEMPLATES = [
+// Notes that are a list of terms, each a heading over its meaning: [title, subject, [term, meaning]...]
+const TERMS = [
   ['Key terms', 'Artificial Intelligence', [
     ['Algorithm', 'A set of step-by-step instructions for solving a problem.'],
     ['Dataset', 'A collection of examples a model learns from or is tested on.'],
@@ -403,10 +403,6 @@ export function notePoints(title, blocks, headings) {
   return points
 }
 
-function templatePoints(prompts) {
-  return prompts.flatMap(([prompt, answer], i) => sentences(answer).map((t, j) => ({ id: `p${i}s${j}`, kind: 'text', heading: prompt, text: t })))
-}
-
 // ---------- histories ----------
 
 // 'f2 m1 f4' as rounds.
@@ -479,18 +475,14 @@ export function seedSample(db, accountId, now) {
 
     const sources = {}
     const written = now - 90 * DAY
-    for (const [code, list] of Object.entries(NOTES)) {
-      for (const [title, blocks] of list) {
-        const id = insert(`insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, 'note', ?, ?, ?, ?, ?)`,
-          accountId, subject[code], title, JSON.stringify({ blocks }), blocks.length, written, written)
-        sources[title] = { id, kind: 'note', points: headings => notePoints(title, blocks, headings) }
-      }
-    }
-    for (const [title, code, prompts] of TEMPLATES) {
-      const content = { prompts: prompts.map(([prompt, answer]) => ({ prompt, answer })) }
-      const id = insert(`insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, 'template', ?, ?, ?, ?, ?)`,
-        accountId, subject[code], title, JSON.stringify(content), content.prompts.length, written, written)
-      sources[title] = { id, kind: 'template', points: () => templatePoints(prompts) }
+    const notes = [
+      ...Object.entries(NOTES).flatMap(([code, list]) => list.map(([title, blocks]) => [title, code, blocks])),
+      ...TERMS.map(([title, code, terms]) => [title, code, terms.flatMap(([term, meaning]) => [h(term), p(meaning)])]),
+    ]
+    for (const [title, code, blocks] of notes) {
+      const id = insert(`insert into sources (account_id, subject_id, kind, title, content, item_count, created, updated) values (?, ?, 'note', ?, ?, ?, ?, ?)`,
+        accountId, subject[code], title, JSON.stringify({ blocks }), blocks.length, written, written)
+      sources[title] = { id, points: headings => notePoints(title, blocks, headings) }
     }
 
     const week = weekTimes(now, 5)
@@ -499,9 +491,9 @@ export function seedSample(db, accountId, now) {
       const points = source.points(headings)
       const sittings = history ? timeHistory(history, points.length, now, week) : []
       const created = sittings.length ? sittings[0].ended - 2 * DAY : now - (3 + (i % 9)) * DAY
-      const selection = source.kind === 'note' ? { note: source.id, headings } : { prompts: null }
+      const selection = { note: source.id, sections: headings }
       const topicId = insert(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, point_count, created, updated, sky_x, sky_y)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, accountId, subject[code], source.id, source.kind, name, JSON.stringify(selection),
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, accountId, subject[code], source.id, 'note', name, JSON.stringify(selection),
       JSON.stringify(points), points.length, created, sittings.length ? sittings[sittings.length - 1].ended : created, x, y)
 
       const scores = []

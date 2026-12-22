@@ -6,7 +6,7 @@ import { SlideImage } from './SlideImage'
 
 type Props = { source: Source | null; keyFacts: KeyFact[] | null; selection: any; points: Point[]; only?: Set<string>; ref?: Ref<HTMLDivElement> }
 
-/** The material as it was written: the note, the slides, the template's answers or the key facts, as a sitting reads it
+/** The material as it was written: the note, the slides or the key facts, as a sitting reads it
  * (styled in pages/sitting.css). `only` keeps to those points (a round on the missed ones); `ref` is its outer box, which
  * the blank measures. It draws again only when what it is given changes (a sitting's clock ticks every second). */
 export const Material = memo(function Material({ source, keyFacts, selection, points, only, ref }: Props) {
@@ -17,18 +17,6 @@ export const Material = memo(function Material({ source, keyFacts, selection, po
     return (
       <div className="mt mt-slides" ref={ref}>
         {slides.map(i => <SlideImage key={i} file={source.content.file} index={i} width={1100} />)}
-      </div>
-    )
-  }
-  if (source?.kind === 'template') {
-    return (
-      <div className="mt mt-doc" ref={ref}>
-        {group(wanted).map(([heading, ps]) => (
-          <section key={heading}>
-            <h3>{heading}</h3>
-            {ps.map(p => <p key={p.id}>{p.text}</p>)}
-          </section>
-        ))}
       </div>
     )
   }

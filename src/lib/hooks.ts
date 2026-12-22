@@ -62,7 +62,7 @@ export function useMedia(query: string): boolean {
 }
 
 /**
- * Asking first, before something that can't be undone (deleting a star, removing a PDF or a template). `ask` opens the
+ * Asking first, before something that can't be undone (deleting a star, removing a PDF or a note). `ask` opens the
  * question and `keep` closes it; `run` does the thing, and if it is refused (the server's sentence, through errorText)
  * the refusal shows in place of the action, whose button goes. Focus goes where a keyboard expects it: onto the quiet
  * answer ("Keep it", or "Close" once refused, through keepRef) as the question opens and again as a refusal appears, and

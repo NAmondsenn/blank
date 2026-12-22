@@ -314,7 +314,7 @@
 }
 .nt-sticky span { font-weight: 600; }
 
-/* ---------- a template ---------- */
+/* ---------- fields ---------- */
 
 .nt-label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--dim); }
 .nt-field {

@@ -1992,7 +1992,7 @@ test('a subject deleted in Tidal keeps its stars, sits without the timer, and ta
   const topic = await api(blank, again, 'POST', '/topics', { subjectId, name: 'Prim', selection: null, points: [{ id: 'a', text: 'Grow a tree' }] })
   assert.equal(topic.status, 409)
   assert.deepEqual(topic.json, { error: 'That subject was removed in Tidal.' })
-  const source = await api(blank, again, 'POST', '/sources', { subjectId, kind: 'template', title: 'Prim', content: { prompts: [{ prompt: 'Prim', answer: 'Grow a tree.' }] } })
+  const source = await api(blank, again, 'POST', '/sources', { subjectId, kind: 'note', title: 'Prim', content: { blocks: [{ type: 'bullet', depth: 0, text: 'Grow a tree.' }] } })
   assert.equal(source.status, 409)
   assert.deepEqual(source.json, { error: 'That subject was removed in Tidal.' })
   const start = await startSitting(again, topicId)

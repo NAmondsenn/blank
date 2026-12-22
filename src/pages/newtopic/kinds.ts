@@ -1,7 +1,6 @@
 // The new topic's kinds of source, and what each step hands the next: a draft of the topic (its name, source, selection
-// and points, and what the step's summary says). Moved from NewTopic.tsx. The user's notes come first: one the user writes here or
-// one the user wrote (templates went, since writing a note does their job in plainer words), then a note
-// from Notes, which only a Tidal account has.
+// and points, and what the step's summary says). The user's notes come first, one the user writes here or one the user
+// wrote, then a note from Notes, which only a Tidal account has.
 import { KeyRound, NotebookPen, NotebookText, Presentation } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Point, Source } from '../../lib/types'
