@@ -102,16 +102,16 @@ const dayText = (at: number) => new Date(at).toLocaleDateString('en-GB', { weekd
 
 const score = (r: { got: number; total: number }) => `${marksText(r.got)} of ${r.total}`
 
-/** A sitting as its row says it: its day, its first full round and its best ("3 of 4", null for a sitting of hint rounds
- * only, which has no score), how many rounds and how long. */
-export function sittingWords(s: Sitting): { date: string; cold: string | null; best: string | null; rounds: string; time: string } {
+/** A sitting as its row says it: its day, its first full round when it was from memory and its best ("3 of 4", null for a
+ * sitting of hint rounds only, which has no score), how many rounds and how long. */
+export function sittingWords(s: Sitting): { date: string; memory: string | null; best: string | null; rounds: string; time: string } {
   const full = s.rounds.filter(r => r.kind === 'full' && r.total > 0)
   let top = full[0]
   for (const r of full) if (r.got / r.total > top.got / top.total) top = r
   const counted = s.cold != null && full.length > 0
   return {
     date: dayText(s.started),
-    cold: counted ? score(full[0]) : null,
+    memory: counted && s.memory ? score(full[0]) : null,
     best: counted ? score(top) : null,
     rounds: String(s.rounds.length),
     time: durationText(s.seconds),

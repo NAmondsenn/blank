@@ -370,7 +370,11 @@ export const blankKeys = (keys: readonly string[]) => keys.filter(k => k.startsW
 
 /** The round under way, as the page keeps it in the browser so a reload carries on where it was (and never shows the
  * material again in the middle of a blank), with the name of the photo of the user's page if the user sent one. */
-export type RoundInProgress = { kind: RoundKind; ids: string[]; mode: Mode; phase: 'read' | 'write' | 'mark'; marks: Record<string, Mark>; photo: string | null }
+export type RoundInProgress = {
+  kind: RoundKind; ids: string[]; mode: Mode; phase: 'read' | 'write' | 'mark'; marks: Record<string, Mark>; photo: string | null
+  /** The material was read just before it. */
+  looked: boolean
+}
 
 const KINDS = new Set(['full', 'hints', 'missed'])
 const PHASES = new Set(['read', 'write', 'mark'])
@@ -393,7 +397,7 @@ export function roundInProgress(raw: string | null, n: number, pointIds: Readonl
     }
   }
   const photo = typeof o.photo === 'string' && PHOTO.test(o.photo) ? o.photo : null
-  return { kind: o.kind as RoundKind, ids, mode: o.mode, phase: o.phase as RoundInProgress['phase'], marks, photo }
+  return { kind: o.kind as RoundKind, ids, mode: o.mode, phase: o.phase as RoundInProgress['phase'], marks, photo, looked: o.looked === true }
 }
 
 /** The round under way as it is kept: with its number, its topic and when it was last touched, so that one whose sitting has
@@ -431,6 +435,8 @@ export function leftRound(account: string, topicId: number, openId: number | nul
     const attempt = read(draftKey(account, id, n)) ?? ''
     if (!round || round.phase === 'read') continue
     if (now - at > PHOTO_FOR_MS) round.photo = null
+    // A later round isn't from memory in its new sitting either: marking the one before it showed the points.
+    if (n > 1) round.looked = true
     if (!attempt.trim() && !round.photo && !Object.values(round.marks).some(m => m > 0)) continue
     if (!newest || at > newest.at) newest = { round, attempt, at }
   }

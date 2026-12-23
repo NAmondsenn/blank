@@ -11,6 +11,7 @@ The first stable version of Blank: a self-hosted active recall site for revising
 #### Sittings
 
 - Sittings of rounds that show the material, blank it out, take everything remembered, typed or on paper with an optional photo of the page, and mark each point as got or missed, with a whole slide or picture also half lit.
+- A topic tested before starts on the blank page, from memory, with *Read it first* there until something is written.
 - Full rounds, rounds with the topic's headings as hints, and rounds on the points missed so far; only full rounds count towards the star.
 - A *Go until* target of a full round at 70, 80, 90 or 100%, a reading timer, and a countdown for writing on paper.
 - Marking from the keyboard: the arrows, Space or G, M and P, with Shift for a run.
@@ -20,7 +21,7 @@ The first stable version of Blank: a self-hosted active recall site for revising
 
 #### The star life cycle
 
-- Every topic a star, its life set by the best full round of each sitting and falling in a straight line over S days, where S starts at 8 and grows or shrinks with each sitting's first full round, between 5 and 180 days.
+- Every topic a star, its life set by the best full round of each sitting and falling in a straight line over S days, where S starts at 8 and grows or shrinks with each sitting's first full round, between 5 and 180 days, and grows only when that round was from memory.
 - Seven stages: Not lit yet, Shining, Cooling, Red giant, Dying, Supernova (for 2 days) and Remnant (fading over 21 days).
 - Healing, first light and reigniting, with a moment at the end of each sitting showing what it did to the star, and a supernova moment on Tonight.
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { topicStats, mostMissed, sittingSummary, weekFigures, nextExam } from '../server/stats.mjs'
+import { lastTested, mostMissed, sittingSummary, weekFigures, nextExam } from '../server/stats.mjs'
 import { sittingScore } from '../server/stars.mjs'
 
 process.env.TZ = 'Europe/London'
@@ -8,33 +8,15 @@ process.env.TZ = 'Europe/London'
 const DAY = 86_400_000
 const round = (kind, got, total, created) => ({ kind, got, total, created, results: '{}' })
 
-test('only full rounds feed scores; the first full round of a sitting is its cold score', () => {
-  const now = Date.UTC(2026, 11, 14)
-  const sittings = [{ id: 1, started: now - 10 * DAY }, { id: 2, started: now - 2 * DAY }]
-  const rounds = new Map([
-    [1, [round('missed', 3, 3, now - 10 * DAY), round('full', 4, 10, now - 10 * DAY), round('hints', 10, 10, now - 10 * DAY), round('full', 7, 10, now - 10 * DAY)]],
-    [2, [round('full', 6, 10, now - 2 * DAY), round('full', 9, 10, now - 2 * DAY)]],
-  ])
-  const s = topicStats({}, sittings, rounds, now)
-  assert.equal(s.latest, 0.6)
-  assert.equal(s.best, 0.9)
-  assert.deepEqual(s.history.map(h => h.cold), [0.4, 0.6])
-  assert.equal(s.history[0].best, 0.7)
-  assert.equal(s.daysSince, 2)
+test("a sitting is scored by the star model's rule: only full rounds with points, the first of them its cold score", () => {
+  const rounds = [round('full', 0, 0, 1), round('full', 2, 4, 2), round('hints', 4, 4, 3), round('full', 3, 4, 4)]
+  assert.deepEqual(sittingSummary({ ended: 10 }, rounds), { cold: 0.5, memory: false, best: 0.75 })
+  assert.deepEqual(sittingSummary({ ended: 10 }, rounds.slice(1)), { cold: 0.5, memory: true, best: 0.75 })
 })
 
-test("a sitting is scored by the star model's rule: a full round with no points is ignored", () => {
-  const s = sittingSummary({ ended: 10 }, [round('full', 0, 0, 1), round('full', 2, 4, 2), round('hints', 4, 4, 3), round('full', 3, 4, 4)])
-  assert.equal(s.cold, 0.5)
-  assert.equal(s.best, 0.75)
-  assert.equal(s.rounds, 4)
-})
-
-test('a topic never tested has no scores', () => {
-  const s = topicStats({}, [], new Map())
-  assert.equal(s.latest, null)
-  assert.equal(s.best, null)
-  assert.equal(s.lastTested, null)
+test('a topic was last tested at its last round, of any kind; one never tested has no such time', () => {
+  assert.equal(lastTested([round('full', 2, 4, 20), round('hints', 4, 4, 30), round('missed', 1, 2, 10)]), 30)
+  assert.equal(lastTested([]), null)
 })
 
 test('the next exam is the soonest not over yet: past its length, or three hours with none, it gives way to the next', () => {

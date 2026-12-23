@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api, ApiError, errorText } from '../lib/api'
-import { Link, cameInApp, navigate, query, takeArrival } from '../lib/router'
+import { Link, cameInApp, navigate, takeArrival } from '../lib/router'
 import { store } from '../lib/kept'
 import { draftKey, keptRound, leftRound, roundKey, sittingArrival } from '../lib/sitting'
 import type { CardEdits } from '../lib/sitting'
@@ -19,21 +19,19 @@ import { ReadDock, ReadStep } from './sitting/Read'
 import { ResultStep } from './sitting/Result'
 import { Writing } from './sitting/Write'
 import { forgetSitting, useSitting } from './sitting/useSitting'
-import type { Asked, RoundBody, Setup, Sitting } from './sitting/useSitting'
+import type { RoundBody, Setup, Sitting } from './sitting/useSitting'
 import './sitting.css'
 
 // A sitting, in the Stars world: read the material, blank it (it drifts away as specks of light), write down everything
 // remembered, typed or on paper, light the points got, and go again until done or until a go until target; then the heal
-// moment. A topic with a sitting still open from the last 12 hours carries it on, and one whose sitting finished with a
-// round half done, its words still in this browser, starts the next on that round. Only the app's own links
-// and buttons here start a sitting, or say they opened one: a reload, a restored tab, a typed or bookmarked
-// address, Back or Forward, or the full load of "Sign in again" carries an open one on unmarked, and with none open puts
-// the topic page in this one's place. The steps are in ./sitting, their state in useSitting.
+// moment. A star tested before starts at the writing, from memory, with the reading a tap away. A topic with a sitting
+// still open from the last 12 hours carries it on, and one whose sitting finished with a round half done, its words still
+// in this browser, starts the next on that round. Only the app's own links and buttons here start a sitting, or say they
+// opened one: a reload, a restored tab, a typed or bookmarked address, Back or Forward, or the full load of "Sign in
+// again" carries an open one on unmarked, and with none open puts the topic page in this one's place. The steps are in
+// ./sitting, their state in useSitting.
 
-export function SittingPage({ topicId, path, account }: { topicId: number; path: string; account: string }) {
-  // What the address asked for. Its go until target is for arriving only: the sitting takes it as it opens, and then it
-  // leaves the address and this page's memory of it (dropTarget).
-  const [asked, setAsked] = useState<Asked>(() => askedIn(path))
+export function SittingPage({ topicId, account }: { topicId: number; account: string }) {
   // Whether the user came by one of the app's own links or buttons: read as the page opens, then the mark is taken out of the
   // history entry, so a reload, a restored tab, Back or Forward to it later finds none.
   const [inApp] = useState(() => cameInApp(history.state))
@@ -57,7 +55,7 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
     if (opened.current === generation) return
     opened.current = generation
     // Opened again after a round found its sitting finished (onGone): that round, the user's own, started the new one.
-    open(topicId, asked.target, account, inApp || generation > 0, () => here.current)
+    open(topicId, account, inApp || generation > 0, () => here.current)
       .then(s => {
         // No sitting open, and the user didn't come by the app's own way: the topic page, in this one's place, so Back never
         // lands here again. Its button starts a sitting.
@@ -67,13 +65,9 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
         }
         setSetup(s)
         setProblem(null)
-        if (asked.target != null) {
-          dropTarget()
-          setAsked(a => ({ ...a, target: null }))
-        }
       })
       .catch(e => setProblem({ error: errorText(e), status: e instanceof ApiError ? e.status : 0 }))
-  }, [topicId, generation, asked.target, account, inApp])
+  }, [topicId, generation, account, inApp])
 
   // The sitting finished while this round was under way: the round goes in a new sitting, which the page carries on. The
   // round doesn't carry the clock: that was the finished sitting's.
@@ -92,42 +86,19 @@ export function SittingPage({ topicId, path, account }: { topicId: number; path:
 
   if (problem) return <Trouble {...problem} topicId={topicId} />
   if (!setup) return <Opening />
-  return <Room key={setup.id} setup={setup} asked={asked} onGone={onGone} notice={notice} />
-}
-
-/** What the address asks of a sitting: `read=0` goes straight to writing, `mode=paper` writes on paper, and `target` is
- * a go until target. */
-function askedIn(path: string): Asked {
-  const q = query(path)
-  const target = Number(q.get('target'))
-  return {
-    readFirst: q.get('read') !== '0',
-    paper: q.get('mode') === 'paper',
-    target: Number.isFinite(target) && target >= 1 ? Math.min(100, Math.round(target)) : null,
-  }
-}
-
-/** Takes the go until target out of the address once the sitting has it, keeping the rest, so only arriving applies it:
- * a reload, or the new sitting after a 409, carries on with the target set in the page. Not a navigation: the page
- * stays as it is, and so does the entry's state (its arrival mark was taken as the page opened). */
-function dropTarget() {
-  const url = new URL(location.href)
-  if (!url.searchParams.has('target')) return
-  url.searchParams.delete('target')
-  history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  return <Room key={setup.id} setup={setup} onGone={onGone} notice={notice} />
 }
 
 /** The topic, and its open sitting to carry on, or a new one (with nothing kept in the browser under its number), or
  * null for the topic page: only a page the user came to by the app's own links or buttons (`inApp`) starts one, or says it
  * opened one (sittingArrival), and only while they are still on it (`here`): one left while it was opening starts nothing.
- * A go until target asked for stands over the one an open sitting had. A new sitting takes over the round an earlier one
- * of the topic left behind in this browser (leftRound). */
-async function open(topicId: number, target: number | null, account: string, inApp: boolean, here: () => boolean): Promise<Setup | null> {
+ * A new sitting takes over the round an earlier one of the topic left behind in this browser (leftRound). */
+async function open(topicId: number, account: string, inApp: boolean, here: () => boolean): Promise<Setup | null> {
   const data = await api.get<TopicData>(`/api/topics/${topicId}`)
   const { go, opened } = sittingArrival(data.open != null, inApp)
   if (go === 'topic page' || !here()) return null
-  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: target ?? data.open.target, account, opened, carried: false }
-  const start = await api.post<SittingStart>('/api/sittings', { topicId, target: target ?? 0 } satisfies StartBody)
+  if (data.open) return { data, id: data.open.id, tidal: data.open.tidal, resumed: data.open, target: data.open.target, account, opened, carried: false }
+  const start = await api.post<SittingStart>('/api/sittings', { topicId } satisfies StartBody)
   const left = leftRound(account, topicId, null, new Set(data.topic.points.map(p => p.id)), Date.now(), store.get, store.keys())
   forgetSitting(account, start.id)
   if (left.round) {
@@ -135,11 +106,11 @@ async function open(topicId: number, target: number | null, account: string, inA
     store.set(roundKey(account, start.id), keptRound(1, topicId, left.round.round, left.round.at))
   }
   for (const key of left.keys) if (key !== roundKey(account, start.id) && key !== draftKey(account, start.id, 1)) store.remove(key)
-  return { data, id: start.id, tidal: start.tidal, resumed: null, target, account, opened, carried: left.round != null }
+  return { data, id: start.id, tidal: start.tidal, resumed: null, target: null, account, opened, carried: left.round != null }
 }
 
-function Room({ setup, asked, onGone, notice }: { setup: Setup; asked: Asked; onGone: (round: RoundBody, target: number | null) => Promise<void>; notice: string }) {
-  const s = useSitting(setup, asked, onGone)
+function Room({ setup, onGone, notice }: { setup: Setup; onGone: (round: RoundBody, target: number | null) => Promise<void>; notice: string }) {
+  const s = useSitting(setup, onGone)
   const { data, phase } = s
   const materialRef = useRef<HTMLDivElement>(null)
   const doneRef = useRef<HTMLHeadingElement>(null)

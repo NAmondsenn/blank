@@ -26,17 +26,15 @@ import type { ActivityBody, EndBody, Mark, Mode, OpenSitting, RoundDone, RoundKi
 export type Phase = 'read' | 'blanking' | 'write' | 'mark' | 'result' | 'done'
 export type Photo = { name: string; url: string }
 /** The sitting this page is: the topic, the sitting's number, what Tidal said at its start, the open sitting it carries
- * on, if it does, the go until target it starts the page with (the address's on arriving, else the sitting's), the
- * signed-in account, whose id keys what the browser keeps for the sitting, whether the user opened it by the app's own
- * links or buttons (`opened`), and whether it is new but starts on a round left behind by an earlier one (`carried`). */
+ * on, if it does, with its go until target, the signed-in account, whose id keys what the browser keeps for the sitting,
+ * whether the user opened it by the app's own links or buttons (`opened`), and whether it is new but starts on a round left
+ * behind by an earlier one (`carried`). */
 export type Setup = {
   data: TopicData; id: number; tidal: TidalTimer; resumed: OpenSitting | null; target: number | null; account: string; opened: boolean; carried: boolean
 }
-/** What the address asked for: read first (or straight to writing), on paper, a go until target (for arriving only). */
-export type Asked = { readFirst: boolean; paper: boolean; target: number | null }
 /** A round as it is saved. `n` is the number it should have, so that saving it again when the answer was lost doesn't keep
- * it twice. */
-export type RoundBody = { n: number; kind: RoundKind; mode: Mode; attempt: string; photo: string | null; results: Record<string, Mark> }
+ * it twice; `looked` says the material was read just before it. */
+export type RoundBody = { n: number; kind: RoundKind; mode: Mode; looked: boolean; attempt: string; photo: string | null; results: Record<string, Mark> }
 export type Ending = { failed: boolean; error: string; final: boolean; status: number } | null
 /** Saving a round: under way, or why it wasn't saved (and its status, so a 401 can offer to sign in again). */
 export type Saving = { busy: boolean; error: string; status: number }
@@ -80,7 +78,7 @@ function useDraft(key: string) {
   return [text, write] as const
 }
 
-export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody, target: number | null) => Promise<void>) {
+export function useSitting(setup: Setup, onGone: (round: RoundBody, target: number | null) => Promise<void>) {
   const { data, id, account } = setup
   const { topic } = data
   const allIds = useMemo(() => topic.points.map(p => p.id), [topic.points])
@@ -89,6 +87,9 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const hints = useMemo(() => hintsFor(topic.points, topic.name), [topic.points, topic.name])
   const roundKey = roundKeyOf(account, id)
   const backHref = '/' // every way out of a sitting goes home
+  // A star not lit yet is read first: there is nothing to remember. One tested before starts on the blank page, so its
+  // first round says what lasted, and reading first is offered there (readFirst).
+  const tested = data.star.lastTested != null
 
   const [rounds, setRounds] = useState<RoundDone[]>(() => setup.resumed?.rounds ?? [])
   const n = (rounds[rounds.length - 1]?.n ?? 0) + 1
@@ -97,10 +98,10 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   const last = rounds[rounds.length - 1]
   const [kind, setKind] = useState<RoundKind>(kept?.kind ?? 'full')
   const [ids, setIds] = useState<string[]>(kept?.ids ?? allIds)
-  const [mode, setMode] = useState<Mode>(kept?.mode ?? (asked.paper ? 'paper' : last?.mode ?? 'typed'))
-  const [phase, setPhase] = useState<Phase>(kept?.phase ?? (last ? 'result' : asked.readFirst ? 'read' : 'write'))
+  const [mode, setMode] = useState<Mode>(kept?.mode ?? last?.mode ?? 'typed')
+  const [phase, setPhase] = useState<Phase>(kept?.phase ?? (last ? 'result' : tested ? 'write' : 'read'))
+  const [looked, setLooked] = useState(kept?.looked ?? (!last && !tested))
   const [marks, setMarks] = useState<Record<string, Mark>>(kept?.marks ?? {})
-  // A go until target in the address stands over the one the sitting carried on had (worked out as it opened).
   const [target, setTarget] = useState<number | null>(setup.target)
   const [tidal, setTidal] = useState<TidalTimer>(setup.tidal)
   const draft = draftKey(account, id, n)
@@ -131,8 +132,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   // The round under way, kept as it goes; gone once it is scored or the sitting finished.
   useEffect(() => {
     if (phase === 'result' || phase === 'done') store.remove(roundKey)
-    else store.set(roundKey, keptRound(n, topic.id, { kind, ids, mode, phase: phase === 'blanking' ? 'write' : phase, marks, photo: photo?.name ?? null }, Date.now()))
-  }, [roundKey, topic.id, n, kind, ids, mode, phase, marks, photo])
+    else store.set(roundKey, keptRound(n, topic.id, { kind, ids, mode, phase: phase === 'blanking' ? 'write' : phase, marks, photo: photo?.name ?? null, looked }, Date.now()))
+  }, [roundKey, topic.id, n, kind, ids, mode, phase, marks, photo, looked])
 
   // ---------- activity ----------
   // The read step and paper writing count as someone there: `present` while they do, for the wake lock.
@@ -233,6 +234,7 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   /** The next round: on every point, or on the last round's missed ones; through the material first, or straight to writing. */
   const nextRound = (k: RoundKind, look: boolean) => {
     setCarried(false)
+    setLooked(look)
     setKind(k)
     setIds(k === 'missed' && last ? missedIn(last) : allIds)
     setMarks({})
@@ -244,13 +246,21 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   /** Lets go of a round carried from an earlier sitting, and starts this one afresh. */
   const startAfresh = () => {
     write('')
-    nextRound('full', asked.readFirst)
+    nextRound('full', !tested)
+  }
+
+  // The round that says what lasted, and until something is written for it, the material can still be read first.
+  const fromMemory = tested && !looked && !rounds.length
+  const canReadFirst = fromMemory && !attempt && !photo && !sendingPhoto
+  const readFirst = () => {
+    setLooked(true)
+    go('read')
   }
 
   const saveRound = async () => {
     if (saving.busy) return
     const results = Object.fromEntries(ids.map(i => [i, marks[i] ?? 0])) as Record<string, Mark>
-    const body: RoundBody = { n, kind, mode, attempt, photo: photo?.name ?? null, results }
+    const body: RoundBody = { n, kind, mode, looked, attempt, photo: photo?.name ?? null, results }
     setSaving({ busy: true, error: '', status: 0 })
     try {
       // With the clock, so a sitting carried on resumes from this moment.
@@ -261,10 +271,11 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
       go('result')
     } catch (e) {
       // Finished meanwhile, on another screen or after 12 hours with nothing happening: this round goes in a new sitting
-      // (made once, however many tries it takes). Only once it is there does the browser let go of it.
+      // (made once, however many tries it takes). Only once it is there does the browser let go of it. A later round isn't
+      // from memory there either: marking the one before it showed the points.
       if (statusOf(e) === 409) {
         try {
-          await onGone(body, target)
+          await onGone({ ...body, looked: looked || rounds.length > 0 }, target)
           store.remove(draft)
           store.remove(roundKey)
           return
@@ -312,8 +323,8 @@ export function useSitting(setup: Setup, asked: Asked, onGone: (round: RoundBody
   }, [end, clock.stop, id, roundKey, draft, backHref])
 
   return {
-    data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, sendingPhoto, carried, saving, ending, end, clock, backHref,
-    hasHints: hints.length > 0, setKind, setMode, setMarks, setTarget, setPhoto, setSendingPhoto, write, startAfresh,
+    data, rounds, last, n, kind, ids, mode, phase, marks, target, tidal, attempt, photo, sendingPhoto, carried, tested, fromMemory, canReadFirst, saving, ending, end, clock, backHref,
+    hasHints: hints.length > 0, setKind, setMode, setMarks, setTarget, setPhoto, setSendingPhoto, write, startAfresh, readFirst,
     blank: () => setPhase('blanking'),
     written: () => go('write'),
     markIt: () => go('mark'),

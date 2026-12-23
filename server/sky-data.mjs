@@ -77,7 +77,7 @@ export function examsOf(db, accountId) {
 export function topicHistory(db, accountId, topicId) {
   const sittings = db.all('select id, started, ended, seconds, target from sittings where topic_id = ? and account_id = ? order by started',
     topicId, accountId)
-  const rounds = db.all(`select r.sitting_id, r.n, r.kind, r.mode, r.got, r.total, r.created, r.results from rounds r
+  const rounds = db.all(`select r.sitting_id, r.n, r.kind, r.mode, r.looked, r.got, r.total, r.created, r.results from rounds r
     join sittings s on s.id = r.sitting_id where s.topic_id = ? and s.account_id = ? order by r.sitting_id, r.n`, topicId, accountId)
   const bySitting = group(rounds, r => r.sitting_id)
   return { sittings, rounds, bySitting, scores: sittings.map(s => sittingScore(s, bySitting.get(s.id) || [])) }
@@ -91,7 +91,7 @@ export function topicHistory(db, accountId, topicId) {
 export function accountTopics(db, accountId, at) {
   ensureSky(db, accountId)
   const sittings = group(db.all('select id, topic_id, started, ended, seconds, elapsed, tidal from sittings where account_id = ? order by started', accountId), s => s.topic_id)
-  const bySitting = group(db.all(`select r.sitting_id, r.n, r.kind, r.got, r.total, r.created from rounds r join sittings s on s.id = r.sitting_id
+  const bySitting = group(db.all(`select r.sitting_id, r.n, r.kind, r.looked, r.got, r.total, r.created from rounds r join sittings s on s.id = r.sitting_id
     where s.account_id = ? order by r.sitting_id, r.n`, accountId), r => r.sitting_id)
   // A star's number of points is kept with them (point_count), so the sky never parses every star's points to count them.
   const topics = db.all(`select t.id, t.subject_id, t.name, t.sky_x, t.sky_y, t.nova_seen_at,

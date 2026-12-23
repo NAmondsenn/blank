@@ -89,14 +89,6 @@ export type Point = {
   image?: string
 }
 
-export type Stats = {
-  latest: number | null
-  best: number | null
-  lastTested: number | null
-  daysSince: number | null
-  history: { at: number; cold: number; best: number }[]
-}
-
 export type SourceKind = 'note' | 'pdf' | 'keyfacts'
 
 export type TopicSummary = {
@@ -108,7 +100,8 @@ export type TopicSummary = {
   selection: unknown
   pointCount: number
   updated: number
-  stats: Stats
+  /** When its last round of any kind was, or null. */
+  lastTested: number | null
 }
 
 export type RoundSummary = { n: number; kind: RoundKind; mode: Mode; got: number; total: number }
@@ -118,7 +111,9 @@ export type Sitting = {
   started: number
   seconds: number
   target: number | null
+  /** Its first full round's score, and whether that was from memory (the first round of all, with nothing read before it). */
   cold: number | null
+  memory: boolean
   best: number | null
   rounds: RoundSummary[]
 }

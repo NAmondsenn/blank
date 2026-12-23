@@ -7,7 +7,7 @@ import { match, query, arrivalState, cameInApp } from '../src/lib/router.ts'
 
 test('an address matches its pattern, with each part decoded', () => {
   assert.deepEqual(match('/topic/12', '/topic/:id'), { id: '12' })
-  assert.deepEqual(match('/sit/7?read=0', '/sit/:topic'), { topic: '7' })
+  assert.deepEqual(match('/sit/7?a=1', '/sit/:topic'), { topic: '7' })
   assert.deepEqual(match('/topic/a%20b', '/topic/:id'), { id: 'a b' })
   assert.equal(match('/topic/12/more', '/topic/:id'), null)
   assert.equal(match('/topics', '/topic/:id'), null)
@@ -23,7 +23,7 @@ test('a part that cannot be decoded matches nothing, and never throws', () => {
 
 test("the app's own way to a sitting leaves a one-time mark in its history entry, and no other address does", () => {
   assert.deepEqual(arrivalState('/sit/7'), { 'blank:arrived': true })
-  assert.deepEqual(arrivalState('/sit/7?target=80'), { 'blank:arrived': true })
+  assert.deepEqual(arrivalState('/sit/7?a=1'), { 'blank:arrived': true })
   for (const to of ['/topic/7', '/sky?subject=1&star=7', '/', '/sit/7/more', '/sit/%']) assert.equal(arrivalState(to), null, to)
   assert.equal(cameInApp(arrivalState('/sit/7')), true)
   // A reload, a restored tab or Back finds the entry's state as the page left it: taken, or never there.

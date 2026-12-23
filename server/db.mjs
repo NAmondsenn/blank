@@ -118,12 +118,14 @@ create table if not exists sittings (
   tidal_started integer not null default 0,
   tidal_activity_at integer
 );
+-- looked: 1 when the material was read in the sitting just before the round, so its score isn't from memory alone.
 create table if not exists rounds (
   id integer primary key,
   sitting_id integer not null references sittings(id) on delete cascade,
   n integer not null,
   kind text not null check (kind in ('full', 'missed', 'hints')),
   mode text not null check (mode in ('typed', 'paper')),
+  looked integer not null default 0,
   attempt text not null default '',
   photo text,
   results text not null,

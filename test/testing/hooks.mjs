@@ -20,7 +20,7 @@ registerHooks({
 
 let current = null
 
-/** Runs `hook` as a component would: `now` is what it returned last, `unmount()` lets it go. State set together is
+/** Runs `hook` as a component would: `now` is what it returned last, `unmount()` lets it go, once. State set together is
  * applied together, a microtask later. */
 export function mount(hook) {
   const self = { slots: [], at: 0, waiting: false, again: false, effects: [], gone: false }
@@ -45,6 +45,7 @@ export function mount(hook) {
   return {
     get now() { return now },
     unmount() {
+      if (self.gone) return
       self.gone = true
       for (const slot of self.slots) slot.cleanup?.()
     },

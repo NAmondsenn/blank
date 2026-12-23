@@ -368,15 +368,15 @@ test('the blank: a picture goes in bands, top first, the bands covering it exact
 
 test('a round in progress comes back after a reload only if it is this round, on points the topic still has', () => {
   const ids = new Set(['a', 'b', 'c'])
-  const kept = JSON.stringify({ n: 2, kind: 'missed', ids: ['b', 'c', 'gone'], mode: 'paper', phase: 'write', marks: { b: 1, gone: 1 } })
-  assert.deepEqual(roundInProgress(kept, 2, ids), { kind: 'missed', ids: ['b', 'c'], mode: 'paper', phase: 'write', marks: { b: 1 }, photo: null })
+  const kept = JSON.stringify({ n: 2, kind: 'missed', ids: ['b', 'c', 'gone'], mode: 'paper', phase: 'write', marks: { b: 1, gone: 1 }, looked: true })
+  assert.deepEqual(roundInProgress(kept, 2, ids), { kind: 'missed', ids: ['b', 'c'], mode: 'paper', phase: 'write', marks: { b: 1 }, photo: null, looked: true })
   assert.equal(roundInProgress(kept, 3, ids), null, 'another round')
   for (const junk of [null, '', 'nope', '[]', '{"n":2}', JSON.stringify({ n: 2, kind: 'odd', ids: ['a'], mode: 'typed', phase: 'write' }),
     JSON.stringify({ n: 2, kind: 'full', ids: [], mode: 'typed', phase: 'write' }), JSON.stringify({ n: 2, kind: 'full', ids: ['a'], mode: 'typed', phase: 'result' })]) {
     assert.equal(roundInProgress(junk, 2, ids), null, String(junk))
   }
   const plain = roundInProgress(JSON.stringify({ n: 1, kind: 'full', ids: ['a', 'b', 'c'], mode: 'typed', phase: 'mark', marks: { a: 0.5, b: 7 } }), 1, ids)
-  assert.deepEqual(plain, { kind: 'full', ids: ['a', 'b', 'c'], mode: 'typed', phase: 'mark', marks: { a: 0.5 }, photo: null })
+  assert.deepEqual(plain, { kind: 'full', ids: ['a', 'b', 'c'], mode: 'typed', phase: 'mark', marks: { a: 0.5 }, photo: null, looked: false })
   // The photo of the user's page, uploaded already, comes back with it: a name of the server's own making, nothing else.
   const paper = { n: 1, kind: 'full', ids: ['a'], mode: 'paper', phase: 'mark', marks: {} }
   assert.equal(roundInProgress(JSON.stringify({ ...paper, photo: '12-0123456789abcdef01234567.jpg' }), 1, ids).photo, '12-0123456789abcdef01234567.jpg')

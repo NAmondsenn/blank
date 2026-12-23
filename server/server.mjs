@@ -18,7 +18,7 @@ import { repeat } from './repeat.mjs'
 import { openStudySync, openSittingTimer } from './tidal-sync.mjs'
 import { previewData, previewCache } from './preview.mjs'
 import { ROW_BYTES, openStorage } from './storage.mjs'
-import { topicStats, mostMissed, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
+import { lastTested, mostMissed, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample, addSampleSubject } from './seed.mjs'
@@ -230,7 +230,7 @@ function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.i
   const base = {
     id: t.id, subjectId: t.subject_id, sourceId: t.source_id, sourceKind: t.source_kind, name: t.name,
     selection: JSON.parse(t.selection), pointCount: points.length, updated: t.updated,
-    stats: topicStats(t, h.sittings, h.bySitting),
+    lastTested: lastTested(h.rounds),
   }
   if (!withHistory) return base
   return {
@@ -1071,7 +1071,8 @@ route('POST', '/api/sittings/:id/activity', async (req, res, { account, params }
 // A round saved: its marks, and the page's clock at the save (`seconds`, optional), kept as an activity keeps it.
 // The sitting and its star are looked up again once the body has arrived: the star may have been deleted meanwhile (a 404).
 // `n` (optional) is the number the page expects it to have: the same round sent again, because the answer to the first was
-// lost on the way, is answered as the first was and not kept twice, even once the sitting has ended.
+// lost on the way, is answered as the first was and not kept twice, even once the sitting has ended. `looked` (optional,
+// true or false) says the material was read just before it.
 // A sitting keeps up to 200 rounds, and a sample up to 5,000 in all (a 507 with a sentence; the admin has no cap).
 route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) => {
   const held = own('sittings', params.id, account.id)
@@ -1095,6 +1096,7 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   const total = Object.keys(results).length
   if (!total) throw new HttpError(400, 'No points were marked.')
   if (kind !== 'missed' && total !== pointIds.size) throw new HttpError(400, 'A full or hint round marks every point.')
+  if (b.looked !== undefined && typeof b.looked !== 'boolean') throw new HttpError(400, 'Expected looked to be true or false.')
   const photo = b.photo ? String(b.photo) : null
   if (photo && !isOwnFile(photo, account.id, '.jpg')) throw new HttpError(400, 'That photo could not be found.')
   const elapsed = b.seconds === undefined ? undefined : clockOf(b.seconds)
@@ -1116,8 +1118,8 @@ route('POST', '/api/sittings/:id/rounds', async (req, res, { account, params }) 
   }
   roomForRows(account, ROW_BYTES + bytesOf(attempt, marks))
   const n = (db.get('select max(n) as n from rounds where sitting_id = ?', s.id).n || 0) + 1
-  db.run(`insert into rounds (sitting_id, n, kind, mode, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    s.id, n, kind, mode, attempt, photo, marks, got, total, now())
+  db.run(`insert into rounds (sitting_id, n, kind, mode, looked, attempt, photo, results, got, total, created) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    s.id, n, kind, mode, b.looked ? 1 : 0, attempt, photo, marks, got, total, now())
   db.run('update topics set updated = ? where id = ? and account_id = ?', now(), s.topic_id, account.id)
   keepActivity(db, account.id, s.id, now(), { elapsed })
   send(res, 201, { n, got, total })

@@ -85,7 +85,7 @@ function TopicView({ data, account, onChange, onReload, reloadError }: {
   const facts = [
     SOURCE_LABEL[topic.sourceKind],
     topic.pointCount === 1 ? '1 point' : `${topic.pointCount} points`,
-    topic.stats.lastTested ? `Tested ${agoText(topic.stats.lastTested, now)}` : 'Not tested yet',
+    topic.lastTested ? `Tested ${agoText(topic.lastTested, now)}` : 'Not tested yet',
   ].filter(Boolean).join(' · ')
 
   return (
@@ -255,8 +255,8 @@ function LifePanel({ data }: { data: TopicData }) {
 
 // ---------- sittings ----------
 
-/** The sittings, newest first: the open one under way, then each with its day, first and best full round,
- * rounds and time. */
+/** The sittings, newest first: the open one under way, then each with its day, its first full round if it was from memory,
+ * its best, its rounds and its time. */
 function Sittings({ sittings, open, verb }: { sittings: Sitting[]; open: TopicData['open']; verb: string }) {
   const [all, setAll] = useState(false)
   const done = open ? sittings.filter(s => s.id !== open.id) : sittings
@@ -271,7 +271,7 @@ function Sittings({ sittings, open, verb }: { sittings: Sitting[]; open: TopicDa
       ) : (
         <table>
           <thead>
-            <tr><th scope="col">Day</th><th scope="col">Cold</th><th scope="col">Best</th><th scope="col">Rounds</th><th scope="col">Time</th></tr>
+            <tr><th scope="col">Day</th><th scope="col">From memory</th><th scope="col">Best</th><th scope="col">Rounds</th><th scope="col">Time</th></tr>
           </thead>
           <tbody>
             {open && <OpenRow open={open} />}
@@ -304,8 +304,8 @@ function SittingRow({ sitting }: { sitting: Sitting }) {
   return (
     <tr>
       <th scope="row">{w.date}</th>
-      {w.cold != null && w.best != null
-        ? <><td>{w.cold}</td><td>{w.best}</td></>
+      {w.best != null
+        ? <><td className={w.memory ? 'topic-score' : 'topic-dim'}>{w.memory ?? 'Read first'}</td><td className="topic-score">{w.best}</td></>
         : <td colSpan={2} className="topic-dim">{hintsOnly ? 'Hint rounds only' : 'No full round'}</td>}
       <td>{w.rounds}</td>
       <td>{w.time}</td>

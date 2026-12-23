@@ -1,37 +1,16 @@
-// Scores and the home page's figures. Only full rounds without hints feed a topic's scores; the first full round of a
-// sitting is the "cold" score, the honest measure of what was remembered, and is what latest and the chart use.
+// A sitting's scores, the points missed most, and the home page's figures.
 import { LIVING, STAGES, sittingEffect, sittingScore } from './stars.mjs'
 
 const DAY = 86_400_000
 
-// Cold and best by the star model's one rule (stars.mjs sittingScore), with how many rounds the sitting had.
+// Cold and best by the star model's one rule (stars.mjs sittingScore), and whether the cold one was from memory.
 export function sittingSummary(sitting, rounds) {
-  const { cold, best } = sittingScore(sitting, rounds)
-  return { cold, best, rounds: rounds.length }
+  const { cold, memory, best } = sittingScore(sitting, rounds)
+  return { cold, memory, best }
 }
 
-// rows: every round of the topic joined with its sitting, oldest first.
-export function topicStats(topic, sittings, roundsBySitting, now = Date.now()) {
-  const history = []
-  let best = null
-  let lastTested = null
-  for (const s of sittings) {
-    const rounds = roundsBySitting.get(s.id) || []
-    if (!rounds.length) continue
-    const sum = sittingSummary(s, rounds)
-    lastTested = Math.max(lastTested || 0, rounds[rounds.length - 1].created)
-    if (sum.cold != null) history.push({ at: s.started, cold: sum.cold, best: sum.best })
-    if (sum.best != null) best = best == null ? sum.best : Math.max(best, sum.best)
-  }
-  const latest = history.length ? history[history.length - 1].cold : null
-  return {
-    latest,
-    best,
-    lastTested,
-    daysSince: lastTested ? Math.floor((now - lastTested) / DAY) : null,
-    history: history.slice(-12),
-  }
-}
+/** When the topic was last tested: its last round of any kind, or null. */
+export const lastTested = rounds => rounds.reduce((at, r) => Math.max(at ?? 0, r.created), null)
 
 // Points missed most often across every round of the topic (any kind: a miss is a miss).
 export function mostMissed(points, rounds, limit = 5) {

@@ -90,6 +90,7 @@
 .topic-sittings th:first-child, .topic-sittings td:first-child { padding-left: 0; }
 .topic-sittings thead th { padding-top: 4px; border-top: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
 .topic-sittings tbody th { font-weight: 600; white-space: nowrap; }
+.topic-score { white-space: nowrap; }
 .topic-sittings .topic-dim { color: var(--dim); }
 .topic-underway { color: var(--stage-nova); font-weight: 600; }
 .topic-more {
@@ -194,4 +195,9 @@
   .topic-panel h2 { font-size: 18px; }
   .topic-sittings th, .topic-sittings td { padding: 9px 5px; font-size: 14px; }
   .topic-pointlist { columns: auto; }
+}
+
+/* A 360 px phone with a big topic's scores, "12½ of 26", keeps the sittings on the screen. */
+@media (max-width: 380px) {
+  .topic-sittings th, .topic-sittings td { padding-inline: 3px; font-size: 13px; }
 }

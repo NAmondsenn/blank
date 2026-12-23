@@ -70,7 +70,7 @@ test("a topic's history reads only what the pages use: never a round's attempt o
   const topic = db.get(`select id from topics where account_id = ? and name = 'D-Day'`, owner).id
   db.run(`update rounds set attempt = ?, photo = ? where sitting_id in (select id from sittings where topic_id = ?)`, 'x'.repeat(100_000), `${owner}-${'a'.repeat(24)}.jpg`, topic)
   const { sittings, rounds } = topicHistory(db, owner, topic)
-  assert.deepEqual(Object.keys(rounds[0]).sort(), ['created', 'got', 'kind', 'mode', 'n', 'results', 'sitting_id', 'total'])
+  assert.deepEqual(Object.keys(rounds[0]).sort(), ['created', 'got', 'kind', 'looked', 'mode', 'n', 'results', 'sitting_id', 'total'])
   assert.deepEqual(Object.keys(sittings[0]).sort(), ['ended', 'id', 'seconds', 'started', 'target'])
   db.raw.close()
 })

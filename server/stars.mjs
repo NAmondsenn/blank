@@ -1,7 +1,9 @@
 // The star life cycle. Every topic is a star. A sitting counts when it has at least one full round: it sets the star's
 // life to its best full round, and it stretches S, how many days a full star lasts, by how well its first full round
-// (the cold one) went and how long it had been since the last counting sitting. Between sittings life falls in a
-// straight line; at 0 the star goes supernova, then fades as a remnant. Hint and missed rounds never count.
+// (the cold one) went and how long it had been since the last counting sitting. Only a round written from memory says
+// what lasted: after reading the material, or another round, first, S never grows, however good the score. Between
+// sittings life falls in a straight line; at 0 the star goes supernova, then fades as a remnant. Hint and missed rounds
+// never count.
 export const DAY = 86_400_000
 export const STAGES = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
 export const TROUBLE = new Set(['giant', 'dying', 'nova', 'remnant'])
@@ -17,27 +19,29 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const growthFor = cold => (cold >= 0.85 ? 2.2 : cold >= 0.6 ? 1.5 : cold >= 0.4 ? 1.1 : 0.75)
 const counts = s => s.ended != null && s.cold != null && s.best != null
 
-// One sitting as the model reads it, from its rounds in order. cold is the first full round, best the best full round,
+// One sitting as the model reads it, from its rounds in order. cold is the first full round, and memory whether it was
+// written from memory: the sitting's first round of all, with nothing read before it. best is the best full round,
 // got and total that best round's marks. A sitting left open (never finished) counts from its last round.
 export function sittingScore(sitting, rounds) {
   const ended = sitting.ended ?? (rounds.length ? rounds[rounds.length - 1].created : null)
   const full = rounds.filter(r => r.kind === 'full' && r.total > 0)
-  if (!full.length) return { ended, cold: null, best: null, got: null, total: null }
+  if (!full.length) return { ended, cold: null, memory: false, best: null, got: null, total: null }
   let top = full[0]
   for (const r of full) if (r.got / r.total > top.got / top.total) top = r
-  return { ended, cold: full[0].got / full[0].total, best: top.got / top.total, got: top.got, total: top.total }
+  const memory = full[0] === rounds[0] && !full[0].looked
+  return { ended, cold: full[0].got / full[0].total, memory, best: top.got / top.total, got: top.got, total: top.total }
 }
 
 const NOT_LIT = { stage: 'new', life: 0, lifeDays: null, daysLeft: null, novaAt: null, fade: 0, lastTested: null, lastScore: null, brightFor: null }
 
-// The star at `now` from its sittings ({ ended, cold, best, got, total }, any order). Sittings without a full round, and
-// any that ended after `now`, are ignored, so this gives the state at any moment.
+// The star at `now` from its sittings ({ ended, cold, memory, best, got, total }, any order). Sittings without a full
+// round, and any that ended after `now`, are ignored, so this gives the state at any moment.
 export function starState(sittings, now) {
   const counting = sittings.filter(s => counts(s) && s.ended <= now).sort((a, b) => a.ended - b.ended)
   if (!counting.length) return { ...NOT_LIT }
   let S = FIRST_S
   for (let i = 1; i < counting.length; i++) {
-    const growth = growthFor(counting[i].cold)
+    const growth = Math.min(growthFor(counting[i].cold), counting[i].memory ? Infinity : 1)
     const gapDays = (counting[i].ended - counting[i - 1].ended) / DAY
     const g = growth >= 1 ? 1 + (growth - 1) * Math.min(1, gapDays / (S / 2)) : growth
     S = clamp(S * g, MIN_S, MAX_S)

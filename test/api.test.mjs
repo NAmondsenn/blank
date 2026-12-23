@@ -192,6 +192,30 @@ test('a round sent again with its number, its first answer lost, is answered as 
   sqlite.prepare('delete from sittings where id = ?').run(sitting)
 })
 
+test('a star lasts longer only when its first round was from memory: one read first keeps the days it had', async () => {
+  const star = starNamed((await call('GET', '/api/sky')).body.stars, 'Black holes')
+  const { topic, star: { lifeDays } } = (await call('GET', `/api/topics/${star.id}`)).body
+  const results = Object.fromEntries(topic.points.map(p => [p.id, 1]))
+  /** A sitting of one round, all of it got: the days the star then lasts, and whether that round was from memory. */
+  const sit = async extra => {
+    const id = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
+    assert.equal((await call('POST', `/api/sittings/${id}/rounds`, { kind: 'full', mode: 'typed', attempt: 'x', results, ...extra })).status, 201)
+    const after = (await call('POST', `/api/sittings/${id}/end`, { seconds: 60 })).body.after
+    const kept = (await call('GET', `/api/topics/${star.id}`)).body.topic.sittings.find(s => s.id === id)
+    sqlite.prepare('delete from sittings where id = ?').run(id)
+    return { stage: after.stage, longer: after.lifeDays > lifeDays, same: after.lifeDays === lifeDays, memory: kept.memory }
+  }
+  assert.deepEqual(await sit({ looked: true }), { stage: 'shining', longer: false, same: true, memory: false })
+  assert.deepEqual(await sit({ looked: false }), { stage: 'shining', longer: true, same: false, memory: true })
+  assert.deepEqual(await sit({}), { stage: 'shining', longer: true, same: false, memory: true })
+  const open = (await call('POST', '/api/sittings', { topicId: star.id })).body.id
+  for (const looked of [1, 'yes', null]) {
+    const r = await call('POST', `/api/sittings/${open}/rounds`, { kind: 'full', mode: 'typed', results, looked })
+    assert.deepEqual([r.status, r.body.error], [400, 'Expected looked to be true or false.'], String(looked))
+  }
+  sqlite.prepare('delete from sittings where id = ?').run(open)
+})
+
 test('finishing a sitting again changes nothing, and a finished sitting takes no more rounds', async () => {
   const bf = starNamed((await call('GET', '/api/sky')).body.stars, 'D-Day')
   const stored = sqlite.prepare('select ended, seconds from sittings where id = ?').get(healedSitting)
@@ -263,9 +287,9 @@ test('a note becomes a topic, and rounds are checked and scored', async () => {
   await call('POST', `/api/sittings/${sitting.body.id}/end`, { seconds: 300 })
 
   const full = await call('GET', `/api/topics/${topic.body.id}`)
-  assert.equal(full.body.topic.stats.latest, 0.5)
-  assert.equal(full.body.topic.stats.best, 0.5)
-  assert.equal(full.body.topic.sittings[0].seconds, 300)
+  const [kept] = full.body.topic.sittings
+  assert.deepEqual([kept.cold, kept.memory, kept.best, kept.seconds], [0.5, true, 0.5, 300])
+  assert.ok(Date.now() - full.body.topic.lastTested < 60_000)
   assert.deepEqual(full.body.topic.sittings[0].rounds.map(x => x.kind), ['full', 'missed', 'hints'])
 })
 

@@ -99,23 +99,24 @@ test('a star was lit before the window when it has more sittings that counted th
 // ---------- sittings ----------
 
 const round = (n, kind, got, total) => ({ n, kind, mode: 'typed', got, total })
-const sitting = (over = {}) => ({ id: 1, started: new Date(2026, 11, 15, 18, 0).getTime(), seconds: 2880, target: null, cold: 0.75, best: 1, rounds: [], ...over })
+const sitting = (over = {}) => ({ id: 1, started: new Date(2026, 11, 15, 18, 0).getTime(), seconds: 2880, target: null, cold: 0.75, memory: true, best: 1, rounds: [], ...over })
 
-test("a sitting's row: its day, its first and best full rounds, how many rounds and how long", () => {
+test("a sitting's row: its day, its first full round from memory, its best, how many rounds and how long", () => {
   const s = sitting({ rounds: [round(1, 'full', 3, 4), round(2, 'missed', 1, 1), round(3, 'full', 4, 4)] })
-  assert.deepEqual(sittingWords(s), { date: 'Tue 15 Dec', cold: '3 of 4', best: '4 of 4', rounds: '3', time: '48m' })
+  assert.deepEqual(sittingWords(s), { date: 'Tue 15 Dec', memory: '3 of 4', best: '4 of 4', rounds: '3', time: '48m' })
+  assert.deepEqual([sittingWords({ ...s, memory: false }).memory, sittingWords({ ...s, memory: false }).best], [null, '4 of 4'], 'read first')
 })
 
 test('a sitting row says halves as a half, and the best is the best full round wherever it came', () => {
   const s = sitting({ rounds: [round(1, 'full', 2.5, 6), round(2, 'full', 5.5, 6), round(3, 'full', 4, 6)] })
   const words = sittingWords(s)
-  assert.equal(words.cold, '2½ of 6')
+  assert.equal(words.memory, '2½ of 6')
   assert.equal(words.best, '5½ of 6')
 })
 
-test('a sitting of hint rounds only has no cold or best', () => {
-  const words = sittingWords(sitting({ cold: null, best: null, seconds: 20, rounds: [round(1, 'hints', 3, 4)] }))
-  assert.equal(words.cold, null)
+test('a sitting of hint rounds only has no scores', () => {
+  const words = sittingWords(sitting({ cold: null, memory: false, best: null, seconds: 20, rounds: [round(1, 'hints', 3, 4)] }))
+  assert.equal(words.memory, null)
   assert.equal(words.best, null)
   assert.equal(words.time, 'Under 1m')
   assert.equal(words.rounds, '1')

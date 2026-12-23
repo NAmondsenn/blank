@@ -7,7 +7,7 @@ import { placeStar, subjectSlot, sampleSlot, lowestFreeSlot } from '../server/sk
 const DAY = 86_400_000
 const HOUR = 3_600_000
 const T0 = Date.UTC(2026, 11, 1, 18)
-const sitting = (ended, over = {}) => ({ ended, cold: 1, best: 1, got: 4, total: 4, ...over })
+const sitting = (ended, over = {}) => ({ ended, cold: 1, memory: true, best: 1, got: 4, total: 4, ...over })
 const near = (actual, expected, eps = 1e-9) => assert.ok(Math.abs(actual - expected) < eps, `${actual} is not close to ${expected}`)
 
 test('the stage names are the seven in the plan', () => {
@@ -75,6 +75,18 @@ test('how long a star lasts grows with a good first round, scaled by spacing, wi
   assert.equal(starState(good, T0 + 3000 * DAY).lifeDays, 180)
 })
 
+test('a first round after reading, or after a round with hints, lights the star but never makes it last longer', () => {
+  const lasts = over => starState([sitting(T0), sitting(T0 + 8 * DAY, over)], T0 + 8 * DAY)
+  near(lasts({ cold: 1 }).lifeDays, 17.6)
+  const read = lasts({ cold: 1, memory: false })
+  assert.deepEqual([read.stage, read.life, read.lifeDays], ['shining', 1, 8])
+  for (const cold of [0.9, 0.7, 0.4]) assert.equal(lasts({ cold, memory: false }).lifeDays, 8, String(cold))
+  // Little left even straight after reading: it still lasts less.
+  near(lasts({ cold: 0.3, memory: false }).lifeDays, 6)
+  // The first sitting ever, always read first, sets the 8 days all the same.
+  assert.equal(starState([sitting(T0, { memory: false })], T0).lifeDays, 8)
+})
+
 test('life starts at the best full round; a sitting with no full round changes nothing', () => {
   assert.equal(starState([sitting(T0, { best: 0.6, cold: 0.6 })], T0).stage, 'cooling')
   const before = starState([sitting(T0)], T0 + 2 * DAY)
@@ -136,6 +148,17 @@ test('a sitting scores its first full round as cold and its best full round as b
   s = sittingScore({ ended: null }, [round('full', 4, 4, T0 - HOUR), round('full', 4, 4, T0)])
   assert.equal(s.ended, T0)
   assert.equal(sittingScore({ ended: null }, []).ended, null)
+})
+
+test("a sitting's cold score is from memory only when that round came first of all, with nothing read before it", () => {
+  const round = (kind, looked = 0) => ({ kind, looked, got: 2, total: 4, created: T0 })
+  const memory = (...rounds) => sittingScore({ ended: T0 }, rounds).memory
+  assert.equal(memory(round('full')), true)
+  assert.equal(memory(round('full'), round('full', 1)), true, 'read before a later round')
+  assert.equal(memory(round('full', 1)), false)
+  assert.equal(memory(round('hints'), round('full')), false, 'the points were marked, so seen, before it')
+  assert.equal(memory(round('hints')), false, 'no full round at all')
+  assert.equal(memory(), false)
 })
 
 test('the life line has a point a day for 60 days and a jump at each sitting', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Camera } from 'lucide-react'
+import { BookOpen, Camera } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { clock } from '../../lib/format'
 import { hintsFor } from '../../lib/points'
@@ -10,7 +10,8 @@ import type { Sitting } from './useSitting'
 
 // Step 3, write: a quiet sky and one large page, saved as the user types; or on paper, the time on paper counting up, or a
 // countdown the user can set (only on screen: the clock keeps going), and a photo of the page if the user likes. A round
-// with hints shows its headings as faint labels above; a round on the missed points shows where they were from.
+// with hints shows its headings as faint labels above; a round on the missed points shows where they were from. A star
+// tested before starts here, from memory, with "Read it first" on the page until something is written.
 
 /** The write step and its dock, which both make room for the on-screen keyboard while it is up. */
 export function Writing({ s }: { s: Sitting }) {
@@ -35,7 +36,7 @@ function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
       {mode === 'typed' && (
         <header className="sit-write-head">
           <h2 className="sit-step">Write it down</h2>
-          <p className="sit-lead">Everything you remember about {data.topic.name}, in any order. You mark it next.</p>
+          <p className="sit-lead">{s.fromMemory ? 'From memory first: everything' : 'Everything'} you remember about {data.topic.name}, in any order. You mark it next.</p>
         </header>
       )}
       {(hints.length > 0 || kind === 'missed') && (
@@ -54,7 +55,7 @@ const dockTop = () => document.querySelector('.sit-dock')?.getBoundingClientRect
 
 function Sheet({ s }: { s: Sitting }) {
   const area = useRef<HTMLTextAreaElement>(null)
-  const name = s.data.topic.name
+  const ask = `Everything you remember about ${s.data.topic.name}`
   useEffect(() => { area.current?.focus({ preventScroll: true }) }, [])
   // The page grows with what the user writes; writing at the end keeps the last line clear of the dock.
   useLayoutEffect(() => {
@@ -68,19 +69,26 @@ function Sheet({ s }: { s: Sitting }) {
     }
   }, [s.attempt])
   return (
-    <>
+    <div className="sit-sheet-room">
       <textarea
         ref={area}
         className="sit-sheet"
         value={s.attempt}
         onChange={e => s.write(e.target.value)}
-        placeholder={`Everything you remember about ${name}`}
-        aria-label={`Everything you remember about ${name}`}
+        placeholder={ask}
+        aria-label={ask}
         spellCheck={false}
         rows={6}
       />
-    </>
+      {/* On the empty page, under its placeholder, whose room its words hold here however many lines they take. */}
+      {s.canReadFirst && <div className="sit-sheet-empty"><span aria-hidden="true">{ask}</span><ReadFirst s={s} /></div>}
+    </div>
   )
+}
+
+/** For a star tested before, the way to its material: this sitting then lights it but doesn't make it last longer. */
+function ReadFirst({ s }: { s: Sitting }) {
+  return <button type="button" className="pill-glass sit-read-first" onClick={s.readFirst}><BookOpen size={17} aria-hidden="true" /> Read it first</button>
 }
 
 const LENGTHS = [null, 5, 10, 15, 20]
@@ -116,6 +124,7 @@ function Paper({ s }: { s: Sitting }) {
   return (
     <div className="sit-paper">
       <h2 className="sit-step" ref={heading} tabIndex={-1}>Write it on paper</h2>
+      {s.canReadFirst && <ReadFirst s={s} />}
       <div className="sit-ring" data-over={c.over || undefined}>
         <svg viewBox="0 0 200 200" aria-hidden="true" focusable="false">
           <circle className="sit-ring-track" cx="100" cy="100" r="92" />

@@ -21,6 +21,7 @@ export function ReadStep({ s, materialRef }: { s: Sitting; materialRef: Ref<HTML
         </h2>
         <p className="sit-lead">
           {missed ? 'Then blank it and write them down again.' : "When you're ready, blank it and write down everything you remember."}
+          {s.tested && !s.rounds.length && " Reading first lights the star, but it won't last any longer than before."}
         </p>
       </div>
       <Material source={source} keyFacts={keyFacts} selection={topic.selection} points={topic.points} only={only} ref={materialRef} />

@@ -39,7 +39,7 @@ test('a kept note is not offered when it is empty, unreadable, or an edit of a n
 
 // ---------- a round left behind ----------
 
-const round = (extra = {}) => ({ kind: 'full', ids: ['a', 'b'], mode: 'typed', phase: 'write', marks: {}, photo: null, ...extra })
+const round = (extra = {}) => ({ kind: 'full', ids: ['a', 'b'], mode: 'typed', phase: 'write', marks: {}, photo: null, looked: false, ...extra })
 const leave = (id, topic, at, { n = 1, attempt = '', ...extra } = {}) => {
   store.set(roundKey(ME, id), keptRound(n, topic, round(extra), at))
   store.set(draftKey(ME, id, n), attempt)
@@ -55,9 +55,10 @@ test('the newest round with something in it is found again once its sitting has 
   const found = left()
   assert.equal(found.round.attempt, 'Twenty minutes of words')
   assert.equal(found.round.round.phase, 'write')
+  assert.equal(found.round.round.looked, true, 'round 2: marking round 1 showed the points')
   assert.deepEqual(found.keys.sort(), [roundKey(ME, 1), draftKey(ME, 1, 1), roundKey(ME, 2), draftKey(ME, 2, 1), draftKey(ME, 2, 2)].sort())
   // The topic's open sitting is carried on as it is, so its round isn't one left behind.
-  assert.equal(left(7, 2).round.attempt, 'Older words')
+  assert.deepEqual([left(7, 2).round.attempt, left(7, 2).round.round.looked], ['Older words', false])
 })
 
 test('a round with nothing in it, still being read, or two weeks old is not brought back; marks or a photo are something', () => {
@@ -78,9 +79,11 @@ test('a round with nothing in it, still being read, or two weeks old is not brou
 
 // ---------- the sitting page ----------
 
-const TOPIC = { topic: { id: 7, name: 'Heaps', points: [{ id: 'a', kind: 'text', heading: 'H', text: 'A' }, { id: 'b', kind: 'text', heading: 'H', text: 'B' }] }, star: {}, subject: { colour: '#fff' } }
+const TOPIC = { topic: { id: 7, name: 'Heaps', points: [{ id: 'a', kind: 'text', heading: 'H', text: 'A' }, { id: 'b', kind: 'text', heading: 'H', text: 'B' }] }, star: { lastTested: NOW - 9 * DAY }, subject: { colour: '#fff' } }
+const NEW = { ...TOPIC, star: { lastTested: null } }
 
-/** The sitting page's state for sitting 5, against `answer(path, body)`: a value to answer with, or { status, error }. */
+/** The sitting page's state for sitting 5, on a topic tested before unless `data` says otherwise, against
+ * `answer(path, body)`: a value to answer with, or { status, error }. */
 function sitting(answer, { onGone = async () => {}, ...setup } = {}) {
   const sent = []
   globalThis.fetch = async (path, init) => {
@@ -92,8 +95,7 @@ function sitting(answer, { onGone = async () => {}, ...setup } = {}) {
     return { ok: status < 400, status, json: async () => said }
   }
   const page = mount(() => useSitting(
-    { data: TOPIC, id: 5, tidal: 'off', resumed: null, target: null, account: ME, opened: true, carried: false, ...setup },
-    { readFirst: false, paper: false, target: null }, onGone))
+    { data: TOPIC, id: 5, tidal: 'off', resumed: null, target: null, account: ME, opened: true, carried: false, ...setup }, onGone))
   return { page, rounds: () => sent.filter(s => s.path.endsWith('/rounds')).map(s => s.body) }
 }
 const written = async page => {
@@ -104,6 +106,57 @@ const written = async page => {
   page.now.setMarks({ a: 1, b: 0 })
   await settled()
 }
+
+test('a new topic is read first; one tested before starts on the blank page, from memory', async t => {
+  const fresh = sitting(() => ({ n: 1, got: 1, total: 2 }), { data: NEW })
+  t.after(() => fresh.page.unmount())
+  assert.deepEqual([fresh.page.now.phase, fresh.page.now.fromMemory, fresh.page.now.canReadFirst], ['read', false, false])
+  fresh.page.now.written()
+  await settled()
+  await written(fresh.page)
+  await fresh.page.now.saveRound()
+  await settled()
+  const { page, rounds } = sitting(() => ({ n: 1, got: 1, total: 2 }))
+  t.after(() => page.unmount())
+  assert.deepEqual([page.now.phase, page.now.fromMemory, page.now.canReadFirst], ['write', true, true])
+  await written(page)
+  await page.now.saveRound()
+  await settled()
+  assert.deepEqual([...fresh.rounds(), ...rounds()].map(r => r.looked), [true, false])
+  // After a round, the material first or not is chosen for each: neither is from memory any more.
+  page.now.nextRound('full', true)
+  await settled()
+  assert.deepEqual([page.now.phase, page.now.fromMemory, page.now.canReadFirst], ['read', false, false])
+  page.now.nextRound('full', false)
+  await settled()
+  assert.deepEqual([page.now.phase, page.now.fromMemory, page.now.canReadFirst], ['write', false, false])
+})
+
+test('a topic tested before can still be read first until something is written, and the round then says so, reload or not', async t => {
+  const { page, rounds } = sitting(() => ({ n: 1, got: 1, total: 2 }))
+  t.after(() => page.unmount())
+  page.now.write('W')
+  await settled()
+  assert.equal(page.now.canReadFirst, false)
+  page.now.write('')
+  await settled()
+  assert.equal(page.now.canReadFirst, true)
+  page.now.readFirst()
+  await settled()
+  assert.deepEqual([page.now.phase, page.now.fromMemory], ['read', false])
+  page.now.written()
+  await settled()
+  assert.deepEqual([page.now.phase, page.now.canReadFirst], ['write', false])
+  page.unmount()
+  // Reloaded on the blank page: the sitting is carried on, and its round is still one read first.
+  const again = sitting(() => ({ n: 1, got: 1, total: 2 }), { resumed: { rounds: [], elapsed: 60 } })
+  t.after(() => again.page.unmount())
+  assert.deepEqual([again.page.now.phase, again.page.now.fromMemory, again.page.now.canReadFirst], ['write', false, false])
+  await written(again.page)
+  await again.page.now.saveRound()
+  await settled()
+  assert.deepEqual([...rounds(), ...again.rounds()].map(r => r.looked), [true])
+})
 
 test("a round saved again after its answer was lost carries the same number, so the server keeps it once", async t => {
   let lost = true
@@ -142,9 +195,25 @@ test('a round whose sitting has finished stays in the browser until it is safely
   reachable = true
   await page.now.saveRound()
   await settled()
-  assert.equal(moved.length, 1)
-  assert.equal(moved[0].attempt, 'Everything I remember')
+  assert.deepEqual(moved.map(r => [r.attempt, r.looked]), [['Everything I remember', false]])
   assert.equal(store.get(draftKey(ME, 5, 1)), null)
+})
+
+test("a later round that starts a new sitting isn't from memory there: marking the one before it showed the points", async t => {
+  const moved = []
+  let finished = false
+  const { page } = sitting(() => (finished ? { status: 409, error: 'This sitting has already ended.' } : { n: 1, got: 1, total: 2 }), { onGone: async round => { moved.push(round) } })
+  t.after(() => page.unmount())
+  await written(page)
+  await page.now.saveRound()
+  await settled()
+  finished = true
+  page.now.nextRound('full', false)
+  await settled()
+  await written(page)
+  await page.now.saveRound()
+  await settled()
+  assert.deepEqual(moved.map(r => r.looked), [true])
 })
 
 test('a sitting that starts on a round left behind opens where it was, and can start afresh instead', async t => {

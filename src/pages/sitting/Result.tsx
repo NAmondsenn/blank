@@ -4,13 +4,13 @@ import type { RoundDone } from '../../lib/types'
 import { RoundChips } from '../../components/stars/HealMoment'
 import { CardsOffer } from './Cards'
 import type { CardsState } from './Cards'
-import { LitStar, Switch } from './Controls'
+import { GoUntil, LitStar, Switch } from './Controls'
 import type { Sitting } from './useSitting'
 
 // Step 5, the round's result: the score (in the colour of the stage a full round at it leaves the star in), what it
 // means, how far to the go until target, the rounds so far, and the next steps: go again, with hints (when there are
-// any), on the missed points, through the material first if the user likes, or finish. Once the target is reached, finishing comes first. The
-// points still missed can go to GetFlashed.
+// any), on the missed points, through the material first or until a target if the user likes, or finish. Once the target is
+// reached, finishing comes first. The points still missed can go to GetFlashed.
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -66,6 +66,7 @@ export function ResultStep({ s, cards }: { s: Sitting; cards: CardsState }) {
           {missed.length > 0 && <button type="button" className="pill-glass" onClick={() => again('missed')}>Go again on the {missed.length} missed</button>}
         </div>
         <Switch label="Look at it again first" on={look} onChange={setLook} />
+        <GoUntil value={target} onChange={s.setTarget} />
         {!done && <button type="button" className="sit-finish" onClick={s.finish}>Finish</button>}
       </div>
       <CardsOffer s={s} {...cards} />

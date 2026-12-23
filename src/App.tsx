@@ -114,7 +114,7 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
   }
 
   let m: Record<string, string> | null
-  if ((m = match(path, '/sit/:topic'))) return <SittingPage key={path} topicId={Number(m.topic)} path={path} account={me.account.id} />
+  if ((m = match(path, '/sit/:topic'))) return <SittingPage key={path} topicId={Number(m.topic)} account={me.account.id} />
 
   const section = sectionOf(path)
   let page
