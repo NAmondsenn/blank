@@ -1,21 +1,23 @@
-// A topic from the user's notes: a note the user writes here, on a simple page (a title, and one point per
-// line, a line starting with "#" a heading), or one the user wrote, picked; then the whole note or the sections the user picks. A note
-// written here can be edited (the same page, with its lines) and removed after asking; a note copied from Notes can be
-// refreshed from Notes and removed, never edited here. What is being written is kept in this browser until it is saved or
-// cancelled, so leaving the page loses none of it.
+// A topic from the user's notes: a note the user writes here, on a simple page (a title, and one point per line, a line
+// starting with "#" a heading), or one the user wrote, picked; then the whole note or the sections the user picks, as
+// one topic or one for each heading. A note written here can be edited (the same page, with its lines) and removed
+// after asking; a note copied from Notes can be refreshed from Notes and removed, never edited here. What is being
+// written is kept in this browser until it is saved or cancelled, so leaving the page loses none of it.
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { BookOpen, Check, NotebookPen, NotebookText, Pencil, RefreshCw } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { keptNote, noteKey, readNote, store } from '../../lib/kept'
-import { CANT_EDIT_NOTE, NOTE_TITLE, canEditWritten, headingRanges, notePoints, sectionNames, writtenBlocks, writtenProblem, writtenText } from '../../lib/points'
-import { noteName, pointsText, tooManyPoints } from '../../lib/topic'
+import {
+  CANT_EDIT_NOTE, NOTE_TITLE, canEditWritten, headingsToPick, noteParts, notePoints, sectionNames, writtenBlocks, writtenProblem, writtenText,
+} from '../../lib/points'
+import { eachHeading, noteName, pointsText, tooManyPoints } from '../../lib/topic'
 import type { Block, Point, SourceListItem, Subject } from '../../lib/types'
-import type { NoteSource, Pick } from './kinds'
+import type { NoteSource, Pick, PickEach } from './kinds'
 import { SourceRow } from './SourceRow'
 
-export function NotePicker({ account, subject, notes, onChanged, onPick }: {
-  account: string; subject: Subject; notes: SourceListItem[]; onChanged: () => Promise<void> | void; onPick: Pick
+export function NotePicker({ account, subject, notes, onChanged, onPick, onEach }: {
+  account: string; subject: Subject; notes: SourceListItem[]; onChanged: () => Promise<void> | void; onPick: Pick; onEach: PickEach
 }) {
   const [note, setNote] = useState<NoteSource | null>(null)
   // With no note in the subject yet, or one left half written, the page to write one is open at once.
@@ -86,7 +88,15 @@ export function NotePicker({ account, subject, notes, onChanged, onPick }: {
         name: noteName(note.title, chosen && sectionNames(chosen)),
         from: chosen?.length ? `${note.title}: ${sectionNames(chosen).join(', ')}` : note.title,
         sourceId: note.id, selection: { note: note.id, sections: chosen }, points,
-      })} />
+      })}
+      onEach={() => {
+        // The names the subject has now, so what is a topic already is left out.
+        void onChanged()
+        onEach({
+          sourceId: note.id, from: `${note.title}, one topic per heading`,
+          topics: eachHeading({ id: note.id, title: note.title, blocks: note.content.blocks }, chosen),
+        })
+      }} />
   )
 }
 
@@ -132,14 +142,19 @@ function NoteRow({ item, onOpen, onEdit, said, onSaid, onChanged }: {
   )
 }
 
-/** A note's sections to pick from: the whole note, or the headings the user ticks (the first two levels, and `alsoShow`, the
- * heading a link named, whatever its level), each by its key. `onContinue` gets the points of what is picked. */
-export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, onOther, alsoShow, busy, error, onContinue }: {
+/** A note's sections to pick from: the whole note, or the headings the user ticks (the first two levels the note uses, and
+ * `alsoShow`, the heading a link named, whatever its level), each by its key. What is picked goes on as one topic, whose
+ * points `onContinue` gets, or, when it makes more than one, as a topic for each heading (`onEach`). `copying`: which of the
+ * two is waiting for the note to be copied. */
+export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, onOther, alsoShow = null, copying, error, onContinue, onEach }: {
   title: string; blocks: Block[]; chosen: string[] | null; onChosen: (c: string[] | null) => void; icon: ReactNode
-  other: string; onOther: () => void; alsoShow?: string | null; busy?: string; error?: string; onContinue: (points: Point[]) => void
+  other: string; onOther: () => void; alsoShow?: string | null; copying?: 'one' | 'each' | null; error?: string
+  onContinue: (points: Point[]) => void; onEach: () => void
 }) {
-  const sections = headingRanges(blocks).filter(r => r.level <= 2 || r.key === alsoShow)
+  const sections = useMemo(() => headingsToPick(blocks, alsoShow), [blocks, alsoShow])
+  const top = Math.min(...sections.map(s => s.level))
   const points = useMemo(() => notePoints(title, blocks, chosen), [title, blocks, chosen])
+  const each = useMemo(() => noteParts(title, blocks, chosen, alsoShow).length, [title, blocks, chosen, alsoShow])
   const tooMany = tooManyPoints(points.length)
   const toggle = (key: string) => {
     const now = chosen ?? []
@@ -154,16 +169,21 @@ export function SectionPicker({ title, blocks, chosen, onChosen, icon, other, on
       </div>
       <button type="button" className="nt-check" aria-pressed={chosen == null} onClick={() => onChosen(null)}><span className="nt-box" aria-hidden="true"><Check size={14} /></span>The whole note</button>
       {sections.map(s => (
-        <button key={s.index} type="button" className="nt-check" aria-pressed={!!chosen?.includes(s.key)} onClick={() => toggle(s.key)}>
+        <button key={s.index} type="button" className="nt-check" data-under={s.level > top || undefined} aria-pressed={!!chosen?.includes(s.key)} onClick={() => toggle(s.key)}>
           <span className="nt-box" aria-hidden="true"><Check size={14} /></span>{s.text}
         </button>
       ))}
       {tooMany && <p className="nt-quiet">{tooMany}</p>}
       {error && <p className="nt-error" role="alert">{error}</p>}
       <div className="nt-go">
-        <button type="button" className="pill" disabled={!points.length || !!tooMany || !!busy} onClick={() => onContinue(points)}>
-          {busy ?? (points.length ? `Continue with ${pointsText(points.length)}` : 'No points here yet')}
+        <button type="button" className="pill" disabled={!points.length || !!tooMany || !!copying} onClick={() => onContinue(points)}>
+          {copying === 'one' ? 'Copying the note…' : points.length ? `Continue with ${pointsText(points.length)}` : 'No points here yet'}
         </button>
+        {each > 1 && (
+          <button type="button" className="pill-glass" disabled={!!copying} onClick={onEach}>
+            {copying === 'each' ? 'Copying the note…' : `Make ${each} topics, one per heading`}
+          </button>
+        )}
       </div>
     </div>
   )

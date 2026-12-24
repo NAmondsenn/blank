@@ -194,6 +194,9 @@ export type SourceListItem = {
   id: number; subjectId: number; kind: 'note' | 'pdf'; title: string; updated: number; meta: Record<string, number>; origin?: 'notes'
 }
 
+/** A topic's name in GET /api/sources, for New topic to tell which headings are topics already. */
+export type SubjectTopic = { subjectId: number; name: string }
+
 /** GET /api/notes: a note in Notes, newest first. subjectId: the subject Tidal links its notebook to, or null. */
 export type NotesListItem = {
   id: string

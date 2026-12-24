@@ -34,6 +34,7 @@ The first stable version of Blank: a self-hosted active recall site for revising
 #### Sources
 
 - Topics from notes written in Blank (one point per line, with `#` headings as hints, kept in the browser while they are written), from notes in Notes, from lecture slides as PDFs read in the browser (up to 400 pages, with slide titles, repeated footers and picture slides recognised), or from a subject's key facts.
+- A topic for each heading of a note, up to 100 added at once, each named after its heading and leaving out those the subject already has.
 - Points made from sentences, list items, pictures and whole slides, with headings and slide titles as hints.
 - Copies of notes from Notes that can be refreshed, with the old content kept for the topics made from it.
 

@@ -332,6 +332,61 @@ test('a note keeps to its caps, 2,000 lines of up to 4,000 characters and no pic
   assert.equal((await call('DELETE', `/api/sources/${most.body.id}`)).status, 200)
 })
 
+test('a note becomes several topics at once, each made from its own part of the note, with its star', async () => {
+  const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
+  const blocks = ['Stacks', 'Queues', 'Heaps'].flatMap(text => [{ type: 'heading', level: 2, text }, { type: 'bullet', depth: 0, text: `About ${text}.` }])
+  const note = (await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'Structures', content: { blocks } })).body
+  const before = (await call('GET', '/api/sky')).body.stars.length
+  const topics = ['Stacks', 'Queues', 'Heaps'].map((name, i) => ({
+    name, selection: { note: note.id, sections: [name] }, points: [{ id: `b${2 * i + 1}`, text: `About ${name}.`, heading: name }],
+  }))
+  const made = await call('POST', `/api/sources/${note.id}/topics`, { topics })
+  assert.equal(made.status, 201)
+  assert.deepEqual(made.body.topics.map(t => [t.name, t.subjectId, t.sourceId, t.sourceKind, t.selection, t.pointCount, t.lastTested]),
+    topics.map(t => [t.name, subjectId, note.id, 'note', t.selection, 1, null]), 'in the order sent')
+  const { topic, source } = (await call('GET', `/api/topics/${made.body.topics[1].id}`)).body
+  assert.deepEqual([topic.points.map(p => p.text), source.title], [['About Queues.'], 'Structures'])
+  const { stars } = (await call('GET', '/api/sky')).body
+  assert.equal(stars.length, before + 3)
+  const fresh = made.body.topics.map(t => stars.find(s => s.id === t.id))
+  for (const star of fresh) {
+    assert.equal(star.star.stage, 'new')
+    for (const s of stars) if (s.id !== star.id) assert.ok(Math.hypot(s.x - star.x, s.y - star.y) >= 40, `${s.name} and ${star.name}`)
+  }
+  // New topic knows the names a subject has, to leave out a heading that is a topic already.
+  const names = (await call('GET', '/api/sources')).body.topics.filter(t => t.subjectId === subjectId).map(t => t.name)
+  for (const { name } of topics) assert.ok(names.includes(name), name)
+  for (const { id } of made.body.topics) await call('DELETE', `/api/topics/${id}`)
+  assert.equal((await call('DELETE', `/api/sources/${note.id}`)).status, 200)
+})
+
+test('several topics are all added or none is, each refusal a sentence', async () => {
+  const subjectId = (await call('GET', '/api/home')).body.subjects[0].id
+  const note = (await call('POST', '/api/sources', { subjectId, kind: 'note', title: 'All or none', content: { blocks: [{ type: 'bullet', depth: 0, text: 'A' }] } })).body
+  const count = () => sqlite.prepare('select count(*) as n from topics').get().n
+  const before = count()
+  const good = { name: 'Good', selection: null, points: [{ id: 'a', text: 'A' }] }
+  const send = topics => call('POST', `/api/sources/${note.id}/topics`, { topics })
+  for (const [topics, status, error] of [
+    [undefined, 400, 'There are no topics to add.'],
+    [[], 400, 'There are no topics to add.'],
+    [Array.from({ length: 101 }, () => good), 400, 'You can add up to 100 topics at once.'],
+    [[good, null], 400, 'A topic could not be read.'],
+    [[good, { ...good, name: ' ' }], 400, 'Text is missing or too long.'],
+    [[good, { ...good, points: [] }], 400, 'A topic needs at least one point.'],
+    [[good, { ...good, points: [null] }], 400, 'A point could not be read.'],
+  ]) assert.deepEqual(await send(topics), { status, body: { error } })
+  assert.equal(count(), before)
+  sqlite.prepare('update subjects set gone = 1 where id = ?').run(subjectId)
+  assert.deepEqual(await send([good]), { status: 409, body: { error: 'That subject was removed in Tidal.' } })
+  sqlite.prepare('update subjects set gone = 0 where id = ?').run(subjectId)
+  sqlite.prepare('update sources set retired = 1 where id = ?').run(note.id)
+  assert.equal((await send([good])).status, 404, 'an old copy kept for its topics takes no more')
+  sqlite.prepare('update sources set retired = 0 where id = ?').run(note.id)
+  assert.equal(count(), before)
+  assert.equal((await call('DELETE', `/api/sources/${note.id}`)).status, 200)
+})
+
 test("a star's source must be one of its own subject's", async () => {
   const [mine, another] = (await call('GET', '/api/home')).body.subjects
   const source = await call('POST', '/api/sources', { subjectId: mine.id, kind: 'note', title: 'Elsewhere', content: { blocks: [{ type: 'bullet', depth: 0, text: 'An answer.' }] } })
@@ -444,6 +499,7 @@ test('another account can neither read nor change your stars, and its own empty 
   assert.equal(home.healed.biggest, null)
   assert.deepEqual(home.novaUnseen, [])
   assert.equal((await asOther('GET', '/api/sky')).body.stars.length, 0)
+  assert.deepEqual((await asOther('GET', '/api/sources')).body, { sources: [], subjects: [], topics: [] })
 })
 
 const subjectOf = async () => (await call('GET', '/api/home')).body.subjects[0].id
@@ -462,6 +518,7 @@ test("another account can't reach your sources, key facts, cards, stars or sitti
     ['PUT', `/api/topics/${star.id}`, { name: 'Mine now' }], ['DELETE', `/api/topics/${star.id}`],
     ['POST', '/api/topics', { subjectId, name: 'In your sky', selection: null, points }],
     ['POST', '/api/topics', { subjectId: theirs, sourceId: note.id, name: 'From your notes', selection: null, points }],
+    ['POST', `/api/sources/${note.id}/topics`, { topics: [{ name: 'From your notes', selection: null, points }] }],
     ['POST', `/api/sittings/${sitting}/activity`, { seconds: 5 }],
   ]) {
     const res = await asOther(method, path, body)

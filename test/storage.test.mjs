@@ -427,7 +427,15 @@ test("a sample's 101st star is refused with a sentence, as are its 51st PDF or n
   const count = table => db.prepare(`select count(*) as n from ${table} where account_id = ?`).get(me).n
   const star = name => api(blank, cookie, 'POST', '/topics', { subjectId, name, selection: null, points: [{ id: 'a', text: 'A point' }] })
 
-  fill(db, 99 - count('topics'), FILLER_TOPIC, me, subjectId)
+  // Several at once are all in or none is.
+  const from = (await api(blank, cookie, 'POST', '/sources', { subjectId, kind: 'note', title: 'Three headings', content: { blocks: [] } })).json.id
+  const three = () => api(blank, cookie, 'POST', `/sources/${from}/topics`, { topics: ['A', 'B', 'C'].map(name => ({ name, selection: null, points: [{ id: 'a', text: name }] })) })
+  fill(db, 95 - count('topics'), FILLER_TOPIC, me, subjectId)
+  assert.equal((await three()).status, 201)
+  const crowded = await three()
+  assert.deepEqual([crowded.status, crowded.json], [507, { error: 'The sample can have up to 100 topics, and these would make 101. Add fewer, or delete some to make room.' }])
+  assert.equal(count('topics'), 98)
+  fill(db, 1, FILLER_TOPIC, me, subjectId)
   const hundredth = await star('The hundredth')
   assert.equal(hundredth.status, 201)
   const topic = await star('One too many')
@@ -551,7 +559,7 @@ test('at the free-space minimum every change by anyone but the admin is refused 
   const user = await signInAs(blank, tidal, tidal.addAccount().id)
   for (const [method, route, body] of [
     ['POST', '/topics', { subjectId: 1 }], ['PUT', '/topics/1', {}], ['POST', '/topics/1/nova-seen', {}], ['POST', '/sources', {}],
-    ['PUT', '/sources/1', {}], ['POST', '/sittings', { topicId: 1 }], ['POST', '/sittings/1/activity', {}], ['POST', '/sittings/1/rounds', {}],
+    ['PUT', '/sources/1', {}], ['POST', '/sources/1/topics', {}], ['POST', '/sittings', { topicId: 1 }], ['POST', '/sittings/1/activity', {}], ['POST', '/sittings/1/rounds', {}],
     ['POST', '/sittings/1/end', { seconds: 1 }], ['POST', '/cards', {}],
   ]) {
     const res = await api(blank, user, method, route, body)

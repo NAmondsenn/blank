@@ -3,7 +3,9 @@
 // with Node's type stripping, like test/sky.test.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { headingRanges, hintsFor, notePoints, sectionNames, sentences, writtenBlocks, writtenProblem } from '../src/lib/points.ts'
+import {
+  headingRanges, headingsToPick, hintsFor, inSelection, noteParts, notePoints, sectionNames, sentences, writtenBlocks, writtenProblem,
+} from '../src/lib/points.ts'
 
 const pointsUnder = (...headings) => headings.map((heading, i) => ({ id: `p${i}`, kind: 'text', heading, text: `Point ${i}` }))
 
@@ -51,6 +53,78 @@ test('two sections with the same heading are two: each is picked by itself', () 
   assert.deepEqual(notePoints('T', blocks, [keys[1]]).map(p => p.text), ['Push and pop.'])
   assert.deepEqual(notePoints('T', blocks, [keys[3]]).map(p => p.text), ['First in, first out.'])
   assert.equal(keys[1], 'Example', 'the first is known by its words, as a link from Notes names it')
+})
+
+// ---------- a topic for each heading ----------
+
+const heading = (level, text) => ({ type: 'heading', level, text })
+const point = text => ({ type: 'bullet', depth: 0, text })
+const said = part => part.points.map(p => p.text)
+
+test('the headings to pick from are the first two levels the note uses, whatever they are, and one a link named', () => {
+  const texts = (blocks, also) => headingsToPick(blocks, also).map(r => r.text)
+  assert.deepEqual(texts([heading(1, 'A'), heading(2, 'B'), heading(3, 'C'), heading(1, 'D')]), ['A', 'B', 'D'])
+  assert.deepEqual(texts([heading(3, 'A'), point('x'), heading(3, 'B')]), ['A', 'B'], 'a note headed only with small headings')
+  assert.deepEqual(texts([heading(2, 'A'), heading(4, 'B'), heading(5, 'C')]), ['A', 'B'])
+  assert.deepEqual(texts([heading(1, 'A'), heading(2, 'B'), heading(3, 'C')], 'C'), ['A', 'B', 'C'])
+  assert.deepEqual(texts([point('x')]), [])
+})
+
+const TREES = [
+  point('A tree has no cycles.'),
+  heading(2, 'Search trees'), point('Left is smaller.'), point('Right is larger.'),
+  heading(3, 'Balance'), point('Height stays near log n.'), heading(4, 'Rotations'), point('Swap a parent and child.'),
+  heading(2, 'Heaps'), heading(3, 'Building one'), point('Sift down from the middle.'),
+  heading(2, 'To do'),
+]
+
+test('a whole note as a topic for each heading: every point in one of them, under the nearest heading above it', () => {
+  const parts = noteParts('Trees', TREES, null)
+  assert.deepEqual(parts.map(p => [p.heading, said(p)]), [
+    [null, ['A tree has no cycles.']],
+    ['Search trees', ['Left is smaller.', 'Right is larger.']],
+    ['Balance', ['Height stays near log n.', 'Swap a parent and child.']],
+    ['Building one', ['Sift down from the middle.']],
+  ], 'what comes before the first heading is a part too; a heading with nothing of its own makes none')
+  assert.deepEqual(parts.flatMap(p => p.points), notePoints('Trees', TREES, null), 'the same points as the whole note, each once')
+})
+
+test('headings picked: a topic for each, a heading keeping what is under it but not under another one picked', () => {
+  const parts = chosen => noteParts('Trees', TREES, chosen).map(p => [p.heading, said(p)])
+  assert.deepEqual(parts(['Search trees', 'Heaps']), [
+    ['Search trees', ['Left is smaller.', 'Right is larger.', 'Height stays near log n.', 'Swap a parent and child.']],
+    ['Heaps', ['Sift down from the middle.']],
+  ])
+  assert.deepEqual(parts(['Balance', 'Search trees']), [
+    ['Search trees', ['Left is smaller.', 'Right is larger.']],
+    ['Balance', ['Height stays near log n.', 'Swap a parent and child.']],
+  ], "in the note's order, however they were picked")
+  assert.deepEqual(parts(['To do']), [])
+})
+
+test('two headings with the same words are two topics, each with its own points', () => {
+  const blocks = writtenBlocks('# Stacks\n## Example\nPush and pop.\n# Queues\n## Example\nFirst in, first out.')
+  assert.deepEqual(noteParts('T', blocks, null).map(p => [p.heading, said(p)]), [['Example', ['Push and pop.']], ['Example', ['First in, first out.']]])
+})
+
+test('what is read is what is tested: a part shows the blocks of its own points, and no others', () => {
+  const shown = selection => TREES.flatMap((b, i) => (inSelection(TREES, selection)(i) && b.type !== 'heading' ? [`b${i}`] : []))
+  for (const chosen of [null, ['Search trees', 'Balance'], ['Search trees', 'Heaps', 'Building one']]) {
+    for (const part of noteParts('Trees', TREES, chosen)) assert.deepEqual(shown(part.selection), part.points.map(p => p.id), `${part.heading}`)
+  }
+  const headings = selection => TREES.flatMap((b, i) => (inSelection(TREES, selection)(i) && b.type === 'heading' ? [b.text] : []))
+  const [start, search] = noteParts('Trees', TREES, null)
+  assert.deepEqual(headings(start.selection), [])
+  assert.deepEqual(headings(search.selection), ['Search trees'])
+})
+
+test('a selection is read as it was kept: the whole note, the sections picked, or their words in a topic from before keys', () => {
+  const shown = selection => TREES.flatMap((b, i) => (inSelection(TREES, selection)(i) ? [i] : []))
+  const all = TREES.map((_, i) => i)
+  for (const whole of [null, {}, { sections: null }, { headings: null }]) assert.deepEqual(shown(whole), all)
+  assert.deepEqual(shown({ sections: ['Heaps'] }), [8, 9, 10])
+  assert.deepEqual(shown({ headings: ['Heaps', 'To do'] }), [8, 9, 10, 11])
+  assert.deepEqual(shown({ sections: ['Gone'] }), [])
 })
 
 // ---------- a note written in Blank ----------

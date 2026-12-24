@@ -214,6 +214,7 @@ const POINTS_MAX = 2000
 // A point's heading, and a key fact's, is kept to this many characters.
 const HEADING_MAX = 300
 const CARDS_AT_ONCE = 200
+const TOPICS_AT_ONCE = 100
 // A sample's cards are kept here, up to this many; everyone else's go to GetFlashed through Tidal.
 const SAMPLE_CARDS = 200
 const bytesOf = (...texts) => texts.reduce((n, t) => n + Buffer.byteLength(t), 0)
@@ -363,10 +364,12 @@ route('POST', '/api/subjects', async (req, res, { account }) => {
   send(res, 200, { subject: subjectsOf(db, account.id, now()).find(s => s.id === added.id) })
 })
 
+// What New topic starts from: the account's sources and subjects, and the names its topics have.
 route('GET', '/api/sources', async (req, res, { account }) => {
   await study.refresh(account.id)
   const rows = db.all('select id, subject_id, kind, title, updated, item_count, notes_id from sources where account_id = ? and retired = 0 order by updated desc', account.id)
-  send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(db, account.id, now()) })
+  const topics = db.all('select subject_id as subjectId, name from topics where account_id = ? order by id', account.id)
+  send(res, 200, { sources: rows.map(s => sourceOut(s, false)), subjects: subjectsOf(db, account.id, now()), topics })
 })
 
 route('GET', '/api/sources/:id', (req, res, { account, params }) => send(res, 200, sourceOut(own('sources', params.id, account.id))))
@@ -933,25 +936,50 @@ function checkPoints(points) {
   })
 }
 
-// A new topic is a new star, placed in its subject's region as it is made.
+/** A topic as the page sends it ({ name, selection, points }), checked and ready to keep. */
+const checkTopic = t => {
+  const name = str(t.name, 120)
+  const points = checkPoints(t.points)
+  return { name, selection: JSON.stringify(t.selection ?? null), points: JSON.stringify(points), count: points.length }
+}
+
+/** Adds topics to the subject, all of them or (with no room for them all) none, and gives back their rows. A new topic is
+ * a new star, placed in its subject's region as it is made. */
+function addTopics(account, subject, source, topics) {
+  const cap = capFor(account, 1000, 100)
+  const total = db.get('select count(*) as n from topics where account_id = ?', account.id).n + topics.length
+  if (total > cap) {
+    const most = `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} topics`
+    throw new HttpError(507, topics.length === 1 ? `${most}. Delete one to make room.` : `${most}, and these would make ${fmt(total)}. Add fewer, or delete some to make room.`)
+  }
+  roomForRows(account, topics.reduce((n, t) => n + ROW_BYTES + bytesOf(t.name, t.selection, t.points), 0))
+  return db.tx(() => {
+    const ids = topics.map(t => db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, point_count, created, updated)
+      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, source?.kind ?? 'keyfacts', t.name, t.selection, t.points, t.count, now(), now()).lastInsertRowid)
+    ensureSky(db, account.id)
+    return ids.map(id => db.get('select * from topics where id = ? and account_id = ?', id, account.id))
+  })
+}
+
 route('POST', '/api/topics', async (req, res, { account }) => {
   const b = await readJson(req)
   const subject = openSubject(b.subjectId, account.id)
   const source = b.sourceId != null ? listedSource(b.sourceId, account.id) : null
   if (source && source.subject_id !== subject.id) throw new HttpError(409, 'That source belongs to another subject.')
-  const sourceKind = source ? source.kind : 'keyfacts'
-  const name = str(b.name, 120)
-  const points = checkPoints(b.points)
-  const cap = capFor(account, 1000, 100)
-  if (db.get('select count(*) as n from topics where account_id = ?', account.id).n >= cap) {
-    throw new HttpError(507, `${account.sample ? 'The sample can' : 'You can'} have up to ${fmt(cap)} topics. Delete one to make room.`)
-  }
-  const [selection, pointsText] = [JSON.stringify(b.selection ?? null), JSON.stringify(points)]
-  roomForRows(account, ROW_BYTES + bytesOf(name, selection, pointsText))
-  const r = db.run(`insert into topics (account_id, subject_id, source_id, source_kind, name, selection, points, point_count, created, updated)
-    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, account.id, subject.id, source?.id ?? null, sourceKind, name, selection, pointsText, points.length, now(), now())
-  ensureSky(db, account.id)
-  send(res, 201, topicOut(db.get('select * from topics where id = ? and account_id = ?', r.lastInsertRowid, account.id), true))
+  const [made] = addTopics(account, subject, source, [checkTopic(b)])
+  send(res, 201, topicOut(made, true))
+})
+
+// Several topics from one note, one for each of its headings: in the note's subject, all of them or none.
+route('POST', '/api/sources/:id/topics', async (req, res, { account, params }) => {
+  const { topics } = await readJson(req)
+  const source = listedSource(params.id, account.id)
+  const subject = openSubject(source.subject_id, account.id)
+  if (!Array.isArray(topics) || !topics.length) throw new HttpError(400, 'There are no topics to add.')
+  if (topics.length > TOPICS_AT_ONCE) throw new HttpError(400, `You can add up to ${TOPICS_AT_ONCE} topics at once.`)
+  if (!topics.every(isObject)) throw new HttpError(400, 'A topic could not be read.')
+  const made = addTopics(account, subject, source, topics.map(checkTopic))
+  send(res, 201, { topics: made.map(t => topicOut(t)) })
 })
 
 // The topic with its star now, its life over the last 60 days, and its sitting to carry on, if one is open (sittings.mjs).

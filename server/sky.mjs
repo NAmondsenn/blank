@@ -54,7 +54,9 @@ function seeded(seed) {
   }
 }
 
-const nearest = (x, y, taken) => taken.reduce((d, p) => Math.min(d, Math.hypot(p.x - x, p.y - y)), Infinity)
+// Whether a place is `gap` or more from every one of the stars: asked thousands of times for a star in a full sky, so it
+// stops at the first that is too near.
+const clearOf = (x, y, stars, gap) => stars.every(p => (p.x - x) ** 2 + (p.y - y) ** 2 >= gap * gap)
 
 // Of CANDIDATES seeded points in the disc, the one nearest the region's middle that keeps SPACING from the subject's
 // own stars and GAP from every other subject's; with `claims`, only where the subject's claim is the strongest.
@@ -65,7 +67,7 @@ function nearestFree(region, r, own, others, claims, rnd) {
     const d = r * Math.sqrt(rnd())
     const x = Math.round(region.cx + d * Math.cos(a))
     const y = Math.round(region.cy + d * Math.sin(a))
-    if (nearest(x, y, others) < GAP || nearest(x, y, own) < SPACING) continue
+    if (!clearOf(x, y, own, SPACING) || !clearOf(x, y, others, GAP)) continue
     if (claims && !claims({ x, y })) continue
     const c = Math.hypot(x - region.cx, y - region.cy)
     if (!best || c < best.c) best = { x, y, c }

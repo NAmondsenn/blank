@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   lifeChart, litBeforeWindow, lifeSaid, sittingWords, openSittingWords, missedText, pointText, missedPointText, canJoin, joinPoints,
   rangeLabel, starName, slidesName, noteName, uploadErrorText, NAME_MAX, POINTS_MAX, tooManyPoints, pointsText, pointsToRecall,
+  eachHeading, eachRow, addEach, namesTaken, wentIn, EACH_MAX,
 } from '../src/lib/topic.ts'
 import { PdfReadError } from '../src/lib/pdf-error.ts'
 import { ApiError, UNREACHABLE } from '../src/lib/api.ts'
@@ -239,4 +240,71 @@ test("naming a star says how many points it has, with a thousands separator as t
   assert.equal(pointsToRecall(1), '1 point to recall.')
   assert.equal(pointsToRecall(12), '12 points to recall.')
   assert.equal(pointsToRecall(2345), '2,345 points to recall.')
+})
+
+// ---------- a topic for each heading ----------
+
+const NOTE = {
+  id: 7,
+  title: 'Week 3: Cross-site scripting',
+  blocks: [
+    { type: 'bullet', depth: 0, text: 'Input reaches the page unescaped.' },
+    { type: 'heading', level: 2, text: 'Stored  XSS' },
+    { type: 'bullet', depth: 0, text: 'The script is saved on the server.' },
+    { type: 'bullet', depth: 0, text: 'It runs for every visitor.' },
+    { type: 'heading', level: 2, text: 'Defences' },
+    { type: 'bullet', depth: 0, text: 'Escape output.' },
+  ],
+}
+
+test('a topic for each heading is named after it, and what comes before the first after the note', () => {
+  assert.deepEqual(eachHeading(NOTE, null).map(t => [t.name, t.start, t.selection, t.points.map(p => p.id)]), [
+    ['Cross-site scripting', true, { note: 7, sections: null, without: ['Stored  XSS', 'Defences'] }, ['b0']],
+    ['Stored XSS', false, { note: 7, sections: ['Stored  XSS'] }, ['b2', 'b3']],
+    ['Defences', false, { note: 7, sections: ['Defences'] }, ['b5']],
+  ])
+  assert.deepEqual(eachHeading(NOTE, ['Defences']).map(t => t.name), ['Defences'])
+  const long = eachHeading({ ...NOTE, blocks: [{ type: 'heading', level: 1, text: 'word '.repeat(60) }, NOTE.blocks[0]] }, null)
+  assert.ok(long[0].name.length <= NAME_MAX)
+})
+
+const none = namesTaken([])
+const topic = (name, points = 3, more = {}) => ({ name, start: false, selection: null, points: Array.from({ length: points }, (_, i) => ({ id: `p${i}` })), on: null, ...more })
+
+test("a topic by a name the subject has already isn't added unless ticked, and its row says why", () => {
+  const taken = namesTaken(['stored xss', 'Heaps'])
+  assert.deepEqual(eachRow(topic('Stored  XSS'), taken), { on: false, can: true, says: '3 points. You already have a topic with this name.' })
+  assert.deepEqual(eachRow(topic('Stored XSS', 3, { on: true }), taken).on, true)
+  assert.deepEqual(eachRow(topic('Defences', 1), taken), { on: true, can: true, says: '1 point' })
+  assert.deepEqual(eachRow(topic('Defences', 1, { on: false }), taken).on, false)
+  assert.equal(eachRow(topic('XSS', 9, { start: true }), taken).says, '9 points from before the first heading')
+})
+
+test('a topic with no name says so while it is ticked, and one of too many points can never be', () => {
+  assert.deepEqual(eachRow(topic('  '), none), { on: true, can: true, says: '3 points. It needs a name.' })
+  assert.equal(eachRow(topic('', 3, { on: false }), none).says, '3 points')
+  assert.deepEqual(eachRow(topic('Everything', 2001, { on: true }), none), { on: false, can: false, says: '2,001 points. A topic can have up to 2,000.' })
+})
+
+test('the button counts what it will add, and waits for a tick, a name and no more than the most at once', () => {
+  assert.deepEqual(addEach([topic('A'), topic('B'), topic('C', 3, { on: false })], none), { count: 2, ready: true, label: 'Add 2 topics', says: '' })
+  assert.deepEqual(addEach([topic('A'), topic('B')], namesTaken(['b'])), { count: 1, ready: true, label: 'Add 1 topic', says: '' })
+  assert.deepEqual(addEach([topic('A', 3, { on: false })], none), { count: 0, ready: false, label: 'Add the topics', says: '' })
+  assert.equal(addEach([topic('A'), topic(' ')], none).ready, false)
+  assert.equal(addEach([topic('A'), topic(' ', 3, { on: false })], none).ready, true)
+  const most = Array.from({ length: EACH_MAX }, (_, i) => topic(`T${i}`))
+  assert.equal(addEach(most, none).ready, true)
+  assert.deepEqual(addEach([...most, topic('One more')], none), {
+    count: 101, ready: false, label: 'Add 101 topics', says: 'You can add up to 100 topics at once. Untick some to go on.',
+  })
+})
+
+test('topics sent with no reply went in when the subject has every name that was new to it', () => {
+  const had = namesTaken(['Heaps'])
+  const now = (...names) => namesTaken(['Heaps', ...names])
+  assert.equal(wentIn(['Stored  XSS', 'Defences'], had, now('stored xss', 'Defences')), true)
+  assert.equal(wentIn(['Stored XSS', 'Defences'], had, now()), false)
+  assert.equal(wentIn(['Stored XSS', 'Defences'], had, now('Defences')), false, 'they go in together, so that one was made elsewhere')
+  assert.equal(wentIn(['Heaps', 'Defences'], had, now('Defences')), true)
+  assert.equal(wentIn(['Heaps'], had, now()), false, 'a name the subject had already says nothing')
 })

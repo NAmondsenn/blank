@@ -1,9 +1,10 @@
 // A star's own page and a new star: the life chart's shape (a line that falls between sittings and goes straight up at
-// each one, over quiet stage bands), what each sitting's row says, the points' words, the names a new star starts with
-// and a PDF's failures as sentences. Pure, so test/topic.test.mjs runs this file in Node with type stripping (only
-// erasable syntax here, and the imports keep their .ts so Node can follow them).
-import type { OpenSitting, Point, Sitting, Stage } from './types'
+// each one, over quiet stage bands), what each sitting's row says, the points' words, the names a new star starts with,
+// a note's headings as a topic each, and a PDF's failures as sentences. Pure, so test/topic.test.mjs runs this file in
+// Node with type stripping (only erasable syntax here, and the imports keep their .ts so Node can follow them).
+import type { Block, OpenSitting, Point, Sitting, Stage } from './types'
 import { ApiError } from './api.ts'
+import { noteParts } from './points.ts'
 import { marksText } from './sitting.ts'
 import { stageLabel } from './sky.ts'
 import { durationText } from './tonight.ts'
@@ -214,6 +215,58 @@ export function slidesName(title: string, chosen: readonly number[]): string {
 /** A star from a note: the one section picked, else the note's title without its week ("Week 3: "). */
 export function noteName(title: string, sections: readonly string[] | null): string {
   return starName(sections?.length === 1 ? sections[0] : title.replace(/^Week \d+:\s*/, ''))
+}
+
+// ---------- a topic for each heading ----------
+
+/** One of the topics a note makes when each of its headings is one, before they are added: its name, whether it is what
+ * comes before the first heading, what of the note it is made from, its points, and whether the user ticked or unticked
+ * it (null: neither). */
+export type EachTopic = { name: string; start: boolean; selection: unknown; points: Point[]; on: boolean | null }
+
+/** The most topics that can be added at once: the server's cap. */
+export const EACH_MAX = 100
+
+/** A note's headings as a topic each (the ones picked, or for the whole note every one there is to pick, `also` included),
+ * named after them; what comes before the first is named after the note. */
+export function eachHeading(note: { id: number; title: string; blocks: Block[] }, sections: string[] | null, also: string | null = null): EachTopic[] {
+  return noteParts(note.title, note.blocks, sections, also).map(p => ({
+    name: noteName(note.title, p.heading == null ? null : [p.heading]), start: p.heading == null, selection: { note: note.id, ...p.selection }, points: p.points, on: null,
+  }))
+}
+
+const nameKey = (name: string) => name.replace(/\s+/g, ' ').trim().toLowerCase()
+/** The names a subject's topics have, to look one up whatever its case or spacing. */
+export const namesTaken = (names: readonly string[]): ReadonlySet<string> => new Set(names.map(nameKey))
+
+/** Whether topics sent with no reply went in after all, by the names their subject had as they were sent and has now: they go
+ * in together or not at all, so every name that was new to it is there. */
+export function wentIn(sent: readonly string[], had: ReadonlySet<string>, now: ReadonlySet<string>): boolean {
+  const added = sent.map(nameKey).filter(name => !had.has(name))
+  return added.length > 0 && added.every(name => now.has(name))
+}
+
+/** How one of them stands: whether it will be added, whether it can be, and the line under its name. One by a name the
+ * subject has already is left out until the user ticks it, so a note come back to adds only what is new. */
+export function eachRow(t: EachTopic, taken: ReadonlySet<string>): { on: boolean; can: boolean; says: string } {
+  const count = `${pointsText(t.points.length)}${t.start ? ' from before the first heading' : ''}`
+  if (t.points.length > POINTS_MAX) return { on: false, can: false, says: `${count}. A topic can have up to 2,000.` }
+  const had = taken.has(nameKey(t.name))
+  const on = t.on ?? !had
+  return { on, can: true, says: had ? `${count}. You already have a topic with this name.` : on && !t.name.trim() ? `${count}. It needs a name.` : count }
+}
+
+/** The button that adds them: how many, whether they can be added yet, its words, and the line over it when there are too
+ * many. */
+export function addEach(topics: readonly EachTopic[], taken: ReadonlySet<string>): { count: number; ready: boolean; label: string; says: string } {
+  const adding = topics.filter(t => eachRow(t, taken).on)
+  const count = adding.length
+  return {
+    count,
+    ready: count > 0 && count <= EACH_MAX && adding.every(t => t.name.trim()),
+    label: count ? `Add ${many(count, 'topic', 'topics')}` : 'Add the topics',
+    says: count > EACH_MAX ? `You can add up to ${EACH_MAX} topics at once. Untick some to go on.` : '',
+  }
 }
 
 // ---------- a PDF's failures ----------

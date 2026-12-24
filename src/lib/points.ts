@@ -39,20 +39,66 @@ export function headingRanges(blocks: Block[]) {
 /** The words of the sections picked, by their keys. */
 export const sectionNames = (keys: readonly string[]) => keys.map(k => k.split('\u0000')[0])
 
+/** The headings a topic can be made from: the first two levels the note uses, whichever they are, and `also`, the one a
+ * link named, whatever its level. */
+export function headingsToPick(blocks: Block[], also: string | null = null) {
+  const ranges = headingRanges(blocks)
+  const levels = [...new Set(ranges.map(r => r.level))].sort((a, b) => a - b).slice(0, 2)
+  return ranges.filter(r => levels.includes(r.level) || r.key === also)
+}
+
+/** What of a note a topic was made from, as the topic keeps it: the sections picked, by their keys (none: the whole note),
+ * less any in there that are topics of their own (`without`). A topic from before sections had keys names them by their
+ * words (`headings`). */
+export type NoteSelection = { sections?: string[] | null; without?: string[]; headings?: string[] | null }
+
+/** Whether a block, by its index, is in the selection: a section's heading is, with everything under it. */
+export function inSelection(blocks: Block[], selection: NoteSelection | null): (i: number) => boolean {
+  const { sections, without = [], headings } = selection ?? {}
+  const ranges = headingRanges(blocks)
+  const picked = sections ? ranges.filter(r => sections.includes(r.key)) : headings ? ranges.filter(r => headings.includes(r.text)) : null
+  const left = ranges.filter(r => without.includes(r.key))
+  const inside = (some: typeof ranges, i: number) => some.some(r => i >= r.index && i < r.end)
+  return i => (!picked || inside(picked, i)) && !inside(left, i)
+}
+
+/** Each block's points, by its index, under the heading above it (the note's title before the first). */
+function blockPoints(title: string, blocks: Block[]): Point[][] {
+  let heading = title
+  return blocks.map((b, i) => {
+    if (b.type === 'heading') { heading = b.text; return [] }
+    if (b.type === 'image') return [{ id: `b${i}`, kind: 'whole', heading, text: b.caption || 'Picture', image: b.src }]
+    const parts = b.type === 'para' ? sentences(b.text) : [b.text]
+    return parts.map((text, j) => ({ id: parts.length > 1 ? `b${i}s${j}` : `b${i}`, kind: 'text', heading, text }))
+  })
+}
+
 /** A note's points: all of it, or the sections picked, by their keys (headingRanges). */
 export function notePoints(title: string, blocks: Block[], sections: string[] | null): Point[] {
-  const ranges = headingRanges(blocks)
-  const keep = (i: number) => !sections || ranges.some(r => sections.includes(r.key) && i > r.index && i < r.end)
-  const points: Point[] = []
-  let heading = title
-  blocks.forEach((b, i) => {
-    if (b.type === 'heading') { heading = b.text; return }
-    if (!keep(i)) return
-    if (b.type === 'image') { points.push({ id: `b${i}`, kind: 'whole', heading, text: b.caption || 'Picture', image: b.src }); return }
-    const parts = b.type === 'para' ? sentences(b.text) : [b.text]
-    parts.forEach((t, j) => points.push({ id: parts.length > 1 ? `b${i}s${j}` : `b${i}`, kind: 'text', heading, text: t }))
-  })
-  return points
+  const picked = inSelection(blocks, { sections })
+  return blockPoints(title, blocks).filter((_, i) => picked(i)).flat()
+}
+
+/** A part of a note that is a topic of its own: its heading (null for what comes before the first), its selection and
+ * its points. */
+export type NotePart = { heading: string | null; selection: NoteSelection; points: Point[] }
+
+/** A note as several topics, in its order: one for each heading picked, by their keys, or for the whole note one for each
+ * there is to pick (headingsToPick) and one for what comes before the first. A point goes to the nearest of those
+ * headings above it, so no two topics share one; a heading left with no points makes no topic. */
+export function noteParts(title: string, blocks: Block[], sections: string[] | null, also: string | null = null): NotePart[] {
+  const heads = sections ? headingRanges(blocks).filter(r => sections.includes(r.key)) : headingsToPick(blocks, also)
+  // Whose each block is, by the heading's place in `heads` and one more: a heading inside another takes its blocks back.
+  const whose = blocks.map(() => 0)
+  heads.forEach((r, h) => whose.fill(h + 1, r.index, r.end))
+  const points: Point[][] = [[], ...heads.map(() => [])]
+  blockPoints(title, blocks).forEach((some, i) => points[whose[i]].push(...some))
+  const part = (heading: string | null, picked: string[] | null, inside: typeof heads, own: Point[]): NotePart =>
+    ({ heading, selection: { sections: picked, ...(inside.length ? { without: inside.map(r => r.key) } : {}) }, points: own })
+  return [
+    ...(sections ? [] : [part(null, null, heads, points[0])]),
+    ...heads.map((r, h) => part(r.text, [r.key], heads.filter(o => o.index > r.index && o.index < r.end), points[h + 1])),
+  ].filter(p => p.points.length)
 }
 
 export function slidePoints(slides: Slide[], chosen: number[]): Point[] {
