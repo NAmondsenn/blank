@@ -7,7 +7,7 @@ import { Constellations } from '../components/stars/Constellations'
 import './topics.css'
 
 // Every topic, as Tonight's constellation columns in full: three across on a wide screen, one on a phone. A
-// constellation's header opens the sky on it, a star's row the sky on that star, the others shadowed.
+// constellation's header opens the sky on it, a star's row that topic's own page.
 // With no stars it invites the first (New topic adds a first subject too).
 
 export function TopicsPage() {

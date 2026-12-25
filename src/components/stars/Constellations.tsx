@@ -7,12 +7,9 @@ import { Health, StarRow } from './SkyCard'
 import './constellations.css'
 
 // The constellations as columns (stars-home): each subject's code and name, its health, and its stars, the ones that
-// need attention first, every one (the topics page; Tonight no longer lists them). A star
-// opens the sky toggled to its constellation with that star picked, the others still there, quieter; the header opens
-// the sky on the constellation. Each column's parts share rows with its neighbours' (constellations.css), so a name
-// that wraps doesn't push its bar out of line.
-
-const skyOf = (subjectId: number, starId?: number) => `/sky?subject=${subjectId}${starId == null ? '' : `&star=${starId}`}`
+// need attention first, every one (the topics page; Tonight no longer lists them). A star opens its topic's own page,
+// with its sittings and points; the header opens the sky on the constellation. Each column's parts share rows with its
+// neighbours' (constellations.css), so a name that wraps doesn't push its bar out of line.
 
 export function Constellations({ subjects, stars, level = 3 }: {
   subjects: Subject[]
@@ -37,7 +34,7 @@ function Constellation({ subject, stars, level }: { subject: Subject; stars: Sky
     <section className="con" style={{ '--c': subject.colour } as CSSProperties}>
       <div className="con-top">
         <Heading className="con-head">
-          <Link to={skyOf(subject.id)}>
+          <Link to={`/sky?subject=${subject.id}`}>
             <i aria-hidden="true" />
             <span className="con-code">{subject.code}</span>
             {subject.name && <span className="con-name">{subject.name}</span>}
@@ -51,7 +48,7 @@ function Constellation({ subject, stars, level }: { subject: Subject; stars: Sky
           <p className="con-counts">{countsText(counts)}</p>
           <ul className="con-stars">
             {shown.map(s => (
-              <li key={s.id}><StarRow star={s} to={skyOf(subject.id, s.id)} aside={stageLabel(s.star.stage)} /></li>
+              <li key={s.id}><StarRow star={s} to={`/topic/${s.id}`} aside={stageLabel(s.star.stage)} /></li>
             ))}
           </ul>
         </>

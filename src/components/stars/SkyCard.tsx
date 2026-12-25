@@ -54,7 +54,7 @@ export function StarCard({ star, subject, now, onClose, headingRef }: {
         <div><dt>rounds so far</dt><dd>{star.rounds}</dd></div>
       </dl>
       <Link className="pill sky-go" to={`/sit/${star.id}`}>{verbFor(stage)}</Link>
-      <Link className="sky-open sky-extra" to={`/topic/${star.id}`}>Open the topic</Link>
+      <Link className="sky-open" to={`/topic/${star.id}`}>Open the topic</Link>
     </div>
   )
 }
@@ -131,7 +131,8 @@ export function NeedYou({ stars, now, onPick, calm, className }: {
 }
 
 /** One star as a row of a list: its icon, its name with a line under it, and on the right a word or two (a countdown,
- * its stage). A link when it has somewhere to go (Tonight's lists open the sky on it), else a button that picks it. */
+ * its stage). A link when it has somewhere to go (Tonight's list opens the sky on it, Topics its own page), else a button
+ * that picks it. */
 export function StarRow({ star, to, onPick, line, aside, size = 26 }: {
   star: SkyStar; to?: string; onPick?: (id: number) => void; line?: string; aside?: ReactNode; size?: number
 }) {

@@ -74,7 +74,7 @@ A sitting is one go at a topic: as many rounds as you like, each written and mar
 
 ### Topics and sources
 
-- **Topics** lists every subject's topics, constellation by constellation. A subject removed in Tidal says "Removed in Tidal. Its stars stay in your sky."
+- **Topics** lists every subject's topics, constellation by constellation. A topic opens its page, and a subject's name opens the sky on its constellation. A subject removed in Tidal says "Removed in Tidal. Its stars stay in your sky."
 - **The topic page.** The star, a chart of its life over the last 60 days, its sittings (Day, From memory, Best, Rounds, Time), the points most often missed (up to five), and its points. *Tidy the points* edits a point, joins it with the one below or removes it. The topic can be renamed, and deleted after a question (*Delete it* or *Keep it*), which removes its sittings and photos too.
 - **Looking back.** A sitting on the topic page opens on a page of its own, a round at a time: what was written, or the photo of the page, beside the points missed, partly got and got. A round on the missed points, or with hints, says so. The points are the topic's as they are now, and the page says how many have been tidied away since.
 - **New topic**, in four steps: the subject (or *Add a subject*, which adds it in Tidal), what to recall it from, the part to pick, and its name (*Add the topic*). A subject removed in Tidal takes no new topics.
