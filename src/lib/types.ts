@@ -159,6 +159,16 @@ export type RoundDone = RoundSummary & { results: Record<string, Mark> }
  * page's clock (elapsed, in seconds) and go until target as its last activity said. */
 export type OpenSitting = { id: number; started: number; target: number | null; elapsed: number; tidal: TidalTimer; rounds: RoundDone[] }
 
+/** A round of a past sitting: its marks, what was written in it (null when the sitting has more writing than one reply
+ * holds) and the name of the photo of the page. */
+export type RoundBack = RoundDone & { attempt: string | null; photo: string | null }
+/** GET /api/sittings/:id: a past sitting to look back at, with the topic's points as they are now. */
+export type LookBackData = {
+  sitting: Omit<Sitting, 'rounds'> & { rounds: RoundBack[] }
+  topic: { id: number; name: string; points: Point[] }
+  subject: Subject
+}
+
 /** POST /api/sittings/:id/end: the page's clock at the finish, in whole seconds, checked as an activity's (a bad or
  * missing one is a 400 and finishes nothing). */
 export type EndBody = { seconds: number }

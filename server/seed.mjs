@@ -507,10 +507,12 @@ export function seedSample(db, accountId, now) {
           const over = r.kind === 'missed' ? missed : points
           const result = marks(name, over, r.got, `${k}.${j}`)
           missed = over.filter(pt => !result[pt.id])
+          // What was written in it is what it got, a line for each point, so the sitting can be looked back at.
+          const attempt = over.filter(pt => result[pt.id]).map(pt => pt.text).join('\n')
           // A topic is read before its first test ever; from then on it is tested from memory.
           const row = { kind: r.kind, looked: k === 0 && j === 0 ? 1 : 0, got: r.got, total: over.length, created: started + Math.round(((j + 1) / s.rounds.length) * minutes * MINUTE) }
-          db.run(`insert into rounds (sitting_id, n, kind, mode, looked, attempt, results, got, total, created) values (?, ?, ?, 'typed', ?, '', ?, ?, ?, ?)`,
-            sittingId, j + 1, row.kind, row.looked, JSON.stringify(result), row.got, row.total, row.created)
+          db.run(`insert into rounds (sitting_id, n, kind, mode, looked, attempt, results, got, total, created) values (?, ?, ?, 'typed', ?, ?, ?, ?, ?, ?)`,
+            sittingId, j + 1, row.kind, row.looked, attempt, JSON.stringify(result), row.got, row.total, row.created)
           return row
         })
         scores.push(sittingScore({ ended: s.ended }, rows))

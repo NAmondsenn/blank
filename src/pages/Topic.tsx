@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
-import { ArrowLeft, PenLine, Trash2 } from 'lucide-react'
+import type { CSSProperties, MouseEvent } from 'react'
+import { ArrowLeft, ChevronRight, PenLine, Trash2 } from 'lucide-react'
 import { ApiError, api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { SOURCE_LABEL } from '../lib/format'
@@ -8,7 +8,7 @@ import { store } from '../lib/kept'
 import { leftRound } from '../lib/sitting'
 import { useAskFirst, useSize } from '../lib/hooks'
 import { agoText, countdownText, readableColour, stageLabel, verbFor } from '../lib/sky'
-import { NAME_MAX, lifeChart, lifeSaid, litBeforeWindow, missedPointText, missedText, openSittingWords, pointText, sittingWords } from '../lib/topic'
+import { NAME_MAX, UNKNOWN_COLOUR, lifeChart, lifeSaid, litBeforeWindow, missedPointText, missedText, noScoreText, openSittingWords, pointText, sittingWords } from '../lib/topic'
 import type { Point, Sitting, TopicData, TopicFull } from '../lib/types'
 import { group } from '../components/Material'
 import { subjectLine } from '../components/stars/SkyCard'
@@ -21,7 +21,6 @@ import './topic.css'
 // its points, which can be tidied; renaming it and deleting it.
 
 const SHOWN_SITTINGS = 8
-const UNKNOWN_COLOUR = '#a3a8cf'
 /** Room around the life chart's plot: the band labels to its right (less on a chart under 520 px wide) and the dates
  * below. The sheet takes the room the chart was drawn with as custom properties, so the words of an empty chart sit
  * over the plot whatever the width. */
@@ -298,17 +297,22 @@ function OpenRow({ open }: { open: NonNullable<TopicData['open']> }) {
   )
 }
 
+/** A past sitting, which opens to look back at. The whole row takes a tap; the day is the link itself, for a keyboard, a
+ * screen reader or a new tab. */
 function SittingRow({ sitting }: { sitting: Sitting }) {
   const w = sittingWords(sitting)
-  const hintsOnly = sitting.rounds.every(r => r.kind === 'hints')
+  const to = `/sitting/${sitting.id}`
+  const open = (e: MouseEvent) => {
+    if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) navigate(to)
+  }
   return (
-    <tr>
-      <th scope="row">{w.date}</th>
+    <tr className="topic-past" title="Look back at this sitting" onClick={open}>
+      <th scope="row"><Link to={to}>{w.date}</Link></th>
       {w.best != null
         ? <><td className={w.memory ? 'topic-score' : 'topic-dim'}>{w.memory ?? 'Read first'}</td><td className="topic-score">{w.best}</td></>
-        : <td colSpan={2} className="topic-dim">{hintsOnly ? 'Hint rounds only' : 'No full round'}</td>}
+        : <td colSpan={2} className="topic-dim">{noScoreText(sitting.rounds)}</td>}
       <td>{w.rounds}</td>
-      <td>{w.time}</td>
+      <td>{w.time}<ChevronRight size={16} aria-hidden="true" /></td>
     </tr>
   )
 }

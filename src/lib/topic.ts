@@ -2,7 +2,7 @@
 // each one, over quiet stage bands), what each sitting's row says, the points' words, the names a new star starts with,
 // a note's headings as a topic each, and a PDF's failures as sentences. Pure, so test/topic.test.mjs runs this file in
 // Node with type stripping (only erasable syntax here, and the imports keep their .ts so Node can follow them).
-import type { Block, OpenSitting, Point, Sitting, Stage } from './types'
+import type { Block, OpenSitting, Point, RoundSummary, Sitting, Stage } from './types'
 import { ApiError } from './api.ts'
 import { noteParts } from './points.ts'
 import { marksText } from './sitting.ts'
@@ -14,6 +14,9 @@ const DAY = 86_400_000
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
 const tenth = (v: number) => Math.round(v * 10) / 10
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+/** A topic's colour when its subject can't be read. */
+export const UNKNOWN_COLOUR = '#a3a8cf'
 
 // ---------- the life chart ----------
 
@@ -118,6 +121,9 @@ export function sittingWords(s: Sitting): { date: string; memory: string | null;
     time: durationText(s.seconds),
   }
 }
+
+/** What stands for the scores of a sitting with no full round. */
+export const noScoreText = (rounds: readonly RoundSummary[]) => (rounds.every(r => r.kind === 'hints') ? 'Hint rounds only' : 'No full round')
 
 /** The sitting still open, under way: its day, its rounds so far and its clock, no score yet. */
 export function openSittingWords(open: OpenSitting): { date: string; rounds: string; time: string } {

@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
 import { gotOf, litSpoken, litText, markOfKey, markRange, nextMark } from '../../lib/sitting'
 import type { Mark, Point } from '../../lib/types'
 import { group } from '../../components/Material'
 import { SlideImage } from '../../components/SlideImage'
 import { useMedia } from '../../lib/hooks'
+import { Attempt } from './Attempt'
 import { LitStar } from './Controls'
 import type { Sitting } from './useSitting'
 
@@ -85,7 +86,12 @@ export function MarkStep({ s }: { s: Sitting }) {
 
   return (
     <main className="sit-main sit-mark">
-      <Attempt s={s} />
+      <Attempt
+        title="Your attempt"
+        text={s.mode === 'paper' ? '' : s.attempt}
+        photo={s.mode === 'paper' ? s.photo?.url ?? null : null}
+        none={s.mode === 'paper' && !s.photo ? 'On paper. Have your page next to you.' : ''}
+      />
       <section className="sit-points" aria-labelledby="sit-points-title">
         <h2 id="sit-points-title" className="sit-step" ref={heading} tabIndex={-1}>Light what you got</h2>
         <p className="sit-lead" id={keysId}>
@@ -113,43 +119,6 @@ export function MarkStep({ s }: { s: Sitting }) {
         </div>
       </section>
     </main>
-  )
-}
-
-/** The user's attempt: the words the user typed, or the photo of the user's page. On a phone it sits above the points, folded to a few lines. */
-function Attempt({ s }: { s: Sitting }) {
-  const [open, setOpen] = useState(false)
-  const [long, setLong] = useState(false)
-  const body = useRef<HTMLDivElement>(null)
-  const stacked = useMedia('(max-width: 899px)')
-  // Whether it runs past its folded height: read again as it lays out (fonts, a photo loading, a turned phone).
-  useLayoutEffect(() => {
-    const el = body.current
-    if (!el || !stacked) {
-      setLong(false)
-      return
-    }
-    const read = () => setLong(el.scrollHeight > el.clientHeight + 2)
-    read()
-    const watch = new ResizeObserver(read)
-    watch.observe(el)
-    if (el.firstElementChild) watch.observe(el.firstElementChild)
-    return () => watch.disconnect()
-  }, [stacked, s.attempt, s.photo])
-  return (
-    <section className="sit-attempt" aria-labelledby="sit-attempt-title" data-open={open || !stacked || undefined} data-long={long || undefined}>
-      <h3 id="sit-attempt-title">Your attempt</h3>
-      <div className="sit-attempt-body" ref={body}>
-        {s.mode === 'paper'
-          ? (s.photo ? <img className="sit-attempt-photo" src={s.photo.url} alt="Your page" /> : <p className="sit-attempt-none">On paper. Have your page next to you.</p>)
-          : <p className="sit-attempt-text">{s.attempt}</p>}
-      </div>
-      {stacked && (long || open) && (
-        <button type="button" className="sit-link sit-fold" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-          {open ? 'Fold it away' : 'Show all of it'}
-        </button>
-      )}
-    </section>
   )
 }
 

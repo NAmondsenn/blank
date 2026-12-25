@@ -75,12 +75,30 @@ export function examsOf(db, accountId) {
 // the columns the pages use, never a round's attempt (up to 100,000 characters) or photo. Only the
 // account's own: another account's topic id reads as a topic with no sittings.
 export function topicHistory(db, accountId, topicId) {
-  const sittings = db.all('select id, started, ended, seconds, target from sittings where topic_id = ? and account_id = ? order by started',
+  const sittings = db.all('select id, started, ended, seconds, elapsed, target from sittings where topic_id = ? and account_id = ? order by started',
     topicId, accountId)
   const rounds = db.all(`select r.sitting_id, r.n, r.kind, r.mode, r.looked, r.got, r.total, r.created, r.results from rounds r
     join sittings s on s.id = r.sitting_id where s.topic_id = ? and s.account_id = ? order by r.sitting_id, r.n`, topicId, accountId)
   const bySitting = group(rounds, r => r.sitting_id)
   return { sittings, rounds, bySitting, scores: sittings.map(s => sittingScore(s, bySitting.get(s.id) || [])) }
+}
+
+// The most of a sitting's writing read at once, in bytes: far more than anyone writes in one sitting, and far less than its
+// 200 rounds of up to 100,000 characters could come to, which would be more than the server has memory for.
+const WRITING_MOST = 4 * 1024 ** 2
+
+// One sitting's rounds to look back at, in order: each with its marks, its photo's name and what was written in it. The
+// writing is read a round at a time up to `most` bytes in all; an attempt past that is null. Only the account's own:
+// another account's sitting id reads as a sitting with no rounds.
+export function roundsWritten(db, accountId, sittingId, most = WRITING_MOST) {
+  const rounds = db.all(`select r.id, r.n, r.kind, r.mode, r.looked, r.got, r.total, r.created, r.photo, r.results, octet_length(r.attempt) as size
+    from rounds r join sittings s on s.id = r.sitting_id where r.sitting_id = ? and s.account_id = ? order by r.n`, sittingId, accountId)
+  let left = most
+  return rounds.map(({ id, size, results, ...r }) => {
+    left -= size
+    const attempt = !size ? '' : left < 0 ? null : db.get('select attempt from rounds where id = ?', id).attempt
+    return { ...r, results: JSON.parse(results), attempt }
+  })
 }
 
 // Every topic of the account whose subject is there, with its sittings and the star they make at `at`, in three

@@ -90,6 +90,13 @@
 .topic-sittings th:first-child, .topic-sittings td:first-child { padding-left: 0; }
 .topic-sittings thead th { padding-top: 4px; border-top: 0; font-size: 13px; font-weight: 500; color: var(--dim); }
 .topic-sittings tbody th { font-weight: 600; white-space: nowrap; }
+/* A past sitting opens to look back at: the row lights up under the pointer, and the chevron at its end says it opens. */
+.topic-past { cursor: pointer; }
+.topic-past a { text-decoration: none; }
+.topic-past:hover a { text-decoration: underline; text-underline-offset: 3px; }
+.topic-past td:last-child { position: relative; padding-right: 24px; }
+.topic-past svg { position: absolute; right: 0; top: 13px; color: var(--dim); }
+.topic-past:hover svg { color: var(--text); }
 .topic-score { white-space: nowrap; }
 .topic-sittings .topic-dim { color: var(--dim); }
 .topic-underway { color: var(--stage-nova); font-weight: 600; }
@@ -194,6 +201,10 @@
   .topic-panel { padding: 18px; }
   .topic-panel h2 { font-size: 18px; }
   .topic-sittings th, .topic-sittings td { padding: 9px 5px; font-size: 14px; }
+  /* Rows a thumb can hit, 44 px and over; the chevron stands in the panel's own margin, leaving the numbers their room. */
+  .topic-sittings tbody th, .topic-sittings tbody td { padding-block: 12px; }
+  .topic-past td:last-child { padding-right: 0; }
+  .topic-past svg { right: -15px; top: 15px; }
   .topic-pointlist { columns: auto; }
 }
 

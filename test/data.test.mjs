@@ -71,7 +71,7 @@ test("a topic's history reads only what the pages use: never a round's attempt o
   db.run(`update rounds set attempt = ?, photo = ? where sitting_id in (select id from sittings where topic_id = ?)`, 'x'.repeat(100_000), `${owner}-${'a'.repeat(24)}.jpg`, topic)
   const { sittings, rounds } = topicHistory(db, owner, topic)
   assert.deepEqual(Object.keys(rounds[0]).sort(), ['created', 'got', 'kind', 'looked', 'mode', 'n', 'results', 'sitting_id', 'total'])
-  assert.deepEqual(Object.keys(sittings[0]).sort(), ['ended', 'id', 'seconds', 'started', 'target'])
+  assert.deepEqual(Object.keys(sittings[0]).sort(), ['elapsed', 'ended', 'id', 'seconds', 'started', 'target'])
   db.raw.close()
 })
 
@@ -236,12 +236,16 @@ test('the sample sky matches the mockup and reads the same on any day of the wee
     assert.deepEqual(novaUnseen(sky, now), [byName('Neural networks').id], when)
 
     // Every round's marks add up to its score and cover what it should; every sitting ended before now.
-    for (const r of db.all(`select r.kind, r.results, r.got, r.total, t.name, json_array_length(t.points) as points from rounds r
+    // What was written in it is what it got, so a sitting can be looked back at.
+    for (const r of db.all(`select r.kind, r.attempt, r.results, r.got, r.total, t.name, t.points from rounds r
       join sittings s on s.id = r.sitting_id join topics t on t.id = s.topic_id where t.account_id = ?`, accountId)) {
-      const marks = Object.values(JSON.parse(r.results))
+      const results = JSON.parse(r.results)
+      const marks = Object.values(results)
+      const points = JSON.parse(r.points)
       assert.equal(marks.reduce((a, b) => a + b, 0), r.got, r.name)
       assert.equal(marks.length, r.total, r.name)
-      if (r.kind !== 'missed') assert.equal(r.total, r.points, r.name)
+      if (r.kind !== 'missed') assert.equal(r.total, points.length, r.name)
+      assert.equal(r.attempt, points.filter(p => results[p.id] === 1).map(p => p.text).join('\n'), r.name)
     }
     for (const s of db.all('select started, ended from sittings where account_id = ?', accountId)) assert.ok(s.started < s.ended && s.ended <= now, when)
 

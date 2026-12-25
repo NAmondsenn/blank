@@ -30,6 +30,7 @@ The first stable version of Blank: a self-hosted active recall site for revising
 - Tonight: a window that fills itself with the stars there are and widens as topics are added, the stars that need you, the one to do next, the next exam, how much of the sky is still bright, this week's revising and the stars healed.
 - The sky: a constellation for each subject on a sky with no edge, which grows as subjects and topics are added and keeps constellations well apart; stars placed once and never moved, star and constellation cards, a key, and zooming, dragging, pinching and moving between stars with the keyboard.
 - Topics, constellation by constellation, and a page for each topic with its star's life over 60 days, its sittings and the points most often missed, where its points can be tidied and the topic renamed or deleted.
+- Looking back at a past sitting from its topic's page: what was written in each round, or the photo of the page, beside the points missed and got.
 
 #### Sources
 

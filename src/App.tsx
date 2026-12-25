@@ -11,6 +11,7 @@ import { SkyDefs } from './components/stars/SkyDefs'
 import { NewTopic } from './pages/NewTopic'
 import { TopicPage } from './pages/Topic'
 import { SittingPage } from './pages/Sitting'
+import { LookBackPage } from './pages/LookBack'
 import { FrontPage } from './pages/SignIn'
 import { SkyPage } from './pages/Sky'
 import { TonightPage } from './pages/Tonight'
@@ -33,7 +34,7 @@ const SECTIONS: { id: Section; to: string; label: string; tab: string }[] = [
 function sectionOf(path: string): Section | null {
   if (match(path, '/')) return 'tonight'
   if (match(path, '/sky')) return 'sky'
-  if (match(path, '/topics') || match(path, '/topic/:id')) return 'topics'
+  if (match(path, '/topics') || match(path, '/topic/:id') || match(path, '/sitting/:id')) return 'topics'
   if (match(path, '/new')) return 'new'
   return null
 }
@@ -120,6 +121,7 @@ function Shell({ me, error, onRetry, path, onMe }: { me: Me | null; error: strin
   let page
   if (section === 'sky') page = <SkyPage path={path} />
   else if ((m = match(path, '/topic/:id'))) page = <TopicPage key={m.id} id={Number(m.id)} account={me.account.id} />
+  else if ((m = match(path, '/sitting/:id'))) page = <LookBackPage key={m.id} id={Number(m.id)} />
   else if (section === 'new') page = <NewTopic key={path} path={path} account={me.account.id} sample={isSample(me.account)} />
   else if (section === 'topics') page = <TopicsPage />
   else page = <TonightPage />

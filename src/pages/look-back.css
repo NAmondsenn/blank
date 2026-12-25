@@ -1,0 +1,57 @@
+/* A past sitting looked back at (LookBack.tsx), on the topic page's own width and header: the day, a chip for each round,
+   then what was written beside the round's points. The writing is marking's own panel (Attempt, sitting.css). */
+
+.look-back { max-width: 100%; }
+.look-back svg { flex: none; }
+.look-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-head { padding: 22px 0 26px; }
+.look-head h1 { margin-top: 10px; font-size: 44px; line-height: 1.1; font-weight: 400; letter-spacing: -0.03em; }
+.look-head .topic-facts { margin-top: 10px; font-size: 16px; }
+
+.look-rounds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.look-rounds .sit-chip b { margin-left: 4px; font-weight: 600; opacity: 0.75; font-variant-numeric: tabular-nums; }
+
+.look-round { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+/* The writing is all there, with nothing to scroll inside it. Beside a longer list of points it stays in view as the page
+   scrolls: from its top, or, when it is taller than the screen, once its end has come up. */
+.look-wrote { position: sticky; top: min(24px, calc(100vh - var(--wrote) - 24px)); }
+.look .sit-attempt { position: static; min-height: 0; max-height: none; overflow: visible; }
+
+.look-points h2 { font-size: 26px; line-height: 1.2; font-weight: 400; letter-spacing: -0.02em; }
+.look-note { margin-top: 6px; font-size: 15px; color: var(--dim); }
+.look-gone { margin-top: 22px; }
+.look-group { margin-top: 22px; }
+.look-group h3 { font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--dim); }
+.look-group h3 span { margin-left: 4px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.look-group[data-mark='1'] h3 { color: var(--stage-shining); }
+.look-group[data-mark='0.5'] h3 { color: var(--stage-cooling); }
+.look-group ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.look-group li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; padding: 6px 0; font-size: 16px; line-height: 1.5; }
+/* What was missed is what there is to see here, so its ring is clearer than while marking. */
+.look-group .sit-star-ring { stroke: rgba(163, 168, 207, 0.9); }
+.look-group .sit-star-ember { fill: rgba(163, 168, 207, 0.9); }
+.look-group li > span { padding-top: 2px; overflow-wrap: anywhere; }
+
+@media (max-width: 899px) {
+  .look-round { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .look-wrote { position: static; }
+}
+
+@media (max-width: 760px) {
+  .look-head { padding: 16px 0 20px; }
+  .look-head .topic-con { justify-content: flex-start; }
+  .look-head h1 { font-size: 34px; }
+  .look-head .topic-facts { font-size: 15px; }
+  /* The rounds in one row, however many, running to the screen's edges and fading where there are more. The room above and
+     below them, taken back by the margins, is for the chosen one's glow, which the scrolling row would cut off. It is
+     positioned so that the words for a screen reader in each chip scroll with it, and don't widen the page. */
+  .look-rounds { position: relative; flex-wrap: nowrap; margin: -24px -16px 0; padding: 24px 16px; overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 48px; scrollbar-width: none; }
+  .look-rounds::-webkit-scrollbar { display: none; }
+  .look-rounds .sit-chip { flex: none; }
+  .look-rounds[data-fade='right'] { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .look-rounds[data-fade='left'] { -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px); mask-image: linear-gradient(90deg, transparent, #000 40px); }
+  .look-rounds[data-fade='both'] {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  }
+}

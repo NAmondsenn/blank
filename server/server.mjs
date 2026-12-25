@@ -20,7 +20,7 @@ import { previewData, previewCache } from './preview.mjs'
 import { ROW_BYTES, openStorage } from './storage.mjs'
 import { lastTested, mostMissed, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
 import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
-import { ensureSky, subjectsOf, examsOf, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
+import { ensureSky, subjectsOf, examsOf, roundsWritten, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample, addSampleSubject } from './seed.mjs'
 import { MAX_SECONDS, keepActivity, openSitting, latestOpenSitting, startIdleSweep } from './sittings.mjs'
 
@@ -226,6 +226,14 @@ function roomForRows(account, bytes) {
   if (refused) throw new HttpError(507, refused)
 }
 
+/** A round as the pages show it (type RoundSummary). */
+const roundOut = r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total })
+/** A sitting as its row on the topic's page has it (type Sitting). One left open too long to carry on, which the hourly
+ * sweep hasn't finished yet, has the clock it was left with. */
+const sittingOut = (s, rounds) => ({
+  id: s.id, started: s.started, seconds: s.ended == null ? s.elapsed : s.seconds, target: s.target, ...sittingSummary(s, rounds), rounds: rounds.map(roundOut),
+})
+
 function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.id)) {
   const points = JSON.parse(t.points)
   const base = {
@@ -238,13 +246,7 @@ function topicOut(t, withHistory = false, h = topicHistory(db, t.account_id, t.i
     ...base,
     points,
     mostMissed: mostMissed(points, h.rounds),
-    sittings: h.sittings.filter(s => h.bySitting.has(s.id)).reverse().map(s => {
-      const rounds = h.bySitting.get(s.id)
-      return {
-        id: s.id, started: s.started, seconds: s.seconds, target: s.target, ...sittingSummary(s, rounds),
-        rounds: rounds.map(r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total })),
-      }
-    }),
+    sittings: h.sittings.filter(s => h.bySitting.has(s.id)).reverse().map(s => sittingOut(s, h.bySitting.get(s.id))),
   }
 }
 
@@ -1176,9 +1178,24 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
   if (first && after.stage === 'nova') {
     db.run('update topics set nova_seen_at = max(coalesce(nova_seen_at, 0), ?) where id = ? and account_id = ?', after.novaAt, s.topic_id, account.id)
   }
-  const rounds = (h.bySitting.get(s.id) || []).map(r => ({ n: r.n, kind: r.kind, mode: r.mode, got: r.got, total: r.total }))
+  const rounds = (h.bySitting.get(s.id) || []).map(roundOut)
   const next = mostUrgent(accountTopics(db, account.id, now()).filter(x => x.id !== s.topic_id))[0]
   send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: next ? skyStar(next) : null, tidal })
+})
+
+// A past sitting to look back at, from its row on the topic's page: what was written in each of its rounds, or the photo of
+// the page, with its marks; and the topic's points as they are now (one tidied away since is left in the marks alone). A
+// sitting with no round kept has no row there and nothing to show: a 404, as another account's is.
+route('GET', '/api/sittings/:id', (req, res, { account, params }) => {
+  const s = own('sittings', params.id, account.id)
+  const t = own('topics', s.topic_id, account.id)
+  const rounds = roundsWritten(db, account.id, s.id)
+  if (!rounds.length) throw new HttpError(404, 'Not found.')
+  send(res, 200, {
+    sitting: { ...sittingOut(s, rounds), rounds: rounds.map(r => ({ ...roundOut(r), attempt: r.attempt, photo: r.photo, results: r.results })) },
+    topic: { id: t.id, name: t.name, points: JSON.parse(t.points) },
+    subject: subjectsOf(db, account.id, now()).find(x => x.id === t.subject_id),
+  })
 })
 
 // Missed points become GetFlashed cards. A Tidal account's go through Tidal to the deck Tidal links to the subject, up to
