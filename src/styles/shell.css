@@ -108,6 +108,8 @@
   }
   .app-tabs a[aria-current='page'] { color: var(--text); }
   .app-tabs a:focus-visible { outline-offset: -4px; border-radius: 12px; }
+  /* While the keyboard is up the page ends above it, and the tab bar would ride on top of it. */
+  :root[data-keyboard] .app-tabs { display: none; }
 }
 
 /* A big screen: the frame as wide as the pages inside it, so nothing floats small in the middle. */

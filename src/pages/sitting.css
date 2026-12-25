@@ -234,7 +234,7 @@
 
 /* ---------- 3. write ---------- */
 
-.sit-write { max-width: 880px; margin: 0 auto; padding-top: 6px; padding-bottom: calc(140px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
+.sit-write { max-width: 880px; margin: 0 auto; padding-top: 6px; }
 /* Typing: the heading where reading's is, over a sheet you can see that runs down to the dock. */
 .sit-write-head { width: 100%; max-width: 760px; margin: 0 auto 22px; }
 .sit-write-head .sit-lead { margin-top: 6px; }
@@ -598,16 +598,10 @@
   .sit-set { gap: 6px; padding: 0 11px; font-size: 14px; }
   .sit-long { display: none; }
   .sit-short { display: inline; }
-  /* Writing: typed or paper and "Mark it" side by side, the count above; on the keyboard, the count and "Mark it". */
+  /* Writing: typed or paper and "Mark it" side by side, the count above. */
   .sit-dock-write .sit-count { order: -1; width: 100%; }
   .sit-dock-write .sit-go { flex: 1; width: auto; }
-  .sit-dock-write[data-keyboard] { padding-top: 10px; padding-bottom: 10px; background: rgba(5, 6, 26, 0.96); }
-  .sit-dock-write[data-keyboard] .sit-seg { display: none; }
-  .sit-dock-write[data-keyboard] .sit-count { order: 0; width: auto; flex: 1; }
-  .sit-dock-write[data-keyboard] .sit-go { flex: none; min-height: 46px; }
   .sit-count-more { display: none; }
-  .sit-write { padding-bottom: calc(170px + env(safe-area-inset-bottom) + var(--kb, 0px)); }
-  .sit-sheet { min-height: 40vh; }
   .sit-sheet, .sit-sheet-empty { font-size: 18px; }
   .sit-ring-words strong { font-size: 52px; }
   /* "Read it first" takes its room from the ring, so the countdowns and the photo below stay where they are without it. */
@@ -631,6 +625,45 @@
 @media (max-width: 380px) {
   .sit-settings { gap: 4px; }
   .sit-set { gap: 4px; padding: 0 9px; }
+}
+
+/* ---------- typing on one screen ----------
+   On a phone, or wherever the on-screen keyboard is up (Sitting.tsx): the bar, the sheet filling what is left and
+   scrolling inside itself, and the dock, on a page that never scrolls. The keyboard makes the page itself shorter
+   (index.html), so all of it stays above the keyboard; where a browser lays the keyboard over the page instead, --room and
+   --room-top are the part still on screen (useKeyboardWatch). */
+
+html:has(.sit[data-one-screen]) { overscroll-behavior: none; } /* a drag past the sheet's top doesn't reload the page */
+.sit[data-one-screen] {
+  container-type: size;
+  top: var(--room-top, 0);
+  display: flex;
+  flex-direction: column;
+  height: var(--room, 100vh);
+  height: var(--room, 100dvh);
+  min-height: 0;
+  overflow: hidden;
+}
+.sit[data-one-screen] :is(.sit-bar, .sit-notice, .sit-write-head, .sit-hints, .sit-dock) { flex: none; }
+.sit[data-one-screen] .sit-bar::after { display: none; }
+.sit[data-one-screen] .sit-main { display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; margin: 0 auto; padding: 8px 16px 0; }
+.sit[data-one-screen] .sit-write-head { margin-bottom: 14px; }
+.sit[data-one-screen] .sit-hints { max-height: 32cqh; margin-bottom: 12px; overflow-y: auto; }
+.sit[data-one-screen] .sit-sheet-room { flex: 1; min-height: 0; overflow: hidden; }
+.sit[data-one-screen] .sit-sheet { height: 100%; min-height: 0; padding: 16px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.sit[data-one-screen] .sit-sheet-empty { inset: 16px 18px auto; }
+.sit[data-one-screen] .sit-dock { position: static; padding: 12px max(16px, calc((100% - 760px) / 2)) calc(14px + env(safe-area-inset-bottom)); background: none; }
+/* The keyboard up: the sheet takes the heading's room, and the dock is one row, the count and "Mark it". */
+:root[data-keyboard] .sit[data-one-screen] :is(.sit-write-head, .sit-seg) { display: none; }
+:root[data-keyboard] .sit[data-one-screen] .sit-dock { flex-wrap: nowrap; padding-block: 8px; }
+:root[data-keyboard] .sit[data-one-screen] .sit-count { flex: 1; order: 0; width: auto; }
+:root[data-keyboard] .sit[data-one-screen] .sit-go { flex: none; min-height: 46px; }
+/* A phone on its side: no room for the heading, and with the keyboard up, for the sheet and "Mark it" alone. */
+@container (max-height: 500px) {
+  .sit-write-head { display: none; }
+}
+@container (max-height: 300px) {
+  .sit-bar, .sit-notice, .sit-hints { display: none; }
 }
 
 /* With reduced motion the blank is a plain fade of the whole (Blanking.tsx), so its pieces keep still. */

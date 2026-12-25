@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { api, ApiError, errorText } from '../lib/api'
 import { Link, cameInApp, navigate, takeArrival } from '../lib/router'
+import { useKeyboardUp, useMedia } from '../lib/hooks'
 import { store } from '../lib/kept'
 import { draftKey, keptRound, leftRound, roundKey, sittingArrival } from '../lib/sitting'
 import type { CardEdits } from '../lib/sitting'
@@ -17,7 +18,7 @@ import { Done } from './sitting/Done'
 import { MarkDock, MarkStep } from './sitting/Mark'
 import { ReadDock, ReadStep } from './sitting/Read'
 import { ResultStep } from './sitting/Result'
-import { Writing } from './sitting/Write'
+import { WriteDock, WriteStep } from './sitting/Write'
 import { forgetSitting, useSitting } from './sitting/useSitting'
 import type { RoundBody, Setup, Sitting } from './sitting/useSitting'
 import './sitting.css'
@@ -119,6 +120,11 @@ function Room({ setup, onGone, notice }: { setup: Setup; onGone: (round: RoundBo
   const [moment, setMoment] = useState(true)
   const [sent, setSent] = useState<string | null>(null)
   const [cardEdits, setCardEdits] = useState<CardEdits>({})
+  // Typing on a phone, held either way, or anywhere with the on-screen keyboard up, the sitting is one screen: the bar,
+  // the sheet and the dock, with nothing to scroll but the sheet.
+  const phone = useMedia('(max-width: 760px), (max-height: 500px)')
+  const keyboard = useKeyboardUp()
+  const oneScreen = phase === 'write' && s.mode === 'typed' && (phone || keyboard)
   // The moment and the finished page say how the star stands as the finish answered.
   const endedAt = useMemo(() => (s.end ? Date.now() : 0), [s.end])
   // The night behind it all never changes, so marking a point or a new step doesn't draw its stars again.
@@ -137,7 +143,7 @@ function Room({ setup, onGone, notice }: { setup: Setup; onGone: (round: RoundBo
   // While it finishes, and if the finish fails, only the finishing card can be reached: nothing behind it starts a round
   // on a stopped clock.
   return (
-    <div className="sit" data-phase={phase} data-stage={data.star.stage} style={{ '--c': data.subject.colour } as CSSProperties}>
+    <div className="sit" data-phase={phase} data-one-screen={oneScreen || undefined} data-stage={data.star.stage} style={{ '--c': data.subject.colour } as CSSProperties}>
       <div className="sit-page" inert={s.ending != null || undefined}>
         {night}
         <Bar s={s} onClose={() => setConfirming(true)} />
@@ -152,7 +158,7 @@ function Room({ setup, onGone, notice }: { setup: Setup; onGone: (round: RoundBo
         {phase === 'read' && <ReadStep s={s} materialRef={materialRef} />}
         {(phase === 'read' || phase === 'blanking') && <ReadDock s={s} onBlank={blankIt} leaving={phase === 'blanking'} />}
         {phase === 'blanking' && plan && <Blanking plan={plan} onDone={s.written} />}
-        {phase === 'write' && <Writing s={s} />}
+        {phase === 'write' && <><WriteStep s={s} oneScreen={oneScreen} /><WriteDock s={s} /></>}
         {phase === 'mark' && <><MarkStep s={s} /><MarkDock s={s} /></>}
         {phase === 'result' && <ResultStep s={s} cards={{ sent, onSent: setSent, edits: cardEdits, onEdits: setCardEdits }} />}
         {phase === 'done' && s.end && <Done s={s} now={endedAt} headingRef={doneRef} cards={{ sent, onSent: setSent, edits: cardEdits, onEdits: setCardEdits }} />}

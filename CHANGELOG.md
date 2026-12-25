@@ -56,7 +56,7 @@ The first stable version of Blank: a self-hosted active recall site for revising
 
 #### Interface
 
-- A dark, night-sky look, a tab bar on phones, wider pages on wide screens, an icon and a window of its own when added to the home screen, and the system's setting for less motion respected.
+- A dark, night-sky look, a tab bar on phones, writing that fits above a phone's keyboard, wider pages on wide screens, an icon and a window of its own when added to the home screen, and the system's setting for less motion respected.
 
 #### Operations
 

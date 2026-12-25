@@ -111,7 +111,7 @@ There are no passwords in Blank: people sign in through Tidal, and Tidal's admin
 ### Layout and appearance
 
 - **Dark** throughout, a night sky.
-- **Phones**: at 760 pixels wide or less, the parts move to a tab bar at the bottom.
+- **Phones**: at 760 pixels wide or less, the parts move to a tab bar at the bottom. Typing in a sitting takes one screen, which fits above the phone's keyboard: the sheet scrolls inside itself, and *Mark it* is always in reach.
 - **Wide screens**: from 1700 pixels across, Tonight, Topics and the header widen to nine tenths of the window (up to 1960 pixels), New topic is shown a size larger, and on screens at least 1000 pixels tall the sitting's text and buttons grow.
 - **Home screen**: Blank can be added to a phone's home screen, or installed from a desktop browser, and opens there in a window of its own. It needs a connection.
 - **Reduced motion**: with the system's setting for less motion, the blank is a plain fade, the stars stop moving, and the heal and supernova moments show still.
@@ -435,7 +435,7 @@ A few tests skip themselves where the machine can't do what they check: connecti
 | `src/main.tsx`, `src/App.tsx` | The page's entry point and top level: the header, the tab bar, the account menu and the routes |
 | `src/pages/` | Tonight, the Sky, Topics, the topic page, a past sitting looked back at (`LookBack.tsx`), New topic (its steps in `newtopic/`), the sitting (its steps in `sitting/`), and the front page with the sign-in and waiting cards (`SignIn.tsx`) |
 | `src/components/` | The night sky, the stars, the constellations, the cards and the heal and supernova moments (`stars/`); the material as a sitting shows it, slides drawn from PDFs, and tidying points |
-| `src/lib/` | The API client, the router, double clicks and taps, reading PDFs, making points, the sitting's rules, the words for looking back at one, the sky's layout and words, Tonight's figures, notes from Notes, the types and helpers |
+| `src/lib/` | The API client, the router, double clicks and taps, the on-screen keyboard, reading PDFs, making points, the sitting's rules, the words for looking back at one, the sky's layout and words, Tonight's figures, notes from Notes, the types and helpers |
 | `src/styles/` | The design tokens and the page's frame |
 | `public/` | Files copied into `dist/` as they are: the icons, the web app manifest and PDF.js's data (`pdfjs/`) |
 | `dist/` | The built page, made by `npm run build` (git ignores it) |

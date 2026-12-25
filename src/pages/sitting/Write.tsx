@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
 import { BookOpen, Camera } from 'lucide-react'
 import { api, errorText } from '../../lib/api'
 import { clock } from '../../lib/format'
@@ -13,26 +12,15 @@ import type { Sitting } from './useSitting'
 // with hints shows its headings as faint labels above; a round on the missed points shows where they were from. A star
 // tested before starts here, from memory, with "Read it first" on the page until something is written.
 
-/** The write step and its dock, which both make room for the on-screen keyboard while it is up. */
-export function Writing({ s }: { s: Sitting }) {
-  const keyboard = useKeyboard()
-  return (
-    <>
-      <WriteStep s={s} keyboard={keyboard} />
-      <WriteDock s={s} keyboard={keyboard} />
-    </>
-  )
-}
-
-function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
+/** The write step. `oneScreen`: it has just the screen, as on a phone, and the sheet scrolls inside itself. */
+export function WriteStep({ s, oneScreen }: { s: Sitting; oneScreen: boolean }) {
   const { data, kind, ids, mode } = s
   const points = useMemo(() => data.topic.points.filter(p => ids.includes(p.id)), [data.topic.points, ids])
   // Never a heading that only repeats the topic's name (hintsFor), so a round on the missed points may have none to show.
   const hints = kind === 'hints' || kind === 'missed' ? hintsFor(points, data.topic.name) : []
   const missed = ids.length === 1 ? '1 missed point' : `${ids.length} missed points`
-  // Room below the page for the keyboard, so the last line can always be scrolled clear of it and the dock.
   return (
-    <main className="sit-main sit-write" style={{ '--kb': `${keyboard}px` } as CSSProperties}>
+    <main className="sit-main sit-write">
       {mode === 'typed' && (
         <header className="sit-write-head">
           <h2 className="sit-step">Write it down</h2>
@@ -45,29 +33,54 @@ function WriteStep({ s, keyboard }: { s: Sitting; keyboard: number }) {
           {hints.length > 0 && <ul>{hints.map(h => <li key={h}>{h}</li>)}</ul>}
         </div>
       )}
-      {mode === 'typed' ? <Sheet s={s} /> : <Paper s={s} />}
+      {mode === 'typed' ? <Sheet s={s} oneScreen={oneScreen} /> : <Paper s={s} />}
     </main>
   )
 }
 
-/** Where the dock's top is on screen now, above the on-screen keyboard when there is one. */
+/** Where the dock's top is on screen now. */
 const dockTop = () => document.querySelector('.sit-dock')?.getBoundingClientRect().top ?? window.innerHeight
 
-function Sheet({ s }: { s: Sitting }) {
+function Sheet({ s, oneScreen }: { s: Sitting; oneScreen: boolean }) {
   const area = useRef<HTMLTextAreaElement>(null)
   const ask = `Everything you remember about ${s.data.topic.name}`
-  useEffect(() => { area.current?.focus({ preventScroll: true }) }, [])
-  // The page grows with what the user writes; writing at the end keeps the last line clear of the dock.
+  // Ready to write, or after a reload to carry on, at the end of what is there.
+  useLayoutEffect(() => {
+    const el = area.current
+    el?.focus({ preventScroll: true })
+    el?.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  // The page grows with what the user writes, or on one screen the sheet scrolls; writing at the end keeps the last line
+  // clear of the dock. Measuring the words makes the page short for a moment, which would lose the user's place in a long
+  // one: it is put back.
   useLayoutEffect(() => {
     const el = area.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
-    if (document.activeElement === el && el.selectionEnd === el.value.length) {
-      const over = el.getBoundingClientRect().bottom - (dockTop() - 20)
-      if (over > 0) window.scrollBy(0, over)
+    const atEnd = document.activeElement === el && el.selectionEnd === el.value.length
+    if (oneScreen) {
+      el.style.height = ''
+      if (atEnd) el.scrollTop = el.scrollHeight
+      return
     }
-  }, [s.attempt])
+    const place = window.scrollY
+    el.style.minHeight = '0'
+    el.style.height = '0'
+    const words = el.scrollHeight
+    el.style.minHeight = ''
+    el.style.height = `${words}px`
+    window.scrollTo(0, place)
+    const over = el.getBoundingClientRect().top + words - (dockTop() - 20)
+    if (atEnd && over > 0) window.scrollBy(0, over)
+  }, [s.attempt, oneScreen])
+  // On one screen the sheet changes height as the keyboard comes and goes, which can leave the line the user is on, one
+  // tapped low down or the last, out of view: it comes back into it. As they type the browser keeps it there.
+  useEffect(() => {
+    const el = area.current
+    if (!el || !oneScreen) return
+    const watch = new ResizeObserver(() => showLine(el))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [oneScreen])
   return (
     <div className="sit-sheet-room">
       <textarea
@@ -84,6 +97,25 @@ function Sheet({ s }: { s: Sitting }) {
       {s.canReadFirst && <div className="sit-sheet-empty"><span aria-hidden="true">{ask}</span><ReadFirst s={s} /></div>}
     </div>
   )
+}
+
+/** Scrolls the sheet so that the line the caret is on is in view. A text box doesn't say where its caret is, so the words
+ * up to it are laid out once more, unseen, in the same type and width. */
+function showLine(el: HTMLTextAreaElement) {
+  const look = getComputedStyle(el)
+  const copy = document.createElement('div')
+  Object.assign(copy.style, {
+    position: 'absolute', visibility: 'hidden', boxSizing: 'border-box', width: `${el.clientWidth}px`, padding: look.padding,
+    fontFamily: look.fontFamily, fontSize: look.fontSize, fontWeight: look.fontWeight, lineHeight: look.lineHeight, letterSpacing: look.letterSpacing,
+    whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+  })
+  copy.textContent = `${el.value.slice(0, el.selectionEnd)}\u200b`
+  document.body.append(copy)
+  const bottom = copy.offsetHeight
+  copy.remove()
+  const top = bottom - parseFloat(look.paddingBottom) - parseFloat(look.lineHeight) - parseFloat(look.paddingTop)
+  if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight
+  else if (top < el.scrollTop) el.scrollTop = top
 }
 
 /** For a star tested before, the way to its material: this sitting then lights it but doesn't make it last longer. */
@@ -174,30 +206,12 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((ok, bad) => canvas.toBlob(b => (b ? ok(b) : bad(new Error('No JPEG from the canvas'))), 'image/jpeg', 0.85))
 }
 
-/** How far up the on-screen keyboard reaches, so the dock sits on it (0 with none). */
-function useKeyboard() {
-  const [inset, setInset] = useState(0)
-  useEffect(() => {
-    const vv = window.visualViewport
-    if (!vv) return
-    const read = () => setInset(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)))
-    read()
-    vv.addEventListener('resize', read)
-    vv.addEventListener('scroll', read)
-    return () => {
-      vv.removeEventListener('resize', read)
-      vv.removeEventListener('scroll', read)
-    }
-  }, [])
-  return inset
-}
-
-/** The write dock: typed or on paper, the words so far, and "Mark it". On a phone it rides on the keyboard. */
-function WriteDock({ s, keyboard }: { s: Sitting; keyboard: number }) {
+/** The write dock: typed or on paper, the words so far, and "Mark it". */
+export function WriteDock({ s }: { s: Sitting }) {
   const words = wordCount(s.attempt)
   const typed = s.mode === 'typed'
   return (
-    <div className="sit-dock sit-dock-write" data-keyboard={keyboard > 80 || undefined} style={keyboard ? { transform: `translateY(${-keyboard}px)` } : undefined}>
+    <div className="sit-dock sit-dock-write">
       <div className="sit-seg" role="group" aria-label="How you write it">
         <button type="button" aria-pressed={typed} onClick={() => s.setMode('typed')}>Type it</button>
         <button type="button" aria-pressed={!typed} onClick={() => s.setMode('paper')}>On paper</button>

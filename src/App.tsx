@@ -2,6 +2,7 @@ import { Component, useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { SIGNED_OUT, api, errorText } from './lib/api'
 import { isSample } from './lib/front'
+import { useKeyboardWatch } from './lib/hooks'
 import { takeLink } from './lib/notes'
 import { pressGuard } from './lib/press'
 import { Link, match, navigate, usePath } from './lib/router'
@@ -44,6 +45,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null)
   const [error, setError] = useState('')
   const path = usePath()
+  useKeyboardWatch()
 
   const load = useCallback(() => {
     setError('')
