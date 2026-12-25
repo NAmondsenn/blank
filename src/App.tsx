@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { SIGNED_OUT, api, errorText } from './lib/api'
 import { isSample } from './lib/front'
 import { takeLink } from './lib/notes'
+import { pressGuard } from './lib/press'
 import { Link, match, navigate, usePath } from './lib/router'
 import type { Me } from './lib/types'
 import { AccountMenu } from './components/stars/AccountMenu'
@@ -56,6 +57,20 @@ export function App() {
     window.addEventListener(SIGNED_OUT, on)
     return () => window.removeEventListener(SIGNED_OUT, on)
   }, [load])
+
+  // The second press of a double click or a double tap does nothing on a page, or a sitting's step, that came up under it.
+  useEffect(() => {
+    const lets = pressGuard()
+    const on = (e: MouseEvent) => {
+      const phase = document.querySelector<HTMLElement>('.sit')?.dataset.phase ?? ''
+      // A press made with a key counts no clicks.
+      if (lets({ at: e.timeStamp, x: e.clientX, y: e.clientY, key: e.detail === 0 }, `${location.pathname} ${phase}`)) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    document.addEventListener('click', on, true)
+    return () => document.removeEventListener('click', on, true)
+  }, [])
 
   // A link to a note that someone opened before signing in (kept by the front page) is followed once they are in: the
   // sign-in itself always comes back to Tonight.

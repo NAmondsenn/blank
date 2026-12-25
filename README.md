@@ -435,7 +435,7 @@ A few tests skip themselves where the machine can't do what they check: connecti
 | `src/main.tsx`, `src/App.tsx` | The page's entry point and top level: the header, the tab bar, the account menu and the routes |
 | `src/pages/` | Tonight, the Sky, Topics, the topic page, a past sitting looked back at (`LookBack.tsx`), New topic (its steps in `newtopic/`), the sitting (its steps in `sitting/`), and the front page with the sign-in and waiting cards (`SignIn.tsx`) |
 | `src/components/` | The night sky, the stars, the constellations, the cards and the heal and supernova moments (`stars/`); the material as a sitting shows it, slides drawn from PDFs, and tidying points |
-| `src/lib/` | The API client, the router, reading PDFs, making points, the sitting's rules, the words for looking back at one, the sky's layout and words, Tonight's figures, notes from Notes, the types and helpers |
+| `src/lib/` | The API client, the router, double clicks and taps, reading PDFs, making points, the sitting's rules, the words for looking back at one, the sky's layout and words, Tonight's figures, notes from Notes, the types and helpers |
 | `src/styles/` | The design tokens and the page's frame |
 | `public/` | Files copied into `dist/` as they are: the icons, the web app manifest and PDF.js's data (`pdfjs/`) |
 | `dist/` | The built page, made by `npm run build` (git ignores it) |
