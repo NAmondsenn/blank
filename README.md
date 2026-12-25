@@ -25,6 +25,7 @@ Blank is a self-hosted site for active recall by blurting: you read your notes, 
 - [API overview](#api-overview)
 - [Security and privacy](#security-and-privacy)
 - [Versioning](#versioning)
+- [Licence](#licence)
 
 ## Features
 
@@ -522,3 +523,7 @@ Blank has no internal API: no other server calls it.
 ## Versioning
 
 Blank follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The current version is **1.0.0**. Every release is recorded in [CHANGELOG.md](CHANGELOG.md), and each release's notes are in [`docs/release-notes/`](docs/release-notes/).
+
+## Licence
+
+Blank is released under the [MIT Licence](LICENSE): use it, change it and share it, as long as the copyright notice stays with it. The PDF.js files in `public/pdfjs/` and the packages it is built with keep their own licences.
