@@ -3,7 +3,7 @@
 // sentence. Pure, so test/tonight.test.mjs runs this file in Node with type stripping (only erasable syntax here, and
 // the import keeps its .ts so Node can follow it).
 import type { HomeData, Stage, StarState } from './types'
-import { aboutDays, agoText, nextStar, needYou, stageLabel } from './sky.ts'
+import { aboutDays, agoText, needYou, nextUp, stageLabel } from './sky.ts'
 
 const MINUTE = 60
 
@@ -231,8 +231,10 @@ export function novaText(star: StarState, now: number): string {
 }
 
 /** The constellation a phone's hero frames: the one holding the star to do next. null for an empty sky. */
-export function urgentSubject(stars: readonly { id: number; subjectId: number; star: StarState }[]): number | null {
-  return nextStar(stars)?.subjectId ?? null
+export function urgentSubject(
+  stars: readonly { id: number; subjectId: number; star: StarState }[], subjects: readonly { id: number; code: string; examAt: number | null }[], now: number,
+): number | null {
+  return nextUp(stars, subjects, now)?.star.subjectId ?? null
 }
 
 /** What a constellation's chip says: "2 need you", "1 needs you", "Nothing needs you", "No stars yet". */

@@ -27,20 +27,24 @@ export type Exam = {
   durationMin: number | null
 }
 
-/** A subject from Tidal: the module code and the rest of its name (split by the server), its colour and its region of
- * the sky. gone: deleted in Tidal; its stars stay. */
+/** A subject from Tidal: the module code and the rest of its name (split by the server), its colour, its next exam (the day
+ * as YYYY-MM-DD, and its time) and its region of the sky. gone: deleted in Tidal; its stars stay. */
 export type Subject = {
   id: number
   code: string
   name: string
   colour: string
   examDate: string | null
+  examAt: number | null
   gone: boolean
   sky: { cx: number; cy: number; r: number }
 }
 
 /** A topic as a star in the sky, at its place there. rounds counts every round of every kind. */
 export type SkyStar = { id: number; subjectId: number; name: string; x: number; y: number; star: StarState; pointCount: number; rounds: number }
+
+/** An exam near enough to put its subject's stars first: the subject's code, and how many days away it is (0 today). */
+export type ExamSoon = { code: string; days: number }
 
 /** GET /api/sky */
 export type SkyData = { subjects: Subject[]; stars: SkyStar[] }
@@ -180,7 +184,9 @@ export type SittingEnd = {
   firstLight: boolean
   seconds: number
   rounds: RoundSummary[]
+  /** What to do next, and the exam that puts it first if one does. */
   next: SkyStar | null
+  nextExam: ExamSoon | null
   tidal: 'counted' | 'off'
 }
 

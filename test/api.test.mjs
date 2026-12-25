@@ -102,7 +102,9 @@ test('the sample home: every star at its mockup stage, the next exam, the figure
   assert.equal(home.week.inTidal, null, 'a sample is never linked to Tidal, so its week says nothing about Tidal')
   const wwii = home.subjects.find(s => s.code === 'World War II')
   assert.equal(wwii.examDate, new Date(home.nextExam.at).toLocaleDateString('en-CA'))
-  assert.equal(home.subjects.find(s => s.code === 'Artificial Intelligence').examDate, null) // coursework is not an exam
+  assert.equal(wwii.examAt, home.nextExam.at)
+  const ai = home.subjects.find(s => s.code === 'Artificial Intelligence')
+  assert.deepEqual([ai.examDate, ai.examAt], [null, null]) // coursework is not an exam
   assert.deepEqual(wwii.sky, { cx: 470, cy: 560, r: 330 })
   assert.equal(wwii.gone, false)
 
@@ -162,6 +164,7 @@ test('a full sitting with every point got heals D-Day', async () => {
   assert.deepEqual(end.body.rounds, [{ n: 1, kind: 'full', mode: 'typed', got: 4, total: 4 }])
   assert.equal(end.body.next.name, 'Black holes')
   assert.equal(end.body.next.star.stage, 'dying')
+  assert.equal(end.body.nextExam, null, 'its exam is a month away: the most urgent star is next')
   const home = (await call('GET', '/api/home')).body
   assert.equal(starNamed(home.stars, 'D-Day').star.stage, 'shining')
   assert.equal(home.healed.count, 4)
@@ -256,6 +259,27 @@ test('a first full sitting lights a new star; hint rounds alone change nothing',
   assert.equal(end.body.after.stage, 'giant') // half exactly is on the 50% edge, which belongs to the band below
   assert.equal(end.body.firstLight, true)
   assert.equal(end.body.healed, false)
+})
+
+test("in the two weeks before an exam a finished sitting offers its subject's stars next, and says which exam", async () => {
+  const stars = (await call('GET', '/api/sky')).body.stars
+  const exam = sqlite.prepare("select id, at from exams where account_id = ? and name = 'World War II written exam'").get(sampleId)
+  /** What finishing a sitting on a star offers next, with the exam that many days away. A round with hints changes no star. */
+  const after = async (name, days) => {
+    const today = new Date()
+    sqlite.prepare('update exams set at = ? where id = ?').run(new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, 9, 30).getTime(), exam.id)
+    const { id } = starNamed(stars, name)
+    const points = (await call('GET', `/api/topics/${id}`)).body.topic.points
+    const sitting = (await call('POST', '/api/sittings', { topicId: id })).body.id
+    await call('POST', `/api/sittings/${sitting}/rounds`, { kind: 'hints', mode: 'typed', results: Object.fromEntries(points.map(p => [p.id, 1])) })
+    const { next, nextExam } = (await call('POST', `/api/sittings/${sitting}/end`, { seconds: 60 })).body
+    sqlite.prepare('delete from sittings where id = ?').run(sitting)
+    return [next.name, nextExam]
+  }
+  assert.deepEqual(await after('The Sun', 15), ['Black holes', null])
+  assert.deepEqual(await after('The Sun', 14), ['Appeasement', { code: 'World War II', days: 14 }])
+  assert.deepEqual(await after('Appeasement', 1), ['The home front', { code: 'World War II', days: 1 }], 'never the star just tested')
+  sqlite.prepare('update exams set at = ? where id = ?').run(exam.at, exam.id)
 })
 
 test('a note becomes a topic, and rounds are checked and scored', async () => {

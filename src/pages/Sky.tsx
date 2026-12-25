@@ -192,7 +192,7 @@ export function SkyPage({ path }: { path: string }) {
     card = (
       <ConstellationCard subject={focusSubject} stars={stars.filter(s => s.subjectId === focusSubject.id)} now={now} onPick={pickFromCard} headingRef={headingRef} />
     )
-  } else card = <SkyCard stars={stars} now={now} onPick={pickFromCard} headingRef={headingRef} />
+  } else card = <SkyCard stars={stars} subjects={subjects} now={now} onPick={pickFromCard} headingRef={headingRef} />
 
   // What a screen reader hears when the view changes (the map's buttons and the card say the rest).
   const announce = data ? viewAnnouncement(picked, focusSubject ?? null, stars, now) : ''

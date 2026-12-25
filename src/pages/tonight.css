@@ -35,6 +35,9 @@
 .tn-more:hover { color: var(--text); }
 .tn-calm { margin-top: 44px; font-size: 15px; color: var(--dim); }
 .tn-go { display: flex; width: 100%; min-height: 58px; margin-top: 32px; font-size: 17px; }
+/* Over the button, the exam that puts its star first. */
+.tn-why { margin-top: 32px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.tn-why + .tn-go { margin-top: 12px; }
 
 /* The window: every star there is, framed to fill it, 1.6 wide to 1 high, from just under the words to the page's edge. It starts below the
    header (the mockup tucks it up under it, but a constellation in the sky's top corner would then meet the avatar). */
@@ -81,7 +84,7 @@
   .tn-need { margin-top: auto; padding: 44px 0 32px; }
   /* With nothing needing attention, the one quiet line sits under the words, not floating halfway down. */
   .tn-calm { margin-top: 28px; }
-  .tn-go { margin-top: auto; }
+  .tn-go, .tn-why { margin-top: auto; }
 }
 
 /* A short screen, as a small laptop's: the window gives up its 1.6 shape so the button shows without scrolling. */
@@ -90,6 +93,13 @@
   .tn-lead { padding-top: 20px; }
   .tn-need { padding: 24px 0 14px; }
   .tn-window { aspect-ratio: auto; min-height: 400px; }
+}
+/* Shorter still, with an exam's line over the button: the list gives up some of its room, so the button still shows. */
+@media (min-width: 1100px) and (max-height: 700px) {
+  .tn-lead:has(.tn-why) .tn-need { padding: 12px 0 2px; }
+  .tn-lead:has(.tn-why) .tn-need h2 { margin-bottom: 4px; }
+  .tn-lead:has(.tn-why) .tn-more { margin-top: 0; }
+  .tn-why + .tn-go { margin-top: 8px; }
 }
 
 /* ---------- below a wide screen (from 1100 px): the window goes under the words, full width ---------- */
@@ -190,6 +200,8 @@
   .tn-sheet .tn-need .sky-row-aside { max-width: none; font-size: 13.5px; white-space: nowrap; }
   .tn-sheet .tn-calm { margin-top: 0; }
   .tn-sheet .tn-go { min-height: 54px; margin-top: 22px; font-size: 16.5px; }
+  .tn-sheet .tn-why { margin-top: 22px; }
+  .tn-sheet .tn-why + .tn-go { margin-top: 10px; }
   .tn-sheet .tn-error { margin-top: 0; }
   .tn-figures { padding-top: 40px; }
 

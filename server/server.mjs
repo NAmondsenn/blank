@@ -18,8 +18,8 @@ import { repeat } from './repeat.mjs'
 import { openStudySync, openSittingTimer } from './tidal-sync.mjs'
 import { previewData, previewCache } from './preview.mjs'
 import { ROW_BYTES, openStorage } from './storage.mjs'
-import { lastTested, mostMissed, sittingSummary, todayLabel, nextExam, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
-import { starState, sittingEffect, lifeLine, mostUrgent } from './stars.mjs'
+import { lastTested, mostMissed, sittingSummary, todayLabel, nextExam, nextToDo, brightFigures, weekFigures, novaUnseen } from './stats.mjs'
+import { starState, sittingEffect, lifeLine } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, roundsWritten, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample, addSampleSubject } from './seed.mjs'
 import { MAX_SECONDS, keepActivity, openSitting, latestOpenSitting, startIdleSweep } from './sittings.mjs'
@@ -1179,8 +1179,9 @@ route('POST', '/api/sittings/:id/end', async (req, res, { account, params }) => 
     db.run('update topics set nova_seen_at = max(coalesce(nova_seen_at, 0), ?) where id = ? and account_id = ?', after.novaAt, s.topic_id, account.id)
   }
   const rounds = (h.bySitting.get(s.id) || []).map(roundOut)
-  const next = mostUrgent(accountTopics(db, account.id, now()).filter(x => x.id !== s.topic_id))[0]
-  send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: next ? skyStar(next) : null, tidal })
+  const at = now()
+  const up = nextToDo(accountTopics(db, account.id, at).filter(x => x.id !== s.topic_id), subjectsOf(db, account.id, at), at)
+  send(res, 200, { before, after, healed, firstLight, seconds: done.seconds, rounds, next: up ? skyStar(up.item) : null, nextExam: up?.exam ?? null, tidal })
 })
 
 // A past sitting to look back at, from its row on the topic's page: what was written in each of its rounds, or the photo of

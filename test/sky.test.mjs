@@ -4,12 +4,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PLANE, constellationLines, placeLabels, frame, zoomAt, clampPan, skyBounds, stageLabel, verbFor, aboutDays, agoText,
-  countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, readableColour, examText, skyCountText,
+  countdownText, starAriaLabel, skyCounts, countsText, needYou, nextStar, nextUp, examSoonText, readableColour, examText, skyCountText,
   cameraTarget, nearestInDirection, skyLabels, readingOrder, mapKeyTarget, CORE_R, HOLD, LABEL_R, viewAnnouncement, needYouText, scaleLabels,
   lineZoom, LIFE_ORDER, stageMeans, stageToDo, sparkle,
 } from '../src/lib/sky.ts'
 import { placeStar, subjectSlot } from '../server/sky.mjs'
 import { STAGES } from '../server/stars.mjs'
+import { nextToDo } from '../server/stats.mjs'
 import { MOCKUP_STARS } from './testing/mockup-sky.mjs'
 
 process.env.TZ = 'Europe/London'
@@ -204,7 +205,7 @@ test('across thousands of crowded skies no two labels overlap, none covers an ob
 // Text as wide as half its size per character, so widths can be worked out by hand.
 const measureFake = (text, _weight, size) => text.length * size * 0.5
 const TYPE = { name: 14, nameLine: 17, sub: 12, subLine: 15, maxW: 190, code: 15, codeLine: 19, full: 12.5, fullLine: 16, tagW: 260 }
-const subject = (id, code, name, over = {}) => ({ id, code, name, colour: '#45e6cf', examDate: null, gone: false, sky: { cx: 470, cy: 560, r: 330 }, ...over })
+const subject = (id, code, name, over = {}) => ({ id, code, name, colour: '#45e6cf', examDate: null, examAt: null, gone: false, sky: { cx: 470, cy: 560, r: 330 }, ...over })
 const placed = (id, subjectId, x, y, stage, over = {}) => ({ id, subjectId, name: `Star ${id}`, x, y, star: state(stage, over), pointCount: 4, rounds: 1 })
 const layoutOf = (over = {}) => skyLabels({
   stars: [], subjects: [], focus: null, selected: null, mode: 'all', cam: { tx: 0, ty: 0, z: 1 }, view: { w: 1600, h: 1000 },
@@ -769,6 +770,101 @@ test('the star to do next: one that needs attention, else a lost one, else the b
   assert.equal(nextStar([...living, skyStar(4, 'new')]).id, 2)
   assert.equal(nextStar([skyStar(4, 'new'), skyStar(7, 'new')]).id, 4)
   assert.equal(nextStar([]), null)
+})
+
+// ---------- what to do next, before an exam ----------
+
+const december = (day, hour = 9, minute = 30) => new Date(2026, 11, day, hour, minute).getTime()
+/** What to do next: the star's number, and the exam it is for as [code, days], or null for no exam. */
+const picked = (stars, subjects, now = NOW) => {
+  const up = nextUp(stars, subjects, now)
+  return up && [up.star.id, up.exam && [up.exam.code, up.exam.days]]
+}
+
+test('in the two weeks before an exam its stars come first, whatever else is closer to going out', () => {
+  const stars = [skyStar(1, 'dying', { life: 0.02 }, 1), skyStar(2, 'giant', { life: 0.45 }, 2), skyStar(3, 'new', {}, 3)]
+  const history = subject(1, 'History', '')
+  const ai = subject(2, 'AI', '', { examAt: december(20) })
+  assert.deepEqual(picked(stars, [history, ai]), [2, ['AI', 5]])
+  assert.deepEqual(picked(stars, [history, subject(3, 'Space', '', { examAt: december(20) })]), [3, ['Space', 5]], 'one not lit yet as well')
+  assert.deepEqual(picked(stars, [history, subject(2, 'AI', '')]), [1, null], 'with no exam, the most urgent')
+  assert.deepEqual(picked(stars, [history, ai, subject(4, 'Empty', '', { examAt: december(16) })]), [2, ['AI', 5]], 'an exam with no stars has none to put first')
+  assert.equal(picked([], [ai]), null)
+})
+
+test('two weeks is by the calendar: an exam on the 29th counts from the first minute of the 15th until it is over', () => {
+  const stars = [skyStar(1, 'dying', { life: 0.02 }, 1), skyStar(2, 'new', {}, 2)]
+  const first = (now, examAt) => picked(stars, [subject(1, 'History', ''), subject(2, 'AI', '', { examAt })], now)
+  assert.deepEqual(first(december(14, 23, 59), december(29)), [1, null])
+  assert.deepEqual(first(december(15, 0, 1), december(29)), [2, ['AI', 14]])
+  assert.deepEqual(first(december(15, 0, 1), december(29, 23, 30)), [2, ['AI', 14]], 'late in the evening too')
+  assert.deepEqual(first(december(28, 23, 59), december(29)), [2, ['AI', 1]])
+  assert.deepEqual(first(december(29, 8), december(29)), [2, ['AI', 0]])
+  // The server sends an exam until it is over, so one under way, even past midnight, is still today's.
+  assert.deepEqual(first(december(29, 10), december(29)), [2, ['AI', 0]])
+  assert.deepEqual(first(december(30, 0, 30), december(29, 23)), [2, ['AI', 0]])
+  // Across the clocks going forward (28 March 2027), a day of 23 hours.
+  const spring = (month, day) => new Date(2027, month, day, 12).getTime()
+  assert.deepEqual(first(spring(2, 20), spring(3, 3)), [2, ['AI', 14]])
+  assert.deepEqual(first(spring(2, 19), spring(3, 3)), [1, null])
+})
+
+test('the nearest exam first, the morning one ahead of the afternoon one of the same day', () => {
+  const stars = [skyStar(1, 'dying', { life: 0.02 }, 1), skyStar(2, 'new', {}, 2), skyStar(3, 'new', {}, 3)]
+  const afternoon = subject(2, 'AI', '', { examAt: december(20, 14, 0) })
+  const morning = subject(3, 'Space', '', { examAt: december(20, 9, 30) })
+  const sooner = subject(1, 'History', '', { examAt: december(19, 16, 0) })
+  for (const subjects of [[afternoon, morning], [morning, afternoon]]) assert.deepEqual(picked(stars, subjects), [3, ['Space', 5]])
+  for (const subjects of [[afternoon, sooner, morning], [sooner, morning, afternoon]]) assert.deepEqual(picked(stars, subjects), [1, ['History', 4]])
+})
+
+test('an exam leads until all its stars are bright, then the next exam does, then the whole sky', () => {
+  let stars = [
+    skyStar(1, 'shining', { life: 0.9 }, 1), skyStar(2, 'cooling', { life: 0.6 }, 1), skyStar(3, 'new', {}, 1), skyStar(4, 'new', {}, 1),
+    skyStar(5, 'remnant', { novaAt: NOW - 9 * DAY }, 1), skyStar(6, 'giant', { life: 0.4 }, 1), skyStar(7, 'nova', { novaAt: NOW - HOUR }, 1), skyStar(8, 'dying', { life: 0.2 }, 1),
+    skyStar(9, 'new', {}, 2), skyStar(10, 'giant', { life: 0.3 }, 2),
+    skyStar(11, 'dying', { life: 0.01 }, 3), skyStar(12, 'cooling', { life: 0.51 }, 3), skyStar(13, 'new', {}, 3),
+  ]
+  const subjects = [subject(3, 'History', ''), subject(2, 'Space', '', { examAt: december(22) }), subject(1, 'AI', '', { examAt: december(20) })]
+  // Each star is tested in turn with every point got, and shines.
+  const order = []
+  for (let i = 0; i < 9; i++) {
+    const [id, exam] = picked(stars, subjects)
+    order.push([id, exam?.[0] ?? null])
+    stars = stars.map(s => (s.id === id ? { ...s, star: state('shining', { life: 1 }) } : s))
+  }
+  assert.deepEqual(order, [
+    [8, 'AI'], [7, 'AI'], [6, 'AI'], [5, 'AI'], [3, 'AI'], [4, 'AI'], [10, 'Space'], [9, 'Space'],
+    [11, null],
+  ])
+  // Nothing left in trouble or lost: testing the bright ones again starts with the exams' own, the faintest of them first.
+  assert.deepEqual(picked(stars, subjects), [2, ['AI', 5]])
+  assert.deepEqual(picked(stars.filter(s => s.subjectId !== 1), subjects), [9, ['Space', 7]])
+  assert.deepEqual(picked(stars, subjects.map(s => ({ ...s, examAt: null }))), [12, null])
+})
+
+test("after a sitting the server offers the star the page would put first, whenever one needs doing", () => {
+  const random = seeded(20261225)
+  const seen = { exam: 0, urgent: 0, nothing: 0 }
+  for (let i = 0; i < 4000; i++) {
+    const subjects = [1, 2, 3].map(id => subject(id, `Subject ${id}`, '', { examAt: random() < 0.4 ? null : NOW + Math.round((random() * 20 - 0.1) * DAY) }))
+    const stars = Array.from({ length: Math.floor(random() * 7) }, (_, n) => skyStar(
+      n + 1, STAGES[Math.floor(random() * STAGES.length)], { life: random(), lifeDays: 5 + random() * 100, novaAt: NOW - random() * 20 * DAY }, 1 + Math.floor(random() * 3),
+    ))
+    const page = nextUp(stars, subjects, NOW)
+    const doing = page && !['shining', 'cooling'].includes(page.star.star.stage) && (page.exam || needYou([page.star]).length) ? page : null
+    const server = nextToDo(stars, subjects, NOW)
+    assert.deepEqual(server && [server.item.id, server.exam], doing && [doing.star.id, doing.exam], JSON.stringify({ i, subjects, stars }))
+    seen[!doing ? 'nothing' : doing.exam ? 'exam' : 'urgent'] += 1
+  }
+  for (const [kind, n] of Object.entries(seen)) assert.ok(n > 400, `only ${n} skies of 4000 had ${kind}`)
+})
+
+test('why a star comes first, in words', () => {
+  assert.equal(examSoonText({ code: 'CSC2032', days: 14 }), 'CSC2032 exam in 14 days')
+  assert.equal(examSoonText({ code: 'CSC2032', days: 2 }), 'CSC2032 exam in 2 days')
+  assert.equal(examSoonText({ code: 'CSC2032', days: 1 }), 'CSC2032 exam tomorrow')
+  assert.equal(examSoonText({ code: 'World War II', days: 0 }), 'World War II exam today')
 })
 
 // ---------- colours ----------

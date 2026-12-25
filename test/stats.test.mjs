@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lastTested, mostMissed, sittingSummary, weekFigures, nextExam } from '../server/stats.mjs'
+import { lastTested, mostMissed, sittingSummary, weekFigures, nextExam, nextToDo } from '../server/stats.mjs'
 import { sittingScore } from '../server/stars.mjs'
 
 process.env.TZ = 'Europe/London'
@@ -38,6 +38,19 @@ test('the next exam is the soonest not over yet: past its length, or three hours
   assert.equal(next(at(17, 0)), null)
   // One that runs past midnight is still today's while it is on.
   assert.deepEqual([nextExam([{ id: 9, kind: 'exam', at: at(20, 23), durationMin: 120 }], at(21, 0, 30)).days], [0])
+})
+
+test("what to do after a sitting: an exam within two weeks puts its subject's stars first, else the star that needs attention most", () => {
+  const now = new Date(2026, 11, 15, 18, 0).getTime()
+  const star = (id, subjectId, stage, over = {}) => ({ id, subjectId, star: { stage, life: 0.5, lifeDays: 20, novaAt: null, ...over } })
+  const ai = { id: 1, code: 'AI', examAt: new Date(2026, 11, 29, 9, 30).getTime() }
+  const space = { id: 2, code: 'Space', examAt: null }
+  const topics = [star(1, 1, 'shining'), star(2, 1, 'new'), star(3, 2, 'dying', { life: 0.01 }), star(4, 2, 'giant', { life: 0.3 }), star(5, 2, 'remnant', { novaAt: now - 9 * DAY }), star(6, 2, 'new')]
+  const next = (items, subjects) => { const up = nextToDo(items, subjects, now); return up && [up.item.id, up.exam] }
+  assert.deepEqual(next(topics, [ai, space]), [2, { code: 'AI', days: 14 }])
+  assert.deepEqual(next(topics, [{ ...ai, examAt: ai.examAt + DAY }, space]), [3, null], 'fifteen days off')
+  assert.deepEqual(next(topics.filter(t => t.id !== 2), [ai, space]), [3, null], 'nothing of its own left to do')
+  assert.equal(next(topics.filter(t => ![2, 3, 4].includes(t.id)), [ai, space]), null, 'nothing needs attention')
 })
 
 test('most missed counts partly as half a miss', () => {

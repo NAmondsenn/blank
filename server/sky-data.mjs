@@ -54,12 +54,12 @@ export function ensureSky(db, accountId) {
 }
 
 // The account's subjects in its sky (type Subject): a subject deleted in Tidal only while it has stars. examDate is the day
-// of the subject's next exam, coursework aside.
+// of the subject's next exam, coursework aside, and examAt its time.
 export function subjectsOf(db, accountId, at) {
   ensureSky(db, accountId)
   const next = new Map(examsAhead(examsOf(db, accountId), at).reverse().map(e => [e.subjectId, e.at])) // the soonest set last
   return db.all(`select * from subjects where account_id = ? and not (${STARLESS_GONE}) order by code`, accountId).map(s => ({
-    id: s.id, code: s.code, name: s.name, colour: s.colour, examDate: next.has(s.id) ? localDate(next.get(s.id)) : null,
+    id: s.id, code: s.code, name: s.name, colour: s.colour, examDate: next.has(s.id) ? localDate(next.get(s.id)) : null, examAt: next.get(s.id) ?? null,
     gone: Boolean(s.gone), sky: { cx: s.sky_cx, cy: s.sky_cy, r: s.sky_r },
   }))
 }

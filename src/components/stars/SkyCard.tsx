@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import { X } from 'lucide-react'
 import { Link } from '../../lib/router'
-import { agoText, countdownText, countsText, examText, needYou, needYouText, nextStar, readableColour, skyCounts, stageLabel, verbFor } from '../../lib/sky'
+import { agoText, countdownText, countsText, examSoonText, examText, needYou, needYouText, nextUp, readableColour, skyCounts, stageLabel, verbFor } from '../../lib/sky'
 import type { SkyCounts } from '../../lib/sky'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
 import { StarIcon } from './Star'
@@ -64,7 +64,7 @@ export function ConstellationCard({ subject, stars, now, onPick, headingRef }: {
   subject: Subject; stars: SkyStar[]; now: number; onPick: (id: number) => void; headingRef?: Ref<HTMLHeadingElement>
 }) {
   const counts = skyCounts(stars)
-  const next = nextStar(stars)
+  const next = nextUp(stars, [subject], now)?.star
   return (
     <div className="sky-body">
       <h2 className="sky-code" ref={headingRef} tabIndex={-1} style={{ color: readableColour(subject.colour) }}>{subject.code}</h2>
@@ -79,19 +79,21 @@ export function ConstellationCard({ subject, stars, now, onPick, headingRef }: {
   )
 }
 
-/** Nothing picked: the whole sky's health, what needs attention across it and the one to do. */
-export function SkyCard({ stars, now, onPick, headingRef }: {
-  stars: SkyStar[]; now: number; onPick: (id: number) => void; headingRef?: Ref<HTMLHeadingElement>
+/** Nothing picked: the whole sky's health, what needs attention across it and the one to do, with the exam that puts it
+ * first if one does. */
+export function SkyCard({ stars, subjects, now, onPick, headingRef }: {
+  stars: SkyStar[]; subjects: Subject[]; now: number; onPick: (id: number) => void; headingRef?: Ref<HTMLHeadingElement>
 }) {
   const counts = skyCounts(stars)
-  const next = nextStar(stars)
+  const { star: next, exam } = nextUp(stars, subjects, now) ?? {}
   return (
     <div className="sky-body">
       <h2 className="sky-all" ref={headingRef} tabIndex={-1}>All constellations</h2>
       <Health counts={counts} className="sky-extra" />
       <p className="sky-counts">{countsText(counts)}</p>
       <NeedYou stars={needYou(stars)} now={now} onPick={onPick} calm="Nothing needs you tonight." className="sky-extra" />
-      {next && <Link className="pill sky-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link>}
+      {exam && <p className="sky-why" id="sky-why">{examSoonText(exam)}</p>}
+      {next && <Link className="pill sky-go" to={`/sit/${next.id}`} aria-describedby={exam ? 'sky-why' : undefined}>{verbFor(next.star.stage, next.name)}</Link>}
     </div>
   )
 }

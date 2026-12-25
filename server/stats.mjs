@@ -1,5 +1,5 @@
-// A sitting's scores, the points missed most, and the home page's figures.
-import { LIVING, STAGES, sittingEffect, sittingScore } from './stars.mjs'
+// A sitting's scores, the points missed most, the home page's figures and what to do next.
+import { LIVING, STAGES, mostUrgent, sittingEffect, sittingScore, toDo } from './stars.mjs'
 
 const DAY = 86_400_000
 
@@ -66,10 +66,30 @@ function overAt(exam) {
 /** The exams (coursework aside) not over yet, soonest first. */
 export const examsAhead = (exams, now) => exams.filter(e => e.kind === 'exam' && overAt(e) > now).sort((a, b) => a.at - b.at)
 
-// The soonest exam not over yet, with how many days away it is (0 today, 1 tomorrow).
+/** Days to an exam by the calendar: 0 today (one that runs past midnight as well), 1 tomorrow. */
+const daysTo = (at, now) => Math.max(0, Math.round((dayStart(at) - dayStart(now)) / DAY))
+
+// The soonest exam not over yet, with how many days away it is.
 export function nextExam(exams, now) {
   const next = examsAhead(exams, now)[0]
-  return next ? { ...next, days: Math.max(0, Math.round((dayStart(next.at) - dayStart(now)) / DAY)) } : null
+  return next ? { ...next, days: daysTo(next.at, now) } : null
+}
+
+/** How near an exam is, in days, when its subject's stars come first. */
+const EXAM_SOON = 14
+
+// What to do next once a sitting is finished, and the exam that puts it first if one does; null when nothing needs doing.
+// In the two weeks before an exam, by the calendar, its subject's stars come first until they are all bright: the nearest
+// exam's, then the next one's. Otherwise it is the star that needs attention most. The page's nextUp in src/lib/sky.ts.
+// items: [{ id, subjectId, star, ... }], subjects as subjectsOf gives them.
+export function nextToDo(items, subjects, now) {
+  const exams = subjects.filter(s => s.examAt != null && daysTo(s.examAt, now) <= EXAM_SOON).sort((a, b) => a.examAt - b.examAt)
+  for (const s of exams) {
+    const item = toDo(items.filter(i => i.subjectId === s.id))[0]
+    if (item) return { item, exam: { code: s.code, days: daysTo(s.examAt, now) } }
+  }
+  const item = mostUrgent(items)[0]
+  return item ? { item, exam: null } : null
 }
 
 // How the sky stands. Shining and cooling stars are bright, red giants and dying stars in trouble, supernovas and

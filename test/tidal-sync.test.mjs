@@ -119,8 +119,9 @@ test("an account's subjects and exams are read from Tidal: names split, slots in
   assert.deepEqual(subjects.map(s => s.code), ['CSC2031', 'CSC2032', 'Further maths'])
   const algoHere = subjects.find(s => s.code === 'CSC2032')
   assert.deepEqual(algoHere.sky, subjectSlot(0))
-  assert.equal(algoHere.examDate, new Date(at).toLocaleDateString('en-CA'))
-  assert.equal(subjects.find(s => s.code === 'CSC2031').examDate, null, 'coursework is not an exam')
+  assert.deepEqual([algoHere.examDate, algoHere.examAt], [new Date(at).toLocaleDateString('en-CA'), at])
+  const secHere = subjects.find(s => s.code === 'CSC2031')
+  assert.deepEqual([secHere.examDate, secHere.examAt], [null, null], 'coursework is not an exam')
 
   const exams = examsOf(db, id)
   assert.equal(exams.length, 2)

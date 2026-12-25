@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from '../../lib/router'
-import { countdownText, sparkle, verbFor } from '../../lib/sky'
+import { countdownText, examSoonText, sparkle, verbFor } from '../../lib/sky'
 import { healWords, marksSpoken, marksText, roundChip } from '../../lib/sitting'
 import type { HealArt, HealWords } from '../../lib/sitting'
 import { minutesText } from '../../lib/tonight'
-import type { RoundSummary, SittingEnd, SkyStar, Stage } from '../../lib/types'
+import type { RoundSummary, SittingEnd, Stage } from '../../lib/types'
 import { NightSky } from './NightSky'
 import { StarIcon } from './Star'
 import './heal.css'
@@ -66,7 +66,7 @@ export function HealMoment({ name, end, backHref, now, onClose }: {
         <h2 id={titleId}><b>{name}</b> {words.rest}</h2>
         <p id={textId} className="hl-line"><HealLine words={words} /></p>
         <RoundChips rounds={end.rounds} seconds={end.seconds} counted={end.tidal === 'counted'} />
-        <Onwards next={end.next} backHref={backHref} now={now} />
+        <Onwards end={end} backHref={backHref} now={now} />
       </div>
     </dialog>
   )
@@ -103,9 +103,10 @@ export function RoundChips({ rounds, seconds, counted }: { rounds: RoundSummary[
   )
 }
 
-/** The star to heal next, if any star needs attention, and the way back to the sky (each in place of this sitting's page). */
-export function Onwards({ next, backHref, now }: { next: SkyStar | null; backHref: string; now: number }) {
-  const line = next ? countdownText(next.star, now, { short: true }) : ''
+/** The star to do next, if one needs doing, with the exam that puts it first or how long it has, and the way back to the
+ * sky (each in place of this sitting's page). */
+export function Onwards({ end: { next, nextExam }, backHref, now }: { end: SittingEnd; backHref: string; now: number }) {
+  const line = nextExam ? examSoonText(nextExam) : next ? countdownText(next.star, now, { short: true }) : ''
   return (
     <>
       {next && (

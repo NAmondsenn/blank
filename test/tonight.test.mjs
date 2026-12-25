@@ -269,12 +269,16 @@ test('the supernova moment says when it was last tested and how it went', () => 
   assert.equal(novaText({ ...nova, lastTested: null, lastScore: null }, NOW), "What's left of it will fade over the next few weeks unless you reignite it.")
 })
 
-test("the phone's hero frames the constellation of the star to do next", () => {
+test("the phone's hero frames the constellation of the star to do next, an exam's first when it is near", () => {
   const stars = [star(1, 'shining', { life: 0.9 }, 1), star(2, 'giant', { life: 0.3 }, 2), star(3, 'dying', { life: 0.1 }, 3)]
-  assert.equal(urgentSubject(stars), 3)
-  assert.equal(urgentSubject(stars.slice(0, 2)), 2)
-  assert.equal(urgentSubject([star(1, 'shining', { life: 0.9 }, 4)]), 4)
-  assert.equal(urgentSubject([]), null)
+  const subjects = [1, 2, 3, 4].map(id => ({ id, code: `Subject ${id}`, examAt: null }))
+  assert.equal(urgentSubject(stars, subjects, NOW), 3)
+  assert.equal(urgentSubject(stars.slice(0, 2), subjects, NOW), 2)
+  assert.equal(urgentSubject([star(1, 'shining', { life: 0.9 }, 4)], subjects, NOW), 4)
+  assert.equal(urgentSubject([], subjects, NOW), null)
+  const exam = days => subjects.map(s => (s.id === 2 ? { ...s, examAt: NOW + days * DAY } : s))
+  assert.equal(urgentSubject(stars, exam(14), NOW), 2)
+  assert.equal(urgentSubject(stars, exam(15), NOW), 3)
 })
 
 test("a constellation chip says how many of its stars need attention, without a zero", () => {

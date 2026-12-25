@@ -1,7 +1,7 @@
 // The sky's pure helpers: where a constellation's lines run, where labels go so none collide, how the camera frames
 // stars on a screen, and the words a star is described with. No DOM here, and only syntax TypeScript can simply erase:
 // test/sky.test.mjs runs this file in Node with type stripping.
-import type { Stage, StarState } from './types'
+import type { ExamSoon, Stage, StarState } from './types'
 
 const DAY = 86_400_000
 
@@ -707,6 +707,39 @@ export function nextStar<T extends { id: number; star: StarState }>(stars: reado
   const fading = [...of('cooling'), ...of('shining')].sort((a, b) => a.star.life - b.star.life)[0]
   if (fading) return fading
   return of('new').sort((a, b) => a.id - b.id)[0] ?? null
+}
+
+/** How near an exam is, in days, when its subject's stars come first. */
+const EXAM_SOON = 14
+const isBright = (s: { star: StarState }) => s.star.stage === 'shining' || s.star.stage === 'cooling'
+
+/** What to do next, and the exam that puts it first if one does. In the two weeks before an exam, by the calendar, its
+ * subject's stars come first until they are all bright: the nearest exam's, then the next one's. After that it is the star
+ * to do next in the whole sky, though testing bright stars again starts with the exams' own. The server's nextToDo in
+ * stats.mjs, for the page. */
+export function nextUp<T extends { id: number; subjectId: number; star: StarState }>(
+  stars: readonly T[], subjects: readonly { id: number; code: string; examAt: number | null }[], now: number,
+): { star: T; exam: ExamSoon | null } | null {
+  const exams = subjects
+    .flatMap(({ id, code, examAt }) => (examAt == null ? [] : [{ id, code, examAt, days: Math.max(0, Math.round((dayStart(examAt) - dayStart(now)) / DAY)) }]))
+    .filter(e => e.days <= EXAM_SOON)
+    .sort((a, b) => a.examAt - b.examAt)
+  const forExam = (from: readonly T[]) => {
+    for (const { id, code, days } of exams) {
+      const star = nextStar(from.filter(s => s.subjectId === id))
+      if (star) return { star, exam: { code, days } }
+    }
+    return null
+  }
+  const star = nextStar(stars)
+  if (!star) return null
+  return forExam(stars.filter(s => !isBright(s))) ?? (isBright(star) ? forExam(stars) : null) ?? { star, exam: null }
+}
+
+/** Why a star comes first: "CSC2032 exam in 12 days", "CSC2032 exam tomorrow", "CSC2032 exam today". */
+export function examSoonText({ code, days }: ExamSoon): string {
+  if (days <= 0) return `${code} exam today`
+  return days === 1 ? `${code} exam tomorrow` : `${code} exam in ${days} days`
 }
 
 // ---------- colours ----------

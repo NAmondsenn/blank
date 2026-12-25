@@ -97,10 +97,13 @@ export function lifeLine(sittings, now, days = 60) {
   return line.sort((a, b) => a.at - b.at) // stable: each jump keeps its before ahead of its after
 }
 
-// Stars that need attention, most urgent first: dying (soonest gone first), fresh supernovas (newest first), red giants
-// (soonest first). items: [{ star, ... }]
-export function mostUrgent(items) {
-  const rank = { dying: 0, nova: 1, giant: 2 }
-  const key = ({ star }) => (star.stage === 'nova' ? -star.novaAt : star.life * star.lifeDays)
-  return items.filter(i => i.star.stage in rank).sort((a, b) => rank[a.star.stage] - rank[b.star.stage] || key(a) - key(b))
+// The stars that aren't bright, in the order to see to them: dying (soonest gone first), fresh supernovas (newest first),
+// red giants (soonest first), remnants (newest first), then the ones not lit (first made first). items: [{ id, star, ... }]
+const ORDER = { dying: 0, nova: 1, giant: 2, remnant: 3, new: 4 }
+export function toDo(items) {
+  const key = ({ id, star }) => (star.stage === 'new' ? id : star.stage === 'nova' || star.stage === 'remnant' ? -star.novaAt : star.life * star.lifeDays)
+  return items.filter(i => i.star.stage in ORDER).sort((a, b) => ORDER[a.star.stage] - ORDER[b.star.stage] || key(a) - key(b))
 }
+
+/** Those of them that need attention, most urgent first: dying, a fresh supernova or a red giant. */
+export const mostUrgent = items => toDo(items).filter(i => ORDER[i.star.stage] <= ORDER.giant)

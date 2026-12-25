@@ -3,9 +3,9 @@ import type { CSSProperties, Ref } from 'react'
 import { api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 import { useMedia, useScrollFade, useSize } from '../lib/hooks'
-import { SKY_INTRO, needYou, needYouText, nextStar, readableColour, skyCounts, verbFor } from '../lib/sky'
+import { SKY_INTRO, examSoonText, needYou, needYouText, nextUp, readableColour, skyCounts, verbFor } from '../lib/sky'
 import { brightFigure, chipText, examFigure, healedFigure, leftText, momentStar, needLine, urgentSubject, weekFigure } from '../lib/tonight'
-import type { HomeData, SkyStar, Subject } from '../lib/types'
+import type { ExamSoon, HomeData, SkyStar, Subject } from '../lib/types'
 import { Figure } from '../components/stars/Figure'
 import { NightSky } from '../components/stars/NightSky'
 import { NovaMoment } from '../components/stars/NovaMoment'
@@ -108,7 +108,7 @@ type PageProps = {
 function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
-  const next = nextStar(stars)
+  const next = nextUp(stars, subjects, now)
   const named = useMemo(() => new Set(needYou(data?.stars ?? []).slice(0, NAMED).map(s => s.id)), [data])
   const sideBySide = useMedia('(min-width: 1100px)')
   return (
@@ -155,7 +155,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProp
 function PhoneTonight({ data, error, onRetry, now, onPick, headingRef }: PageProps) {
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
-  const next = nextStar(stars)
+  const next = nextUp(stars, subjects, now)
   return (
     <>
       <header className="tn-head">
@@ -166,7 +166,7 @@ function PhoneTonight({ data, error, onRetry, now, onPick, headingRef }: PagePro
         {stars.length > 0 && <Link className="tn-round" to="/sky" aria-label="Expand the sky"><ExpandIcon /></Link>}
       </header>
       <div className="tn-view">
-        {stars.length > 0 && <PhoneHero stars={stars} subjects={subjects} onPick={onPick} />}
+        {stars.length > 0 && <PhoneHero stars={stars} subjects={subjects} now={now} onPick={onPick} />}
         {data && !stars.length && <EmptySky line />}
       </div>
       <div className="tn-sheet">
@@ -182,8 +182,8 @@ function PhoneTonight({ data, error, onRetry, now, onPick, headingRef }: PagePro
 /** A phone's hero: the constellation of the star to do next, framed, its stars buttons that open the sky on them. Its
  * code is written top left as stars-phone draws it (the map names nothing itself), and the chips lie over its lower
  * edge; the map frames its stars between the two. It waits for their sizes, so it frames once, in place. */
-function PhoneHero({ stars, subjects, onPick }: { stars: SkyStar[]; subjects: Subject[]; onPick: (id: number) => void }) {
-  const front = urgentSubject(stars)
+function PhoneHero({ stars, subjects, now, onPick }: { stars: SkyStar[]; subjects: Subject[]; now: number; onPick: (id: number) => void }) {
+  const front = urgentSubject(stars, subjects, now)
   const subject = subjects.find(s => s.id === front)
   const captionRef = useRef<HTMLParagraphElement>(null)
   const chipsRef = useRef<HTMLElement>(null)
@@ -214,10 +214,18 @@ function PhoneHero({ stars, subjects, onPick }: { stars: SkyStar[]; subjects: Su
   )
 }
 
-/** The one thing to do: carry on a sitting left open, else the star to do next. */
-function GoOn({ data, next }: { data: HomeData | null; next: SkyStar | null }) {
+/** The one thing to do: carry on a sitting left open, else the star to do next. When an exam puts that star first, the
+ * line over the button says which: the stars that need attention, listed above, may be another subject's. */
+function GoOn({ data, next }: { data: HomeData | null; next: { star: SkyStar; exam: ExamSoon | null } | null }) {
   if (data?.open) return <Link className="pill tn-go" to={`/sit/${data.open.topicId}`}>Carry on {data.open.name}</Link>
-  return next ? <Link className="pill tn-go" to={`/sit/${next.id}`}>{verbFor(next.star.stage, next.name)}</Link> : null
+  if (!next) return null
+  const { star, exam } = next
+  return (
+    <>
+      {exam && <p className="tn-why" id="tn-why">{examSoonText(exam)}</p>}
+      <Link className="pill tn-go" to={`/sit/${star.id}`} aria-describedby={exam ? 'tn-why' : undefined}>{verbFor(star.star.stage, star.name)}</Link>
+    </>
+  )
 }
 
 /** The stars that need attention, most urgent first, the first few by name; each opens the sky on that star. */

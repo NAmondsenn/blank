@@ -45,6 +45,9 @@
 .sky-stats dt { font-size: 13px; color: var(--dim); }
 
 .sky-go { display: flex; width: 100%; margin-top: 22px; }
+/* Over the button, the exam that puts its star first. */
+.sky-why { margin-top: 16px; font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.sky-why + .sky-go { margin-top: 8px; }
 .sky-open {
   display: flex;
   align-items: center;
@@ -111,4 +114,5 @@
   .sky-countdown { margin-top: 8px; font-size: 17px; }
   .sky-code, .sky-all { font-size: 28px; }
   .sky-go { margin-top: 16px; }
+  .sky-why { margin-top: 14px; }
 }
