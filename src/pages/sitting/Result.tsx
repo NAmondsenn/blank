@@ -3,8 +3,8 @@ import { bestFull, firstReached, marksSpoken, marksText, missedIn, percentOf, re
 import type { RoundDone } from '../../lib/types'
 import { RoundChips } from '../../components/stars/HealMoment'
 import { CardsOffer } from './Cards'
-import type { CardsState } from './Cards'
 import { GoUntil, LitStar, Switch } from './Controls'
+import type { Cards } from './useCards'
 import type { Sitting } from './useSitting'
 
 // Step 5, the round's result: the score (in the colour of the stage a full round at it leaves the star in), what it
@@ -35,7 +35,7 @@ function useCountUp(to: number) {
   return v
 }
 
-export function ResultStep({ s, cards }: { s: Sitting; cards: CardsState }) {
+export function ResultStep({ s, cards }: { s: Sitting; cards: Cards }) {
   const { rounds, last, target } = s
   const [look, setLook] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -69,7 +69,7 @@ export function ResultStep({ s, cards }: { s: Sitting; cards: CardsState }) {
         <GoUntil value={target} onChange={s.setTarget} />
         {!done && <button type="button" className="sit-finish" onClick={s.finish}>Finish</button>}
       </div>
-      <CardsOffer s={s} {...cards} />
+      <CardsOffer cards={cards} />
     </main>
   )
 }

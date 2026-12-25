@@ -63,7 +63,7 @@
 .sit-main { position: relative; padding: 22px 24px calc(140px + env(safe-area-inset-bottom)); }
 .sit-step { font-size: 34px; line-height: 1.1; font-weight: 400; letter-spacing: -0.03em; }
 /* Each step's heading takes focus as the step opens, so a screen reader starts there; it is not a control, so no ring. */
-.sit-step:focus, .sit-round:focus, .sit-done-title:focus { outline: none; }
+.sit-step:focus, .sit-round:focus, .sit-done-title:focus, .sit-cards h3:focus { outline: none; }
 .sit-lead { margin-top: 8px; font-size: 15.5px; line-height: 1.5; color: var(--dim); }
 .sit-error { font-size: 14px; color: #ff9a7a; }
 .sit-link {
@@ -469,32 +469,39 @@
   font-weight: 600;
 }
 .sit-cards-offer:hover { background: rgba(255, 255, 255, 0.05); }
-.sit-cards { width: 100%; margin-top: 26px; padding: 20px; border-radius: 22px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--panel-line); text-align: left; }
+.sit-cards { width: 100%; margin-top: 26px; scroll-margin-top: 92px; padding: 20px; border-radius: 22px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--panel-line); text-align: left; }
 .sit-cards h3 { font-size: 17px; font-weight: 600; letter-spacing: 0; }
 .sit-cards-say { margin-top: 4px; font-size: 14px; color: var(--dim); }
 .sit-cards ul { display: grid; gap: 12px; margin: 14px 0 0; padding: 0; list-style: none; }
 .sit-cards li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px; align-items: start; }
-.sit-cards li[data-off] .sit-cards-fields { opacity: 0.45; }
+.sit-cards li[data-off] .sit-cards-card { opacity: 0.45; }
 /* Each box's target is 44 px square (pages I2), reaching into the panel's padding so the box stays where it was. */
 .sit-cards-tick { display: grid; place-items: center; width: 44px; height: 44px; margin-left: -12px; cursor: pointer; }
-.sit-cards-tick:has(input:disabled) { cursor: default; }
 .sit-cards input[type='checkbox'] { width: 20px; height: 20px; margin: 0; accent-color: #cfe0ff; cursor: inherit; }
-.sit-cards-fields { display: grid; gap: 6px; }
+/* A card is one box, as it is in GetFlashed: its front over its back, each as tall as its words and typed over in place. */
+.sit-cards-card { overflow: hidden; border-radius: 14px; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.sit-cards-card:focus-within { box-shadow: inset 0 0 0 1.5px rgba(207, 224, 255, 0.7); }
 .sit-cards textarea {
+  display: block;
   width: 100%;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  background: transparent;
   color: var(--text);
   font-size: 15px;
   line-height: 1.45;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
 }
-.sit-cards textarea:focus { outline: none; box-shadow: inset 0 0 0 1.5px rgba(207, 224, 255, 0.7); }
+.sit-cards textarea:first-child { font-weight: 600; }
+.sit-cards textarea + textarea { border-top: 1px solid rgba(255, 255, 255, 0.09); }
+.sit-cards textarea:focus { outline: none; background: rgba(255, 255, 255, 0.04); }
+/* Only said when there is a wait: cards cut from the lines come at once. */
+.sit-cards-writing { display: flex; align-items: center; gap: 10px; margin-top: 18px; color: var(--dim); animation: sit-cards-wait 0.3s 0.25s both; }
+@keyframes sit-cards-wait { from { opacity: 0; } }
 .sit-cards-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
-.sit-sent { display: inline-flex; align-items: center; gap: 8px; margin-top: 26px; font-weight: 600; color: var(--stage-shining); }
+.sit-sent { display: inline-flex; align-items: center; gap: 8px; margin-top: 26px; font-weight: 600; color: var(--stage-shining); text-align: left; }
+.sit-sent svg { flex: none; }
 
 /* ---------- done: what stays once the heal moment is closed ---------- */
 
@@ -618,6 +625,9 @@
   .sit-done-title { font-size: 34px; }
   .sit-done-star { width: 170px; height: 170px; }
   .sit-done .hl-go, .sit-done .hl-next { width: 100%; }
+  .sit-cards { padding: 18px 16px; }
+  /* Any smaller and an iPhone zooms the page in as a card is typed in. */
+  .sit-cards textarea { font-size: 16px; }
 }
 
 /* A 360 px phone with Go until 100% and the reading timer running: tighter pills keep the row on the screen

@@ -31,11 +31,12 @@ async function textOf(res, limit) {
 }
 
 /**
- * @param {{ url: string, appKey: string, timeoutMs?: number, shortTimeoutMs?: number }} options `url` is Tidal over
- *   127.0.0.1 (TIDAL_URL). Study and the timer use the short timeout: a page waits on them, and the stored copy or
- *   carrying on without the timer is better than a slow page.
+ * @param {{ url: string, appKey: string, timeoutMs?: number, shortTimeoutMs?: number, aiTimeoutMs?: number }} options
+ *   `url` is Tidal over 127.0.0.1 (TIDAL_URL). Study and the timer use the short timeout: a page waits on them, and the
+ *   stored copy or carrying on without the timer is better than a slow page. A question for the AI has the long one: just
+ *   past the 90 seconds Tidal gives the AI, and less than a proxy in front of Blank waits (Cloudflare, 100 or more).
  */
-export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 2_000 }) {
+export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 2_000, aiTimeoutMs = 95_000 }) {
   const base = trimSlashes(url)
 
   async function call(method, path, { grant, body, key = true, timeout = timeoutMs, limit = MAX_REPLY } = {}) {
@@ -83,6 +84,9 @@ export function tidalClient({ url, appKey, timeoutMs = 10_000, shortTimeoutMs = 
     noteItem: (grant, id) => call('GET', `/internal/notes/item?id=${encodeURIComponent(id)}`, { grant, limit: MAX_NOTE_REPLY }),
     /** Cards for the deck Tidal links to the subject (Tidal's subject id): { added }, or 409 no_deck. Up to 50 at once. */
     sendCards: (grant, subjectId, cards) => call('POST', '/internal/cards', { grant, body: { subjectId, cards } }),
+    /** Asks the account's own AI, with the key it keeps in Tidal ({ tier, maxTokens, content: [{ type: 'text', text }] }):
+     * { text }, or 409 no_key. */
+    ai: (grant, question) => call('POST', '/internal/ai', { grant, body: question, timeout: aiTimeoutMs }),
   }
 }
 

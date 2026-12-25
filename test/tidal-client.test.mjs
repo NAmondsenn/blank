@@ -148,6 +148,23 @@ test("the notes list, a note and cards send the key and the grant on Blank's rel
   assert.deepEqual([sent.method, sent.path, sent.headers['x-tidal-grant'], sent.body], ['POST', '/internal/cards', grant, { subjectId: 's1', cards: [{ front: 'F', back: 'B' }] }])
 })
 
+test("a question for the account's AI sends the key, the grant and the question, and waits longer than any other call", async () => {
+  const rig = await setup()
+  const grant = await grantFor(rig)
+  const question = { tier: 'fast', maxTokens: 100, content: [{ type: 'text', text: 'Hello?' }] }
+  assert.deepEqual(await rig.client.ai(grant, question), { status: 409, body: { error: 'no_key' } })
+  rig.fake.ai = { key: true, answer: 'Hello.', state: null }
+  assert.deepEqual(await rig.client.ai(grant, question), { status: 200, body: { text: 'Hello.' } })
+  const sent = rig.fake.seen.at(-1)
+  assert.deepEqual([sent.method, sent.path, sent.headers.authorization, sent.headers['x-tidal-grant'], sent.body], ['POST', '/internal/ai', `Bearer ${APP_KEY}`, grant, question])
+
+  const url = await stub(() => {})
+  const client = tidalClient({ url, appKey: APP_KEY, timeoutMs: 100, aiTimeoutMs: 400 })
+  const began = Date.now()
+  await assert.rejects(client.ai(grant, question))
+  assert.ok(Date.now() - began >= 380, `it gave up after ${Date.now() - began} ms`)
+})
+
 test('a note from Notes may be far larger than any other reply (its pictures), up to 24 MB', async () => {
   const big = JSON.stringify({ note: { id: 'n', blocks: [{ type: 'image', src: `data:image/png;base64,${'A'.repeat(16_000_000)}` }] } })
   const url = await stub((req, res) => {

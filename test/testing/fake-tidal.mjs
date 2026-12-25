@@ -16,6 +16,9 @@
 // /internal/notes/item?id= answer from the account's notes in Notes (notesOf, with Tidal's subject id for each), and POST
 // /internal/cards adds to the deck linked to the subject (linkDeck), 409 no_deck without one. `notesState` and
 // `flashcardsState` make Notes or GetFlashed 'unlinked' (503) or 'down' (502), as the real Tidal answers then.
+//
+// POST /internal/ai answers for an account with an AI key in Tidal (`ai.key`) with `ai.answer`: a text, or a
+// function of the request's body that gives one. `ai.state` makes it answer as Tidal does when the AI can't or won't.
 import http from 'node:http'
 import crypto from 'node:crypto'
 
@@ -267,6 +270,9 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
     // 'unlinked' (no internal address set in Tidal: 503) or 'down' (Tidal could not reach the app: 502), else null.
     notesState: null,
     flashcardsState: null,
+    /** The account's AI: whether it has a key in Tidal, what it answers (a text, or a function of the request's body), and
+     * how it fails (a name in AI_STATES, 'not_set_up' or 'no_route'), or null. */
+    ai: { key: false, answer: '', state: null },
     // A number: that many more calls of POST /internal/cards reach GetFlashed, then it is 'down'.
     flashcardsDownAfter: null,
     // Called before each POST /internal/cards is checked (a test may end a grant there).
@@ -399,6 +405,8 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
       return send(res, 200, { accounts: fake.deleted.filter(each => each.deletedAt > cutoff) })
     }
 
+    if (route === '/ai' && req.method === 'POST') return askAi(res, body, grant, record)
+
     // Which app a per-account route is for, then the grant, in the order the real Tidal checks them.
     let wanted
     if (route === '/timer' && req.method === 'GET') wanted = new URL(req.url, 'http://tidal').searchParams.get('app')
@@ -424,6 +432,35 @@ export async function startFakeTidal({ appKey = APP_KEY, otherKeys = OTHER_KEYS 
       if (err instanceof Refusal) return send(res, err.status, err.body)
       throw err
     }
+  }
+
+  // Tidal's POST /internal/ai (aiCall, aiProblem), in its order: the grant, whether AI is set up, the request, the key, then
+  // the hour's limit and what Anthropic said.
+  const AI_STATES = {
+    refused: [422, { error: 'refused' }],
+    too_long: [422, { error: 'too_long' }],
+    busy: [429, { error: 'busy' }],
+    key_refused: [502, { error: 'provider', message: 'Anthropic refused your AI key. Check it in Tidal.' }],
+    provider_busy: [502, { error: 'provider', message: 'Anthropic is busy. Try again in a minute.' }],
+    timeout: [504, { error: 'timeout' }],
+    odd: [500, { error: 'Something went wrong on the server.' }],
+  }
+  function askAi(res, body, grant, record) {
+    const { key, answer, state } = fake.ai
+    if (state === 'no_route') return send(res, 404, { error: 'Not found.' }) // a Tidal from before it had any AI
+    const checked = checkGrant(grant)
+    if (!checked.account) return send(res, checked.status, checked.body)
+    record.accountId = checked.account.id
+    if (state === 'not_set_up') return send(res, 503, { error: 'not_set_up', message: "AI isn't set up on this server." })
+    const bad = message => send(res, 400, { error: 'bad_request', message })
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return bad('Send a JSON object.')
+    if (body.tier !== 'fast' && body.tier !== 'strong') return bad('tier must be fast or strong.')
+    if (!Number.isInteger(body.maxTokens) || body.maxTokens < 1 || body.maxTokens > 16000) return bad('maxTokens must be a whole number from 1 to 16000.')
+    if (!Array.isArray(body.content) || !body.content.length) return bad('content must be a list with something in it.')
+    if (!body.content.every(part => part?.type === 'text' && typeof part.text === 'string' && part.text)) return bad('A text part needs text.')
+    if (!key) return send(res, 409, { error: 'no_key' })
+    if (AI_STATES[state]) return send(res, ...AI_STATES[state])
+    return send(res, 200, { text: typeof answer === 'function' ? answer(body) : answer })
   }
 
   const STATES = {

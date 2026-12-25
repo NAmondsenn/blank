@@ -17,7 +17,7 @@ The first stable version of Blank: a self-hosted active recall site for revising
 - Marking from the keyboard: the arrows, Space or G, M and P, with Shift for a run.
 - Sittings left open carried on for 12 hours, and finished by the server at their last activity after 12 hours without one. The round under way is kept in the browser until it is saved, and one left half done comes back when the topic is next started.
 - A *Still revising?* question after 25 minutes with nothing happening, and the screen kept on while reading and writing on paper.
-- Cards for GetFlashed drafted from the points still missed, each editable, up to 200 at once.
+- Cards for GetFlashed drafted from the points still missed, up to 200 at once: questions and answers written by AI on the account's own key in Tidal, or, with no key, the points' own lines to finish. Each can be edited or left out before any is sent.
 
 #### The star life cycle
 

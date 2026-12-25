@@ -4,12 +4,12 @@ import { goalLine, healWords } from '../../lib/sitting'
 import { HealLine, Onwards, RoundChips } from '../../components/stars/HealMoment'
 import { StarMark } from '../../components/stars/Star'
 import { CardsOffer } from './Cards'
-import type { CardsState } from './Cards'
+import type { Cards } from './useCards'
 import type { Sitting } from './useSitting'
 
 // The finished sitting, behind the heal moment and what stays once it is closed: the star as it is now, the same words,
 // the rounds, how go until went, the points still missed for GetFlashed, and the way on (or to the topic).
-export function Done({ s, now, headingRef, cards }: { s: Sitting; now: number; headingRef: Ref<HTMLHeadingElement>; cards: CardsState }) {
+export function Done({ s, now, headingRef, cards }: { s: Sitting; now: number; headingRef: Ref<HTMLHeadingElement>; cards: Cards }) {
   const end = s.end
   if (!end) return null
   const words = healWords(end, now)
@@ -27,7 +27,7 @@ export function Done({ s, now, headingRef, cards }: { s: Sitting; now: number; h
       <p className="sit-said"><HealLine words={words} /></p>
       <RoundChips rounds={end.rounds} seconds={end.seconds} counted={end.tidal === 'counted'} />
       {goal && <p className="sit-said sit-done-goal">{goal}</p>}
-      <CardsOffer s={s} {...cards} />
+      <CardsOffer cards={cards} />
       <div className="sit-done-go">
         <Onwards end={end} backHref={s.backHref} now={now} />
         <Link className="hl-back" to={`/topic/${topic.id}`} replace>Open the topic</Link>

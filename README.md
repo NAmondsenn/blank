@@ -10,6 +10,7 @@ Blank is a self-hosted site for active recall by blurting: you read your notes, 
 - **Every topic a star.** A sitting sets the star's life by its best full round, and the life falls a little each day. How long a full star lasts grows with every sitting that starts well, from 8 days up to 180, and its stage, from Shining to Supernova, says what to revise next.
 - **A sky to work from.** Tonight names the stars that need you, with the next exam, how much of the sky is still bright, this week's revising and the stars healed; the Sky shows each subject as a constellation, to pan and zoom.
 - **Topics from what you already have.** Notes written in Blank, notes from Notes, lecture slides as PDFs read in the browser, or a subject's key facts, each split into points to recall.
+- **Cards from what you missed.** With an AI key in Tidal, the points still missed become questions and answers for GetFlashed, to check and edit before they go; without one, they become your own lines to finish.
 - **Built around Tidal.** Sign-in through Tidal, its subjects and exams, its study timer counting each sitting, notes from Notes and cards to GetFlashed, all through Tidal.
 - **Look around first.** Signed-out visitors see a made-up sky, and, when the server allows it, can open a sample account of their own for a day.
 - **Small and self-contained.** A server with no dependencies, one SQLite file and a folder of uploads, a Content Security Policy on every reply, and limits on what any one account can ask of it.
@@ -45,7 +46,7 @@ A sitting is one go at a topic: as many rounds as you like, each written and mar
 - **Result.** The round's score, rounded down, and how far the sitting is from its *Go until* target. *Go again*, *Go again with hints*, *Go again on the N missed* (only the points missed so far), *Look at it again first*, to read before the next round, and *Go until*; *Finish* ends the sitting, and takes the lead once the target is reached.
 - **What counts.** Only full rounds, which test every point, count towards the star. Rounds with hints and rounds on the missed points are practice.
 - **Finishing.** *Finish* shows what the sitting did to the star: it heals, takes its first light, steadies or brightens. Then the rounds, the sitting's minutes (with whether Tidal counted them), the star to do next, if one needs you or an exam is near, and *Back home*.
-- **Cards for GetFlashed.** After a round, *Turn N missed points into GetFlashed cards* drafts a card for each point still missed: the heading and the opening words on the front, the whole point on the back. Each can be edited or left out, now or once the sitting is finished, and up to 200 go at once to the subject's deck in GetFlashed.
+- **Cards for GetFlashed.** After a round, or once the sitting is finished, *Turn N missed points into GetFlashed cards* drafts cards from the points still missed, up to 200 at once. With an AI key in Tidal, AI writes them: a question that makes sense by itself and its short answer, with points that belong together in one card. With no key, or when the AI can't, each card is the start of one of your own lines, to finish. Any card can be edited or left out, and nothing goes to the subject's deck in GetFlashed until *Send*.
 - **Still revising?** After 25 minutes with nothing happening on the page, outside reading and writing on paper, Blank asks, with *I'd stopped, take that time off* and *Yes, still going*.
 - **Ending early.** The close button in the sitting's bar (*End the sitting*) asks first: the rounds already scored are saved, and the round under way is not.
 - **The screen stays on** while you read and while you write on paper, where the browser allows it.
@@ -87,11 +88,12 @@ A sitting is one go at a topic: as many rounds as you like, each written and mar
 
 ### Studying with Tidal
 
-Once Blank and Tidal are linked (see [step 6](#6-link-blank-and-tidal)), Blank works with Tidal's subjects, exams and timer. Blank talks to Tidal only: Tidal reads notes from Notes and adds cards to GetFlashed for it.
+Once Blank and Tidal are linked (see [step 6](#6-link-blank-and-tidal)), Blank works with Tidal's subjects, exams and timer. Blank talks to Tidal only: for it, Tidal reads notes from Notes, asks the AI to write cards and adds them to GetFlashed.
 
 - **Subjects and exams.** Blank reads the account's subjects and exams from Tidal at the first page after signing in, and then at most every 5 minutes. A page waits about 2 seconds at most for Tidal, and otherwise uses the copy Blank has. A subject whose name starts with a module code, such as "CS101 Algorithms", is shown by its code. *Add a subject* adds one in Tidal, and Notes and GetFlashed then make its folder and deck at their next sync. A subject deleted in Tidal keeps its constellation while it has stars. Blank reads exams and never changes them.
 - **The timer.** Starting a sitting starts Tidal's timer on the subject, with the topic's name, unless Blank's timer already runs there. While the sitting goes on, Blank tells Tidal at most once a minute that you are there, so Tidal's auto-pause does not stop it; reading and writing on paper count as being there for up to 3 hours. At the finish Blank stops the timer, but only while it is still Blank's own on that subject: a timer started in Tidal or in another app is left alone, and if another sitting on the subject is still in use, on another device for example, it is handed the timer instead. A stop that fails is tried again every hour for a day. The sitting's bar says *Counting in Tidal* while Tidal counts it, and deleting a star stops its timer first.
 - **Notes from Notes.** *From Notes* in New topic lists the account's notes in Notes, each with the subject its notebook belongs to, as Tidal reads them from Notes.
+- **Cards written by AI.** Blank holds no AI key and has no AI setting: it asks Tidal, which calls Anthropic with the key the account saved in Tidal's Settings (*AI*), using Tidal's fast model, and the cost goes on that Anthropic account. It asks once each time cards are drafted, or once for every 40 points missed, and says so when they couldn't be written, with *Ask the AI again*. Cards drafted earlier in a sitting are used again, unless a later round misses a point they don't cover.
 - **Cards to GetFlashed.** The cards from a sitting go through Tidal to the deck GetFlashed keeps for the subject. When the subject has no deck yet, Blank says "This subject has no GetFlashed deck yet. Open GetFlashed once so Tidal can make one, then send again." A send that stops part-way says how many cards arrived.
 - **Test me on this.** When Tidal has given Notes Blank's address, *Test me on this* in Notes opens New topic at `/new?notes=<id>&heading=<text>`, with the note chosen, its subject picked and the heading's section selected. A link opened while signed out is kept for 15 minutes, through signing in.
 
@@ -105,7 +107,7 @@ There are no passwords in Blank: people sign in through Tidal, and Tidal's admin
 - **Staying signed in.** A device stays signed in until its session has gone 90 days unused. An account keeps its newest 50 sessions.
 - **When access ends.** Tidal ends an account's access when its password is changed or reset, on *Sign out everywhere*, and when the account is declined or deleted. Blank asks Tidal about an account in use at most once a minute, and signs out every device of an account whose access has ended; a page left open then shows the way to sign in, and a sitting keeps what is written on screen until it is. While Tidal can't be reached, everyone signed in carries on.
 - **Signing out.** The account menu shows the name, *Signed in with Tidal*, *Open Tidal* and *Sign out*. Signing out ends this device's session only, tells the browser to drop what it cached for Blank, and removes the drafts and rounds in progress kept in this browser.
-- **Sample accounts.** When the server runs with `BLANK_PREVIEW=1`, the sign-in card also offers *Look around with sample data*. Each press makes a new account with a made-up sky (three subjects, 28 topics at every stage of a star's life with the sittings behind them, notes, key facts, exams and coursework) and signs the browser in to it. A sample is never linked to Tidal: its subjects and cards stay in Blank, it has no notes from Notes, and its sittings run no timer. It lasts a day, after which it and its files are removed; *Leave the sample*, in the account menu, signs out of it.
+- **Sample accounts.** When the server runs with `BLANK_PREVIEW=1`, the sign-in card also offers *Look around with sample data*. Each press makes a new account with a made-up sky (three subjects, 28 topics at every stage of a star's life with the sittings behind them, notes, key facts, exams and coursework) and signs the browser in to it. A sample is never linked to Tidal: its subjects and cards stay in Blank, it has no notes from Notes and no AI, and its sittings run no timer. It lasts a day, after which it and its files are removed; *Leave the sample*, in the account menu, signs out of it.
 - **Deleted accounts.** Every hour, first a minute after a start, Blank asks Tidal for the accounts it has deleted. Their sessions end at once, and seven days after the deletion their data and files are removed. The admin's data is never removed.
 
 ### Layout and appearance
@@ -126,6 +128,7 @@ flowchart LR
     server -->|"/internal with the app key and a grant"| tidal
     tidal -->|"reads notes"| notes["Notes"]
     tidal -->|"adds cards"| getflashed["GetFlashed"]
+    tidal -->|"has cards written, on the account's own key"| anthropic["Anthropic API"]
 ```
 
 ### Front end
@@ -189,11 +192,12 @@ A sign-in that fails goes back to `/?signin=failed`, and the page says "Signing 
 | `POST /internal/subjects/blank` | *Add a subject*, in New topic. |
 | `GET /internal/timer?app=blank`, `POST /internal/timer` | A sitting's timer: `start`, with Tidal's id for the subject (`subjectId`) and the topic's name as the detail; `activity`, at most once a minute; and `stop`, at the finish, only once reading the timer has shown that it is still Blank's on that subject. |
 | `GET /internal/notes/list`, `GET /internal/notes/item?id=<id>` | *From Notes* and *Test me on this*: the list of the account's notes, and one note, which Tidal reads from Notes. |
+| `POST /internal/ai` | Cards written by AI, as they are drafted: the topic's points as text, with the missed ones marked, for Tidal's fast model, at most 40 missed points a call. Tidal answers 409 for an account with no AI key. Then, or when a call fails, the cards are cut from the points themselves. |
 | `POST /internal/cards` | Cards for GetFlashed, at most 50 cards and about 900 kB a call, which Tidal adds to the subject's deck. |
 | `GET /internal/deleted-accounts` | Every hour, first a minute after the start, with the key alone. |
 | `GET /api/auth-options` | Tidal's public answer on whether to offer Google, asked at most every 5 minutes (after a failure, again in 30 seconds). |
 
-Each call waits up to 10 seconds, and the study and timer calls up to 2 seconds, since a page waits on them. A reply over 2 MB is not read (8 MB for the list of notes, 24 MB for one note), and a redirect counts as a failure.
+Each call waits up to 10 seconds, the study and timer calls up to 2 seconds, since a page waits on them, and the AI's up to 95 seconds, just past the 90 that Tidal gives it. A reply over 2 MB is not read (8 MB for the list of notes, 24 MB for one note), and a redirect counts as a failure.
 
 **The admin.** The account named by `TIDAL_ADMIN_ACCOUNT_ID` is the admin in Blank: it has no limit on files, sources, topics or rounds, it can still save while the disk is short of space, and its data is never removed for a deletion. Whether an account is the admin is Blank's own setting, never Tidal's word.
 
@@ -441,7 +445,7 @@ A few tests skip themselves where the machine can't do what they check: connecti
 | `dist/` | The built page, made by `npm run build` (git ignores it) |
 | `vite.config.ts`, `tsconfig.json` | The build and the dev server's proxy; the type checks |
 | `server/server.mjs` | The server: the routes, uploads and files, the page, and the start-up |
-| `server/*.mjs` | Its parts: `config` (the settings), `http`, `db` (the database), `auth` (sign-in through Tidal), `accounts` (accounts, grants and sessions), `stars` (the star life cycle), `sky` and `sky-data` (where constellations and stars go), `stats` (Tonight's figures), `sittings`, `storage` (room for files), `tidal-client`, `tidal-sync` (subjects, exams and the timer), `deleted` (deleted and sample accounts), `preview` and `seed` (the made-up sky and the sample), `repeat` (the sweeps) and `log` |
+| `server/*.mjs` | Its parts: `config` (the settings), `http`, `db` (the database), `auth` (sign-in through Tidal), `accounts` (accounts, grants and sessions), `stars` (the star life cycle), `sky` and `sky-data` (where constellations and stars go), `stats` (Tonight's figures), `sittings`, `cards` (cards drafted from the points missed), `storage` (room for files), `tidal-client`, `tidal-sync` (subjects, exams and the timer), `deleted` (deleted and sample accounts), `preview` and `seed` (the made-up sky and the sample), `repeat` (the sweeps) and `log` |
 | `test/` | The tests, and in `test/testing/` the stand-in for Tidal and the helpers |
 | `docs/release-notes/` | The notes for each release |
 
@@ -492,6 +496,7 @@ A few tests skip themselves where the machine can't do what they check: connecti
 | `POST /api/sittings/<id>/activity` | Approved | `{ seconds, target, leaving, opened }`, each optional: the page's clock and what it is doing. Answers `{ ok, tidal }`, where `tidal` is `pending`, `counting` or `off`. The clock is kept to 12 hours. |
 | `POST /api/sittings/<id>/rounds` | Approved | `{ n, kind, mode, looked, results, attempt, photo, seconds }`: a scored round, 201 `{ n, got, total }`. `n`, optional, is the number it should have: the same round sent again with it is kept once. `looked`, optional, is true when the material was read just before it. `kind` is `full`, `missed` or `hints`, `mode` is `typed` or `paper`, each result is 1, 0.5 or 0, and the attempt is up to 100,000 characters. A sitting takes up to 200 rounds; once it has ended, 409. |
 | `POST /api/sittings/<id>/end` | Approved | `{ seconds }`: finishes the sitting and says what it did, `{ before, after, healed, firstLight, seconds, rounds, next, nextExam, tidal }`, `next` being the star to do next, `nextExam` the exam that puts it first (`{ code, days }`) and `tidal` `counted` or `off`. Asked again, it gives the same answer. |
+| `POST /api/cards/drafts` | Approved | `{ topicId, points: [ids] }`, 1 to 200 of the topic's points: cards drafted from them, to look over, `{ cards: [{ front, back, points }], by, said, again }`. `points` are the ids a card covers. `by` is `ai`, or `lines` when the cards are cut from the points themselves, with why in `said` and, in `again`, whether asking again may help. Nothing is kept. |
 | `POST /api/cards` | Approved | `{ subjectId, cards: [{ front, back }] }`, 1 to 200 cards, fronts up to 1,000 characters and backs up to 4,000: sends them through Tidal to the subject's deck in GetFlashed, 201 `{ sent, deck }`. 409 when the subject has no deck yet, 502 when GetFlashed can't be reached; a send that stops part-way says how many went, in `sent`. A sample keeps its cards in Blank. |
 
 ### Browser routes
@@ -518,7 +523,7 @@ Blank has no internal API: no other server calls it.
 - **Accounts kept apart.** Every row and file belongs to one account, chosen from the session, never from the request, and another account's is answered 404. In the browser, what is kept is keyed by the account, and signing out removes it.
 - **Deleting.** Deleted rows are written over in the database and their space given back, and a deleted account's files are removed. Backups made before then still hold them.
 - **On the server.** The unit runs Blank as its own system user, able to write only to its data folder, with a cap on its memory; the data folders are mode 700, the database, `flow-key` and the files mode 600, and `/etc/blank.env` readable by root only.
-- **Privacy.** Tidal is sent, besides the grant, the topic's name when a sitting starts the timer, the name of a subject added in Blank, and the cards sent to GetFlashed. Notes come from Notes, through Tidal, only when asked for in New topic. Signed-out visitors see a made-up sky, never any account's data, and a sample account sees only its own.
+- **Privacy.** Tidal is sent, besides the grant, the topic's name when a sitting starts the timer, the name of a subject added in Blank, and the cards sent to GetFlashed. When cards are drafted it is sent the topic's points, with its name and its subject's, and passes them to Anthropic only on the AI key the account saved in Tidal. Notes come from Notes, through Tidal, only when asked for in New topic. Signed-out visitors see a made-up sky, never any account's data, and a sample account sees only its own.
 
 ## Versioning
 

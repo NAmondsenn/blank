@@ -1,6 +1,7 @@
 // Blank's server: JSON API, uploads, signing in through Tidal and the built page. No packages, only Node's built-ins.
 // The settings are listed in README.md and read by config.mjs; signing in is auth.mjs, accounts and sessions accounts.mjs,
-// subjects, exams and the timer from Tidal tidal-sync.mjs, what visitors see preview.mjs, room for files storage.mjs.
+// subjects, exams and the timer from Tidal tidal-sync.mjs, what visitors see preview.mjs, room for files storage.mjs, and
+// missed points as cards cards.mjs.
 import { createServer } from 'node:http'
 import { createWriteStream, existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
@@ -23,6 +24,7 @@ import { starState, sittingEffect, lifeLine } from './stars.mjs'
 import { ensureSky, subjectsOf, examsOf, roundsWritten, topicHistory, accountTopics, skyStar } from './sky-data.mjs'
 import { seedSample, addSampleSubject } from './seed.mjs'
 import { MAX_SECONDS, keepActivity, openSitting, latestOpenSitting, startIdleSweep } from './sittings.mjs'
+import { BACK_MAX, FRONT_MAX, cardLines, cardsFrom, cardsPrompt, cutCards } from './cards.mjs'
 
 // Days and weeks are London's (Tonight's date, "this week", how far off an exam is).
 process.env.TZ ||= 'Europe/London'
@@ -1199,6 +1201,67 @@ route('GET', '/api/sittings/:id', (req, res, { account, params }) => {
   })
 })
 
+// What is said over cards cut from the lines (cards.mjs cutCards), and why the AI didn't write them.
+const CUT = 'Each is one of your own lines to finish.'
+const CUT_NO_KEY = `${CUT} Add an AI key in Tidal and Blank writes proper questions instead.`
+const CUT_SAMPLE = `${CUT} With a Tidal account and an AI key, Blank writes proper questions instead.`
+const AI_FAILED = "The AI couldn't write these, so each is one of your own lines to finish."
+const AI_ODD = "Its answer couldn't be read."
+// Tidal's own words for what Anthropic said: only these are passed on.
+const AI_SAID = ['Anthropic refused your AI key. Check it in Tidal.', 'Anthropic is busy. Try again in a minute.', "Anthropic didn't answer properly."]
+const AI_WORDS = {
+  422: body => (body?.error === 'refused' ? "It wouldn't answer." : body?.error === 'too_long' ? 'Its answer was too long.' : AI_ODD),
+  429: "You've used your AI requests for this hour. Try again later.",
+  502: body => (AI_SAID.includes(body?.message) ? body.message : AI_SAID[2]),
+  504: 'It took too long.',
+}
+// The missed points the AI is asked about in one call (its answer is well within CARDS_TOKENS then).
+const POINTS_A_CALL = 40
+const CARDS_TOKENS = 8000
+
+/** Cards for the points `missed` (ids) written by the account's own AI, with the key it keeps in Tidal. All of them or
+ * none: a call that fails is an HttpError, its status Tidal's. */
+async function writtenCards(account, topic, lines, missed) {
+  const calls = Array.from({ length: Math.ceil(missed.length / POINTS_A_CALL) }, (_, i) => new Set(missed.slice(i * POINTS_A_CALL, (i + 1) * POINTS_A_CALL)))
+  const cards = await Promise.all(calls.map(async some => {
+    const content = [{ type: 'text', text: cardsPrompt({ ...topic, lines, missed: some }) }]
+    const body = await askTidal(account, grant => client.ai(grant, { tier: 'fast', maxTokens: CARDS_TOKENS, content }), { odd: AI_ODD, words: AI_WORDS })
+    const written = cardsFrom(typeof body?.text === 'string' ? body.text : '', lines, some)
+    if (!written.length) throw new HttpError(502, AI_ODD)
+    return written
+  }))
+  return cards.flat().slice(0, CARDS_AT_ONCE)
+}
+
+// A topic's missed points as cards to look over before any is sent: { cards: [{ front, back, points }], by, said, again }.
+// The account's own AI writes them (by: 'ai') when it has a key in Tidal. A sample's, one's with no key, and any the AI
+// can't write are cut from the lines themselves (by: 'lines'), `said` says why, and `again` that asking again may help.
+// Nothing is kept here.
+route('POST', '/api/cards/drafts', async (req, res, { account }) => {
+  const b = await readJson(req)
+  const t = own('topics', b.topicId, account.id)
+  const asked = new Set(Array.isArray(b.points) ? b.points : [])
+  if (asked.size > CARDS_AT_ONCE) throw new HttpError(400, `Up to ${CARDS_AT_ONCE} points can be made into cards at once.`)
+  const points = JSON.parse(t.points)
+  const missed = points.filter(p => p.kind === 'text' && asked.has(p.id)).map(p => p.id)
+  if (!missed.length) throw new HttpError(400, 'There are no points to make cards from.')
+  const note = t.source_id && t.source_kind === 'note' ? db.get('select content from sources where id = ? and account_id = ?', t.source_id, account.id) : null
+  const lines = cardLines(points, note ? JSON.parse(note.content).blocks : null)
+  const cut = (said, again = false) => send(res, 200, { cards: cutCards(lines, new Set(missed)), by: 'lines', said, again })
+  if (account.sample) return cut(CUT_SAMPLE)
+  const subject = own('subjects', t.subject_id, account.id)
+  try {
+    const cards = await writtenCards(account, { subject: `${subject.code} ${subject.name}`.trim(), topic: t.name }, lines, missed)
+    send(res, 200, { cards, by: 'ai', said: '', again: false })
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status === 401) throw e
+    if (e.status === 409) return cut(CUT_NO_KEY)
+    // A Tidal with no AI set up, or from before it had any.
+    if (e.status === 503 || e.status === 404) return cut(CUT)
+    cut(`${AI_FAILED} ${e.message}`, true)
+  }
+}, { room: false })
+
 // Missed points become GetFlashed cards. A Tidal account's go through Tidal to the deck Tidal links to the subject, up to
 // CARDS_A_CALL at a time; a sample account's are kept here, as the sample is never linked to Tidal. The page shows the
 // sentence of a refusal as it is.
@@ -1208,7 +1271,7 @@ route('POST', '/api/cards', async (req, res, { account }) => {
   if (!Array.isArray(b.cards) || !b.cards.length) throw new HttpError(400, 'There are no cards to send.')
   if (b.cards.length > CARDS_AT_ONCE) throw new HttpError(400, `Up to ${CARDS_AT_ONCE} cards can be sent at once.`)
   if (!b.cards.every(isObject)) throw new HttpError(400, 'A card could not be read.')
-  const cards = b.cards.map(c => ({ front: str(c.front, 1000), back: str(c.back, 4000) }))
+  const cards = b.cards.map(c => ({ front: str(c.front, FRONT_MAX), back: str(c.back, BACK_MAX) }))
   if (!account.sample) return send(res, 201, { sent: await cardsThroughTidal(account, subject, cards), deck: subject.code })
   if (db.get('select count(*) as n from cards where account_id = ?', account.id).n + cards.length > SAMPLE_CARDS) {
     throw new HttpError(507, `The sample can keep up to ${fmt(SAMPLE_CARDS)} cards, and these would go past that.`)

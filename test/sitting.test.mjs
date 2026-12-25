@@ -5,9 +5,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   PING_EVERY_MS, PRESENT_MS, BLANK_MS, SPECK_MS, TARGETS, marksText, marksSpoken, litText, litSpoken, nextMark, markOfKey, markRange,
-  gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, cardFront, resultLine, goalLine, shouldPing, owesPing,
+  gotOf, roundLabel, missedIn, reached, firstReached, bestFull, stillMissed, resultLine, goalLine, shouldPing, owesPing,
   presentOnStep, countdown, scoreStage, wordCount, endText, roundChip, healWords, speckPlan, stripPlan, roundInProgress, sittingKeys,
-  roundKey, draftKey, blankKeys, offeredCards, canChooseCard, CARDS_AT_ONCE, TOO_MANY_CARDS, sittingArrival,
+  roundKey, draftKey, blankKeys, offeredCards, draftsCover, offerText, CARDS_AT_ONCE, sittingArrival,
 } from '../src/lib/sitting.ts'
 import { api, ApiError, UNREACHABLE, WENT_WRONG, errorCount, errorText } from '../src/lib/api.ts'
 
@@ -153,9 +153,32 @@ test('points still missed: missed in the last round that marked them, text point
   assert.deepEqual(stillMissed(points, []), [])
 })
 
-test("a missed point as a card's front: its heading and its opening words as the cue", () => {
-  assert.equal(cardFront({ heading: 'Relaxation', text: 'Each edge is relaxed V minus one times in total' }), 'Relaxation: Each edge is relaxed…')
-  assert.equal(cardFront({ heading: 'Relaxation', text: 'Relax every edge' }), 'Relaxation: complete this point')
+test('the cards drafted are offered while a point they cover is still missed, each with an id of its own that stays', () => {
+  const card = (front, ...points) => ({ front, back: `${front}!`, points })
+  const drafts = { asked: ['a', 'b', 'c', 'd'], cards: [card('A', 'a'), card('B and C', 'b', 'c'), card('D', 'd')], by: 'ai', said: '', again: false }
+  const missed = (...ids) => ids.map(id => ({ id }))
+  assert.deepEqual(offeredCards(drafts, missed('a', 'b', 'c', 'd')), [
+    { id: '0', on: true, front: 'A', back: 'A!' }, { id: '1', on: true, front: 'B and C', back: 'B and C!' }, { id: '2', on: true, front: 'D', back: 'D!' },
+  ])
+  // A round on the missed points lit a and b: what is left keeps its id, so its edits stay its own.
+  assert.deepEqual(offeredCards(drafts, missed('c', 'd')).map(c => [c.id, c.front]), [['1', 'B and C'], ['2', 'D']])
+  assert.deepEqual(offeredCards(drafts, []), [])
+})
+
+test('drafts do until a round misses a point they were not asked about', () => {
+  const drafts = { asked: ['a', 'b'], cards: [], by: 'ai', said: '', again: false }
+  assert.equal(draftsCover(null, [{ id: 'a' }]), false, 'none yet')
+  assert.equal(draftsCover(drafts, [{ id: 'a' }, { id: 'b' }]), true)
+  assert.equal(draftsCover(drafts, [{ id: 'b' }]), true, 'fewer missed now')
+  assert.equal(draftsCover(drafts, [{ id: 'b' }, { id: 'c' }]), false)
+})
+
+test('the offer says how many missed points it is for, at most the 200 that can be asked about and sent at once', () => {
+  assert.equal(CARDS_AT_ONCE, 200)
+  assert.equal(offerText(1), 'Turn 1 missed point into GetFlashed cards')
+  assert.equal(offerText(7), 'Turn 7 missed points into GetFlashed cards')
+  assert.equal(offerText(200), 'Turn 200 missed points into GetFlashed cards')
+  assert.equal(offerText(201), 'Turn the first 200 missed points into GetFlashed cards')
 })
 
 test('the end confirmation says what is saved', () => {
@@ -214,21 +237,6 @@ test("what the browser keeps for a sitting: its round in progress and every roun
   assert.deepEqual(sittingKeys('sample-9', 5, keys), [roundKey('sample-9', 5), draftKey('sample-9', 5, 1)], "another account's are its own")
   // Signing out clears everything Blank keeps, any account's and the old unkeyed ones, and nothing else.
   assert.deepEqual(blankKeys(keys), keys.filter(k => k !== 'theme'))
-})
-
-test('the cards offered: the first 200 missed points chosen, and no more can be chosen than can be sent at once', () => {
-  assert.equal(CARDS_AT_ONCE, 200)
-  assert.equal(TOO_MANY_CARDS, 'Up to 200 cards can be sent at once.')
-  const missed = Array.from({ length: 250 }, (_, i) => ({ id: `p${i}`, kind: 'text', heading: 'Heading', text: `Point ${i} with some words in it.` }))
-  const offered = offeredCards(missed)
-  assert.equal(offered.length, 250)
-  assert.equal(offered.filter(c => c.on).length, 200)
-  assert.ok(offered.slice(0, 200).every(c => c.on) && offered.slice(200).every(c => !c.on))
-  assert.deepEqual(Object.keys(offered[0]).sort(), ['back', 'front', 'id', 'on'])
-  assert.equal(offered[0].back, 'Point 0 with some words in it.')
-  assert.equal(canChooseCard(199), true)
-  assert.equal(canChooseCard(200), false)
-  assert.ok(offeredCards(missed.slice(0, 3)).every(c => c.on))
 })
 
 test('a countdown on screen: what is left, and over at zero (the clock keeps going)', () => {

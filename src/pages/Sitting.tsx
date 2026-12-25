@@ -5,7 +5,6 @@ import { Link, cameInApp, navigate, takeArrival } from '../lib/router'
 import { useKeyboardUp, useMedia } from '../lib/hooks'
 import { store } from '../lib/kept'
 import { draftKey, keptRound, leftRound, roundKey, sittingArrival } from '../lib/sitting'
-import type { CardEdits } from '../lib/sitting'
 import type { SittingStart, StartBody, TopicData } from '../lib/types'
 import { NightSky } from '../components/stars/NightSky'
 import { StarIcon } from '../components/stars/Star'
@@ -19,6 +18,7 @@ import { MarkDock, MarkStep } from './sitting/Mark'
 import { ReadDock, ReadStep } from './sitting/Read'
 import { ResultStep } from './sitting/Result'
 import { WriteDock, WriteStep } from './sitting/Write'
+import { useCards } from './sitting/useCards'
 import { forgetSitting, useSitting } from './sitting/useSitting'
 import type { RoundBody, Setup, Sitting } from './sitting/useSitting'
 import './sitting.css'
@@ -112,14 +112,13 @@ async function open(topicId: number, account: string, inApp: boolean, here: () =
 
 function Room({ setup, onGone, notice }: { setup: Setup; onGone: (round: RoundBody, target: number | null) => Promise<void>; notice: string }) {
   const s = useSitting(setup, onGone)
+  const cards = useCards(s)
   const { data, phase } = s
   const materialRef = useRef<HTMLDivElement>(null)
   const doneRef = useRef<HTMLHeadingElement>(null)
   const [plan, setPlan] = useState<BlankPlan | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [moment, setMoment] = useState(true)
-  const [sent, setSent] = useState<string | null>(null)
-  const [cardEdits, setCardEdits] = useState<CardEdits>({})
   // Typing on a phone, held either way, or anywhere with the on-screen keyboard up, the sitting is one screen: the bar,
   // the sheet and the dock, with nothing to scroll but the sheet.
   const phone = useMedia('(max-width: 760px), (max-height: 500px)')
@@ -160,8 +159,8 @@ function Room({ setup, onGone, notice }: { setup: Setup; onGone: (round: RoundBo
         {phase === 'blanking' && plan && <Blanking plan={plan} onDone={s.written} />}
         {phase === 'write' && <><WriteStep s={s} oneScreen={oneScreen} /><WriteDock s={s} /></>}
         {phase === 'mark' && <><MarkStep s={s} /><MarkDock s={s} /></>}
-        {phase === 'result' && <ResultStep s={s} cards={{ sent, onSent: setSent, edits: cardEdits, onEdits: setCardEdits }} />}
-        {phase === 'done' && s.end && <Done s={s} now={endedAt} headingRef={doneRef} cards={{ sent, onSent: setSent, edits: cardEdits, onEdits: setCardEdits }} />}
+        {phase === 'result' && <ResultStep s={s} cards={cards} />}
+        {phase === 'done' && s.end && <Done s={s} now={endedAt} headingRef={doneRef} cards={cards} />}
 
         {s.clock.asking != null && !confirming && <StillRevising onStopped={s.clock.stoppedEarlier} onStill={s.clock.stillHere} />}
         {confirming && <EndDialog rounds={s.rounds.length} onKeep={() => setConfirming(false)} onEnd={() => { setConfirming(false); s.finish() }} />}

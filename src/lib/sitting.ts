@@ -122,31 +122,37 @@ export function goalLine(rounds: readonly RoundSummary[], target: number | null)
   return at < 0 ? `You didn't reach ${target}% this time.` : `You reached ${target}% in ${many(at + 1, 'round', 'rounds')}.`
 }
 
-/** The points still missed after the rounds: missed in the last round that marked them. Text points only, as cards. */
+/** The points still missed after the rounds: missed in the last round that marked them. Text points only, for cards. */
 export function stillMissed(points: readonly Point[], rounds: readonly RoundDone[]): Point[] {
   const latest = new Map<string, Mark>()
   for (const r of rounds) for (const [id, v] of Object.entries(r.results)) latest.set(id, v)
   return points.filter(p => p.kind === 'text' && (latest.get(p.id) ?? 1) < 1)
 }
 
-/** A missed point as a card's front: its heading and its opening words as the cue, the whole point on the back. */
-export function cardFront(p: Pick<Point, 'heading' | 'text'>): string {
-  const words = p.text.split(/\s+/)
-  const cue = words.length > 6 ? `${words.slice(0, Math.min(5, Math.ceil(words.length / 3))).join(' ')}…` : 'complete this point'
-  return `${p.heading}: ${cue}`
-}
+// ---------- cards for GetFlashed ----------
 
-/** The most cards sent at once, as the server takes them: the offer starts with the first of them chosen and stops there. */
+/** The most missed points asked about, and cards sent, at once, as the server takes them. */
 export const CARDS_AT_ONCE = 200
-export const TOO_MANY_CARDS = 'Up to 200 cards can be sent at once.'
+
+/** The offer of cards for `missed` points: its button. */
+export const offerText = (missed: number) =>
+  `Turn ${missed > CARDS_AT_ONCE ? `the first ${CARDS_AT_ONCE} missed points` : many(missed, 'missed point', 'missed points')} into GetFlashed cards`
+
+/** The cards the server drafted (POST /api/cards/drafts) for the points `asked`: written by the account's own AI or cut from
+ * the lines themselves (`by`), with what to say of that, and whether asking again may help. A card names the points it covers. */
+export type Drafts = { asked: string[]; cards: { front: string; back: string; points: string[] }[]; by: 'ai' | 'lines'; said: string; again: boolean }
 export type OfferedCard = { id: string; on: boolean; front: string; back: string }
 
-/** The missed points offered as cards: each a draft (cardFront), the first CARDS_AT_ONCE chosen. */
-export const offeredCards = (missed: readonly Point[]): OfferedCard[] =>
-  missed.map((p, i) => ({ id: p.id, on: i < CARDS_AT_ONCE, front: cardFront(p), back: p.text }))
+/** Whether the drafts do for the points missed now: they were asked about every one. A later round may miss others. */
+export const draftsCover = (drafts: Drafts | null, missed: readonly Pick<Point, 'id'>[]): boolean =>
+  drafts != null && missed.every(p => drafts.asked.includes(p.id))
 
-/** Whether another card can be chosen, with `chosen` chosen already. */
-export const canChooseCard = (chosen: number) => chosen < CARDS_AT_ONCE
+/** The drafts to offer: those on a point still missed, all of them chosen. A card's id is its place among the drafts, so
+ * what the user changes stays with it when a later round has left fewer to offer. */
+export function offeredCards(drafts: Drafts, missed: readonly Pick<Point, 'id'>[]): OfferedCard[] {
+  const still = new Set(missed.map(p => p.id))
+  return drafts.cards.flatMap(({ front, back, points }, i) => (points.some(id => still.has(id)) ? [{ id: String(i), on: true, front, back }] : []))
+}
 
 /** Said when GetFlashed, or Tidal or Blank on the way to it, was out of reach: a call that timed out may still have added
  * its cards. */
@@ -163,7 +169,7 @@ export function cardsFailedText(count: number, said: string, sent = 0): string {
   return `${what} ${lost ? 'may not have been sent' : count === 1 ? "wasn't sent" : "weren't sent"}. ${said}${maybe}`
 }
 
-/** What the user has changed on the cards offered, by point: kept by the sitting's page, so it stands from a round's result
+/** What the user has changed on the cards offered, by card: kept by the sitting's page, so it stands from a round's result
  * to the finished sitting. A card already sent is one left out. */
 export type CardEdits = Record<string, Partial<Pick<OfferedCard, 'on' | 'front' | 'back'>>>
 export const withEdits = (cards: readonly OfferedCard[], edits: CardEdits): OfferedCard[] => cards.map(c => ({ ...c, ...edits[c.id] }))
