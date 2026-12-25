@@ -2,7 +2,7 @@
 
 All notable changes to Blank are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] - 2026-12-22
+## [1.0.0] - 2026-12-25
 
 The first stable version of Blank: a self-hosted active recall site for revising by blurting, in which every topic is a star that fades until it is tested again, and one of four study apps around Tidal, signing in through it.
 
