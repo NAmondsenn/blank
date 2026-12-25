@@ -763,12 +763,12 @@ test('the stars that need attention: dying soonest gone first, then supernovas n
   assert.deepEqual(needYou(stars).map(s => s.id), [2, 1, 4, 3, 6, 5])
 })
 
-test('the star to do next: one that needs attention, else a lost one, else the bright one that fades first, else one not lit', () => {
+test('the star to do next: one that needs attention, else a lost one, else one not lit, else the bright one that fades first', () => {
   const living = [skyStar(1, 'shining', { life: 0.95 }), skyStar(2, 'cooling', { life: 0.55 }), skyStar(3, 'shining', { life: 0.8 })]
   assert.equal(nextStar([...living, skyStar(4, 'new'), skyStar(5, 'giant', { life: 0.4 })]).id, 5)
   assert.equal(nextStar([...living, skyStar(4, 'new'), skyStar(6, 'remnant', { novaAt: NOW - 9 * DAY })]).id, 6)
-  assert.equal(nextStar([...living, skyStar(4, 'new')]).id, 2)
-  assert.equal(nextStar([skyStar(4, 'new'), skyStar(7, 'new')]).id, 4)
+  assert.equal(nextStar([...living, skyStar(7, 'new'), skyStar(4, 'new')]).id, 4, 'the first made of those not lit')
+  assert.equal(nextStar(living).id, 2)
   assert.equal(nextStar([]), null)
 })
 
@@ -828,16 +828,16 @@ test('an exam leads until all its stars are bright, then the next exam does, the
   const subjects = [subject(3, 'History', ''), subject(2, 'Space', '', { examAt: december(22) }), subject(1, 'AI', '', { examAt: december(20) })]
   // Each star is tested in turn with every point got, and shines.
   const order = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 10; i++) {
     const [id, exam] = picked(stars, subjects)
     order.push([id, exam?.[0] ?? null])
     stars = stars.map(s => (s.id === id ? { ...s, star: state('shining', { life: 1 }) } : s))
   }
   assert.deepEqual(order, [
     [8, 'AI'], [7, 'AI'], [6, 'AI'], [5, 'AI'], [3, 'AI'], [4, 'AI'], [10, 'Space'], [9, 'Space'],
-    [11, null],
+    [11, null], [13, null],
   ])
-  // Nothing left in trouble or lost: testing the bright ones again starts with the exams' own, the faintest of them first.
+  // Every star bright: testing them again starts with the exams' own, the faintest of them first.
   assert.deepEqual(picked(stars, subjects), [2, ['AI', 5]])
   assert.deepEqual(picked(stars.filter(s => s.subjectId !== 1), subjects), [9, ['Space', 7]])
   assert.deepEqual(picked(stars, subjects.map(s => ({ ...s, examAt: null }))), [12, null])

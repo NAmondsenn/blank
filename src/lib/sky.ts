@@ -696,17 +696,17 @@ export function needYou<T extends { star: StarState }>(stars: readonly T[]): T[]
     .sort((a, b) => (URGENT[a.star.stage] ?? 0) - (URGENT[b.star.stage] ?? 0) || soonest(a.star) - soonest(b.star))
 }
 
-/** The star to do next: the one that needs attention most; else a lost one (the newest supernova); else the bright one that
- * fades first; else the first not lit. */
+/** The star to do next: the one that needs attention most; else a lost one (the newest supernova); else the first not lit;
+ * else the bright one that fades first. */
 export function nextStar<T extends { id: number; star: StarState }>(stars: readonly T[]): T | null {
   const urgent = needYou(stars)[0]
   if (urgent) return urgent
   const of = (stage: Stage) => stars.filter(s => s.star.stage === stage)
   const lost = of('remnant').sort((a, b) => (b.star.novaAt ?? 0) - (a.star.novaAt ?? 0))[0]
   if (lost) return lost
-  const fading = [...of('cooling'), ...of('shining')].sort((a, b) => a.star.life - b.star.life)[0]
-  if (fading) return fading
-  return of('new').sort((a, b) => a.id - b.id)[0] ?? null
+  const unlit = of('new').sort((a, b) => a.id - b.id)[0]
+  if (unlit) return unlit
+  return [...of('cooling'), ...of('shining')].sort((a, b) => a.star.life - b.star.life)[0] ?? null
 }
 
 /** How near an exam is, in days, when its subject's stars come first. */
