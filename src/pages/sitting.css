@@ -20,9 +20,9 @@
   gap: 18px;
   min-height: 76px;
   padding: 12px max(24px, calc((100% - 1180px) / 2));
-  background: rgba(5, 6, 26, 0.9);
+  background: rgb(5, 6, 26);
 }
-/* The page goes under the bar softly rather than at a line. */
+/* The page goes under the bar softly rather than at a line, and none of it shows behind the bar's own words. */
 .sit-bar::after {
   content: '';
   position: absolute;
@@ -30,7 +30,7 @@
   right: 0;
   top: 100%;
   height: 28px;
-  background: linear-gradient(rgba(5, 6, 26, 0.9), rgba(5, 6, 26, 0));
+  background: linear-gradient(rgb(5, 6, 26), rgba(5, 6, 26, 0));
   pointer-events: none;
 }
 .sit-who { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
