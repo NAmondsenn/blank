@@ -655,7 +655,8 @@ html:has(.sit[data-one-screen]) { overscroll-behavior: none; } /* a drag past th
   overflow: hidden;
 }
 .sit[data-one-screen] :is(.sit-bar, .sit-notice, .sit-write-head, .sit-hints, .sit-dock) { flex: none; }
-.sit[data-one-screen] .sit-bar::after { display: none; }
+/* The bar's soft edge, no deeper than the gap before the heading or the sheet. */
+.sit[data-one-screen] .sit-bar::after { height: 8px; }
 .sit[data-one-screen] .sit-main { display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; margin: 0 auto; padding: 8px 16px 0; }
 .sit[data-one-screen] .sit-write-head { margin-bottom: 14px; }
 .sit[data-one-screen] .sit-hints { max-height: 32cqh; margin-bottom: 12px; overflow-y: auto; }
