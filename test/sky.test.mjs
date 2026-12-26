@@ -342,6 +342,96 @@ test('labels: none names nothing; urgent names only dying stars and supernovas, 
   assert.equal(layoutOf({ stars, subjects }).labels.get(1).sub, '')
 })
 
+test('labels: pointed names no star but the one pointed at, and moves no constellation for it', () => {
+  const stars = [placed(1, 1, 300, 300, 'shining'), placed(2, 1, 700, 300, 'dying', { daysLeft: 2, life: 0.1 }), placed(3, 2, 1200, 700, 'new')]
+  const args = { stars, subjects: [subject(1, 'A', ''), subject(2, 'B', '')], mode: 'pointed' }
+  const quiet = layoutOf(args)
+  assert.equal(quiet.labels.size, 0)
+  assert.deepEqual(quiet.names.map(n => n.code), ['A', 'B'])
+  for (const { id } of stars) {
+    const { labels, names } = layoutOf({ ...args, pointed: id })
+    assert.deepEqual([...labels.keys()], [id])
+    assert.deepEqual(names, quiet.names)
+  }
+  assert.equal(layoutOf({ ...args, pointed: 2 }).labels.get(2).sub, 'goes supernova in 2 days')
+  // A star gone since names nothing, and pointing changes no other map.
+  assert.deepEqual(layoutOf({ ...args, pointed: 9 }), quiet)
+  for (const mode of ['all', 'urgent', 'focus', 'none']) assert.deepEqual(layoutOf({ ...args, mode, pointed: 1 }), layoutOf({ ...args, mode }))
+})
+
+test('the name of the star pointed at has room round it for its backing, clear of the rest where some side is, and always shows', () => {
+  // 'Star 1' is 42 wide at 7 px a character: with a label's 4 to spare and 8 of backing all round, 62 by 33. Under its
+  // star that is from y 240 (200 + 36 + 4) to 273, and the middle of a star at y 289 starts there (16 less).
+  const subjects = [subject(1, 'A', '')]
+  const at = (others, over) => layoutOf({ stars: [placed(1, 1, 500, 200, 'new'), ...others], subjects, mode: 'pointed', pointed: 1, tags: 'none', ...over }).labels.get(1)
+  const under = y => [placed(2, 1, 500, y, 'new')]
+  assert.deepEqual(at(under(289)), { side: 'below', box: { x: 469, y: 240, w: 62, h: 33 }, w: 62, lines: 1, sub: '' })
+  assert.equal(at(under(288)).side, 'above')
+  // The sky ending under it does the same.
+  assert.equal(at([], { view: { w: 1600, h: 273 } }).side, 'below')
+  assert.equal(at([], { view: { w: 1600, h: 272 } }).side, 'above')
+  // Hemmed in, it goes where it covers the least: every side has a star's middle whole under it, but the left one, which
+  // the star at (429, 230) reaches 2.5 px into. With the sky's edge at x 400 the left side would leave it.
+  const hem = [[0, 56], [0, -56], [71, 0], [-71, 30], [60, 46], [60, -46], [-60, -46]].map(([x, y], i) => placed(2 + i, 1, 500 + x, 200 + y, 'new'))
+  assert.equal(at(hem).side, 'left')
+  assert.equal(at(hem, { inset: { top: 0, right: 0, bottom: 0, left: 400 } }).side, 'below-left')
+})
+
+test('on two lines the star pointed at is given only the width they take; on any other map a name keeps the widest', () => {
+  // 'Topic one: introduction to algorithms' is 259 wide, past the 190 a line may take. Broken after 'introduction' the
+  // longer line is 'Topic one: introduction', 161: then 4 to spare and the backing's 16.
+  const label = (name, over) => layoutOf({ stars: [{ ...placed(1, 1, 700, 300, 'new'), name }], subjects: [subject(1, 'A', '')], mode: 'pointed', pointed: 1, ...over }).labels.get(1)
+  const long = 'Topic one: introduction to algorithms'
+  assert.deepEqual([label(long).lines, label(long).w], [2, 181])
+  assert.deepEqual([label(long, { mode: 'all' }).lines, label(long, { mode: 'all' }).w], [2, 194])
+  // On one line, its own width; too long even for two, or one long word, the widest.
+  assert.equal(label('Heaps').w, 55)
+  assert.equal(label('Every way there is to sort a very long list of things in place, one after the other').w, 210)
+  assert.equal(label('Pneumonoultramicroscopicsilicovolcanoconiosis').w, 210)
+})
+
+test('across random skies the star pointed at is named on the side where it covers the least, and always in the sky', () => {
+  const rnd = seeded(53)
+  const type = scaleLabels(TYPE, 1.3)
+  const stages = ['new', 'shining', 'cooling', 'giant', 'dying', 'nova', 'remnant']
+  const names = ['Heaps', 'Dynamic programming', 'Best, worst and average case performance analysis']
+  const sky = { x: 0, y: 0, w: 1600, h: 1000 }
+  const seen = { clear: 0, hemmed: 0 }
+  for (let trial = 0; trial < 600; trial++) {
+    const subjects = Array.from({ length: 1 + Math.floor(rnd() * 6) }, (_, i) => subject(i + 1, `CSC20${i}${i}`, ''))
+    const stars = Array.from({ length: 1 + Math.floor(rnd() * 70) }, (_, i) => ({
+      ...placed(i + 1, 1 + Math.floor(rnd() * subjects.length), 60 + rnd() * 1480, 60 + rnd() * 880, stages[Math.floor(rnd() * 7)], { daysLeft: 3, life: 0.1, novaAt: NOW - HOUR }),
+      name: names[i % 3],
+    }))
+    const z = 0.45 + rnd() * 0.3
+    const args = { subjects, stars, mode: 'pointed', tags: 'code', type, cam: { tx: 0, ty: 0, z }, view: { w: 1600 * z, h: 1000 * z } }
+    const star = stars[Math.floor(rnd() * stars.length)]
+    const { labels, names: tags } = layoutOf({ ...args, pointed: star.id })
+    assert.deepEqual([...labels.keys()], [star.id])
+    assert.deepEqual(tags, layoutOf(args).names, `trial ${trial}: a constellation's name moved`)
+    const { box } = labels.get(star.id)
+    assert.ok(inside(box, sky), `trial ${trial}: its name leaves the sky`)
+    // How much of the other stars' middles, and of the constellations' names with 3 px round them, a label would cover.
+    const inTheWay = [
+      ...stars.filter(s => s !== star).map(({ x, y, star: { stage } }) => { const c = Math.max(CORE_R[stage], HOLD[stage].core / z); return { x: x - c, y: y - c, w: 2 * c, h: 2 * c } }),
+      ...tags.map(n => ({ x: n.x - 3 / z, y: n.y - (type.codeLine + 3) / z, w: (n.w + 6) / z, h: (type.codeLine + 6) / z })),
+    ]
+    const covers = a => inTheWay.filter(b => overlaps(a, b)).reduce((sum, b) => sum + (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), 0)
+    // Its eight places: 4 px off the star's mark straight out, and 0.72 of that each way at the corners.
+    const { w, h } = box
+    const off = Math.max(LABEL_R[star.star.stage], HOLD[star.star.stage].label / z) + 4 / z
+    const along = (at, way, far, size) => (way === 0 ? at - size / 2 : way > 0 ? at + far : at - far - size)
+    const places = [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([x, y]) => {
+      const far = x && y ? off * 0.72 : off
+      return { x: along(star.x, x, far, w), y: along(star.y, y, far, h), w, h }
+    })
+    const least = Math.min(...places.filter(p => inside(p, sky)).map(covers))
+    near(covers(box), least, 1e-6)
+    seen[least === 0 ? 'clear' : 'hemmed'] += 1
+  }
+  assert.ok(seen.clear > 100 && seen.hemmed > 20, JSON.stringify(seen))
+})
+
 test("the picked star's label keeps clear of the ring round it, even as it swells", () => {
   // At zoom 1 a shining star's ring is 26 + 10 = 36 px; the label keeps 6 more, then its 4 px gap: 330 + 46.
   const { labels } = layoutOf({ subjects: [subject(1, 'A', '')], stars: [placed(11, 1, 300, 330, 'shining')], selected: 11 })

@@ -125,7 +125,7 @@ div.sm-star { pointer-events: none; }
 .sm-label[data-side='below-left'] { transform: translate(calc(-100% - 0.72 * var(--off)), calc(0.72 * var(--off))); text-align: right; }
 .sm-label[data-side='above-right'] { transform: translate(calc(0.72 * var(--off)), calc(-100% - 0.72 * var(--off))); text-align: left; }
 .sm-label[data-side='above-left'] { transform: translate(calc(-100% - 0.72 * var(--off)), calc(-100% - 0.72 * var(--off))); text-align: right; }
-.sm-star[data-stage='remnant'] .sm-label { opacity: 0.8; }
+.sm-star[data-stage='remnant'] .sm-label:not(.sm-tip) { opacity: 0.8; }
 .sm-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -138,6 +138,19 @@ div.sm-star { pointer-events: none; }
 }
 .sm-name[data-lines='1'] { white-space: nowrap; }
 .sm-label small { display: block; font: 500 var(--sm-sub) / var(--sm-sub-line) var(--font); color: var(--ink-sub); white-space: nowrap; }
+/* The name of the star pointed at, on a map that names no other: bright whatever its stage, on a dark backing, 8 px on
+   each side with its line (lib/sky.ts TIP_PAD), as another star may lie under it. It never takes the pointer, so that
+   star can be reached. */
+.sm-tip {
+  color: #eef0ff;
+  padding: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(12, 14, 40, 0.94);
+  pointer-events: none;
+  animation: sm-tip 0.12s ease-out;
+}
+@keyframes sm-tip { from { opacity: 0; } }
 
 /* A constellation's name, just above and left of its stars, cut short with an ellipsis where the room ends. */
 .sm-tag {
@@ -210,5 +223,5 @@ div.sm-star { pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .sm, .sm-sel { transition: none; }
-  .sm-sel::before { animation: none; }
+  .sm-sel::before, .sm-tip { animation: none; }
 }

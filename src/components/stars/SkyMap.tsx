@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, MouseEvent } from 'react'
+import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import type { SkyStar, Stage, Subject } from '../../lib/types'
 import { CORE_R, HOLD, LABEL_R, PLANE, constellationLines, skyBounds, lineZoom, mapKeyTarget, nextUp, readingOrder, ringPx, scaleLabels, skyLabels, starAriaLabel } from '../../lib/sky'
 import type { Box, CameraMode, Inset, LabelMode, LabelType, Point, TagMode } from '../../lib/sky'
@@ -26,10 +26,9 @@ type Props = {
   focus?: number | null
   selected?: number | null
   /** all: every star's label that fits (the focused constellation's only, when there is one); urgent: dying stars and
-   * supernovas; focus: the focused constellation's; none. The selected star's label always shows. */
+   * supernovas; focus: the focused constellation's; pointed: only the star pointed at, or reached with the keyboard;
+   * none. The selected star's label always shows. */
   labels?: SkyLabels
-  /** With urgent: only these stars, by id, for a map that would be all names (Tonight's window). */
-  named?: ReadonlySet<number> | null
   /** fit-all frames every star whatever the focus; fit-focus the focused constellation (every star without one), no
    * closer than focusZoom times the whole sky; fill frames every star, its mark and its name, as large as they go, so
    * a small sky fills the map and it widens as topics are added; fixed shows the plane. fill and fixed can't be moved. */
@@ -106,7 +105,7 @@ function useFontLoaded(type: LabelType): number {
 }
 
 export function SkyMap({
-  stars, subjects, focus = null, selected = null, labels = 'all', named = null, camera = 'fit-focus', focusZoom, minFit, fitAgain, interactive = true, still = false,
+  stars, subjects, focus = null, selected = null, labels = 'all', camera = 'fit-focus', focusZoom, minFit, fitAgain, interactive = true, still = false,
   labelScale = 1, tags = 'full', onPick, onBackground, inset: insetProp = NO_INSET, label = 'Your sky', className,
 }: Props) {
   // The same inset as a new object each render would place the labels again each render: keep it while it is equal.
@@ -217,11 +216,27 @@ export function SkyMap({
 
   // ---------- labels, names and the buttons ----------
 
+  // With labels 'pointed', the star under the mouse, else the one the keyboard is on. A finger can't point without
+  // tapping, and a tap picks the star.
+  const [hovered, setHovered] = useState<number | null>(null)
+  const [keyed, setKeyed] = useState<number | null>(null)
+  const pointed = hovered ?? keyed
+  const starOf = (el: EventTarget) => {
+    const id = (el as Element).closest<HTMLElement>('.sm-star')?.dataset.id
+    return id ? Number(id) : null
+  }
+  const pointing = interactive && labels === 'pointed' ? {
+    onPointerOver: (e: PointerEvent<HTMLDivElement>) => { if (e.pointerType !== 'touch') setHovered(starOf(e.target)) },
+    onPointerLeave: () => setHovered(null),
+    onFocus: (e: FocusEvent<HTMLDivElement>) => { if (e.target.matches(':focus-visible')) setKeyed(starOf(e.target)) },
+    onBlur: () => setKeyed(null),
+  } : {}
+
   const layout = useMemo(() => {
     void fontLoaded // measured again once the font is in
     if (!settled || !size) return { labels: new Map(), names: [] }
-    return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid, tags, only: named })
-  }, [settled, size, labels, named, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid, tags])
+    return skyLabels({ stars, subjects, focus: focusId, selected, mode: labels, cam: settled, view: size, inset, type, measure, now, avoid, tags, pointed })
+  }, [settled, size, labels, pointed, stars, subjects, focusId, selected, type, fontLoaded, inset, now, avoid, tags])
 
   // Buttons in reading order, constellation by constellation (the focused one first): the order a screen reader reads
   // them in. Tab reaches one of those in front (`reachable`), the map's keys the rest.
@@ -253,7 +268,7 @@ export function SkyMap({
   const buttons = useMemo(() => order.map(s => {
     const p = layout.labels.get(s.id)
     const text = p && (
-      <span className="sm-label" data-side={p.side} style={{ width: p.w }}>
+      <span className={labels === 'pointed' ? 'sm-label sm-tip' : 'sm-label'} data-side={p.side} style={{ width: p.w }}>
         <span className="sm-name" data-lines={p.lines}>{s.name}</span>
         {p.sub && <small>{p.sub}</small>}
       </span>
@@ -283,7 +298,7 @@ export function SkyMap({
         {text}
       </button>
     )
-  }), [order, layout, interactive, focusId, selected, rovingId, now])
+  }), [order, layout, labels, interactive, focusId, selected, rovingId, now])
 
   const names = useMemo(() => layout.names.map(t => (
     <div key={t.id} className="sm-tag" aria-hidden="true" style={{ '--x': t.x, '--y': t.y, '--c': t.colour, width: t.w } as CSSProperties}>
@@ -342,6 +357,7 @@ export function SkyMap({
       onClickCapture={movable ? view.handlers.onClickCapture : undefined}
       onClick={interactive ? onClick : undefined}
       onKeyDown={interactive ? onKeyDown : undefined}
+      {...pointing}
     >
       <div className="sm-world" aria-hidden="true">{world}</div>
       <div className="sm-overlay">

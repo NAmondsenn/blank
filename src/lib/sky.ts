@@ -94,6 +94,8 @@ const stageRank = (stage: Stage) => LABEL_RANK[stage] ?? 3
 const hits = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 const within = (a: Box, b: Box) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h
 const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, w: b.w + 2 * by, h: b.h + 2 * by })
+/** How much of `b` lies under `a`. */
+const shared = (a: Box, b: Box) => (hits(a, b) ? (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)) : 0)
 
 function sideBox(it: LabelItem, side: LabelSide, z: number, gap: number): Box {
   const w = it.w / z
@@ -138,6 +140,18 @@ export function placeLabels(items: readonly LabelItem[], opts: LabelOptions): Ma
   return placed
 }
 
+/** Places one star's label, shown wherever it has to be: on the first side where it covers the least of the obstacles,
+ * inside the bounds if any side is. */
+function placeOne(it: LabelItem, { z, gap = 0, obstacles = [], bounds = null }: LabelOptions): PlacedLabel {
+  const all = SIDES.map(side => {
+    const box = sideBox(it, side, z, gap)
+    return { side, box, covers: obstacles.reduce((sum, o) => sum + shared(box, o), 0) }
+  })
+  const open = all.filter(p => !bounds || within(p.box, bounds))
+  const { side, box } = (open.length ? open : all).reduce((best, p) => (p.covers < best.covers ? p : best))
+  return { side, box }
+}
+
 // ---------- a map's labels and constellation names ----------
 
 /** How far a label keeps from a star's centre, in the plane: just outside its mark, as the mockups place them. */
@@ -177,7 +191,9 @@ export type LabelType = {
 }
 /** A text's width in pixels at a weight and size. */
 export type Measure = (text: string, weight: number, size: number) => number
-export type LabelMode = 'all' | 'urgent' | 'focus' | 'none'
+/** Which stars a map names: every one there is room for, the dying ones and supernovas, the focused constellation's, only
+ * the one pointed at, or none, and no constellation either. The picked star is always named. */
+export type LabelMode = 'all' | 'urgent' | 'focus' | 'pointed' | 'none'
 /** How constellations are named on a map: code and name, the code alone, or not at all (the page names it itself). */
 export type TagMode = 'full' | 'code' | 'none'
 
@@ -197,6 +213,16 @@ export type StarLabel = { side: LabelSide; box: Box; w: number; lines: number; s
 export type SkyName = { id: number; x: number; y: number; w: number; code: string; name: string; colour: string }
 
 const NAME_MIN_W = 40
+/** The backing round the name of a star pointed at, in pixels on each side; skymap.css draws it (.sm-tip). */
+const TIP_PAD = 8
+
+/** How wide a name is on two lines, broken at the space that leaves the longer line shortest. */
+function twoLineWidth(name: string, width: (text: string) => number): number {
+  const words = name.split(' ')
+  let least = Infinity
+  for (let i = 1; i < words.length; i++) least = Math.min(least, Math.max(width(words.slice(0, i).join(' ')), width(words.slice(i).join(' '))))
+  return least
+}
 
 type LabelStar = { id: number; subjectId: number; name: string; x: number; y: number; star: StarState }
 type LabelSubject = { id: number; code: string; name: string; colour: string; sky: { cx: number; cy: number; r: number } | null }
@@ -221,10 +247,10 @@ export function skyLabels(input: {
   now: number
   avoid?: readonly Box[]
   tags?: TagMode
-  /** With 'urgent', these stars instead of every dying one and supernova. */
-  only?: ReadonlySet<number> | null
+  /** With 'pointed', the star under the mouse or the keyboard's focus. */
+  pointed?: number | null
 }): { labels: Map<number, StarLabel>; names: SkyName[] } {
-  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [], tags = 'full', only = null } = input
+  const { stars, subjects, focus, selected, mode, cam, view, inset = NO_INSET, type, measure, now, avoid = [], tags = 'full', pointed = null } = input
   const labels = new Map<number, StarLabel>()
   const names: SkyName[] = []
   if (mode === 'none') return { labels, names }
@@ -304,23 +330,29 @@ export function skyLabels(input: {
   }
   obstacles.push(...nameBoxes.map(b => grow(b, 3 / z)), ...cores)
 
+  const tip = mode === 'pointed'
   const items: (LabelItem & { lines: number; sub: string })[] = []
   for (const s of stars) {
     const stage = s.star.stage
-    const named = s.id === selected || (shown(s.subjectId) && (mode === 'urgent' ? (only ? only.has(s.id) : stage === 'dying' || stage === 'nova') : mode === 'all' || focus != null))
+    const named = s.id === selected || (tip ? s.id === pointed : shown(s.subjectId) && (mode === 'urgent' ? stage === 'dying' || stage === 'nova' : mode === 'all' || focus != null))
     if (!named) continue
     const sub = stage === 'dying' || stage === 'nova' ? countdownText(s.star, now, { short: true }) : ''
-    const nameW = measure(s.name, 600, type.name)
-    const lines = nameW > type.maxW ? 2 : 1
-    const w = Math.ceil(Math.min(type.maxW, Math.max(nameW, sub ? measure(sub, 500, type.sub) : 0))) + 4
-    const h = lines * type.nameLine + (sub ? type.subLine : 0)
+    const width = (text: string) => measure(text, 600, type.name)
+    const whole = width(s.name)
+    const lines = whole > type.maxW ? 2 : 1
+    // A backing shows how wide the label is, so it is no wider than its two lines are.
+    const nameW = tip && lines === 2 ? twoLineWidth(s.name, width) : whole
+    const pad = tip ? 2 * TIP_PAD : 0
+    const w = Math.ceil(Math.min(type.maxW, Math.max(nameW, sub ? measure(sub, 500, type.sub) : 0))) + 4 + pad
+    const h = lines * type.nameLine + (sub ? type.subLine : 0) + pad
     // The picked star's label keeps outside its ring, even as the ring swells by 8%.
     const r = s.id === selected ? (ringPx(stage, z) + 6) / z : Math.max(LABEL_R[stage], HOLD[stage].label / z)
     const tie = stage === 'dying' || stage === 'giant' || stage === 'nova' ? soonest(s.star) : 0
     items.push({ id: s.id, x: s.x, y: s.y, r, w, h, stage, tie, lines, sub })
   }
   const bounds = { x: (free.left - cam.tx) / z, y: (free.top - cam.ty) / z, w: (free.right - free.left) / z, h: (free.bottom - free.top) / z }
-  const result = placeLabels(items, { z, selected, gap: 4, space: 6, obstacles, bounds })
+  const room = { z, selected, gap: 4, space: 6, obstacles, bounds }
+  const result = tip ? new Map(items.map(it => [it.id, placeOne(it, room)])) : placeLabels(items, room)
   for (const it of items) {
     const p = result.get(it.id)
     if (p) labels.set(it.id, { side: p.side, box: p.box, w: it.w, lines: it.lines, sub: it.sub })

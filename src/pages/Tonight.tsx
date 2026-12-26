@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { api, errorText } from '../lib/api'
 import { Link, navigate } from '../lib/router'
@@ -13,10 +13,10 @@ import { Health, StarRow } from '../components/stars/SkyCard'
 import { SkyMap } from '../components/stars/SkyMap'
 import './tonight.css'
 
-// Tonight, the home page: stars-home on a wide screen, stars-phone on a phone. The sky in a window (the dying stars and
-// supernovas named), the stars that need attention and the one to do (or a sitting left open to carry on), and the
-// four figures, each with room round it. The topics by constellation are on the topics page and the sky,
-// not here (the page felt cramped, too much at once).
+// Tonight, the home page: stars-home on a wide screen, stars-phone on a phone. The sky in a window (its constellations
+// named, a star only when it is pointed at), the stars that need attention and the one to do (or a sitting left open to
+// carry on), and the four figures, each with room round it. The topics by constellation are on the topics page and the
+// sky, not here (the page felt cramped, too much at once).
 // Every star, constellation and figure here opens the sky shadowed down to what was tapped. A star the user
 // hasn't seen go supernova takes the whole screen first. With nothing yet, each part says what to do.
 
@@ -24,8 +24,6 @@ import './tonight.css'
 const NAMED = 3
 /** The window's labels, as large as stars-home draws them. */
 const WINDOW_LABELS = 1.3
-/** Up to this many topics the window names every star; above it, only those the list beside it names. */
-const NAME_ALL = 20
 /** Side by side (from 1100 px), the words overlap the window's left edge by 24 px (stars-home): the window frames its
  * sky clear of them, with a little room. */
 const UNDER_WORDS = { top: 0, right: 0, bottom: 0, left: 32 }
@@ -109,7 +107,6 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProp
   const stars = data?.stars ?? []
   const subjects = data?.subjects ?? []
   const next = nextUp(stars, subjects, now)
-  const named = useMemo(() => new Set(needYou(data?.stars ?? []).slice(0, NAMED).map(s => s.id)), [data])
   const sideBySide = useMedia('(min-width: 1100px)')
   return (
     <>
@@ -128,8 +125,7 @@ function WideTonight({ data, error, onRetry, now, onPick, headingRef }: PageProp
               <SkyMap
                 stars={stars}
                 subjects={subjects}
-                labels={stars.length <= NAME_ALL ? 'all' : 'urgent'}
-                named={named}
+                labels="pointed"
                 camera="fill"
                 labelScale={WINDOW_LABELS}
                 tags="code"
